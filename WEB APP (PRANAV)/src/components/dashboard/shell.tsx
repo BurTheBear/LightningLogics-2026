@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Clapperboard } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { stationName } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 const nav = [
   { href: "/dashboard", label: "Assistant", icon: MessagesSquare },
+  { href: "/dashboard/story", label: "Story", icon: Clapperboard },
   { href: "/dashboard/overview", label: "Overview", icon: LayoutGrid },
   { href: "/dashboard/incidents", label: "Incidents", icon: ShieldAlert },
   { href: "/dashboard/settings", label: "Robot settings", icon: SlidersHorizontal },
