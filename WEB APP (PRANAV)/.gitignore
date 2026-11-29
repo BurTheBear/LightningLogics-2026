@@ -42,3 +42,21 @@ next-env.d.ts
 
 # demo video is copied in from PRESENTATION (ABHI)/demo-video at dev/build time
 /public/videos/
+
+# Shreyansh's website (../TempShreyansh) is built into these by scripts/build-site.mjs
+/.site-dist/
+/public/index.html
+/public/connect.html
+/public/talk.html
+/public/assets/
+/public/fonts/
+/public/media/
+/public/env/
+/public/pyro-action.mp4
+/public/pyro-action.webm
+/public/og-pyrobot.jpg
+/public/og-pyrobot.png
+/public/apple-touch-icon.png
+/public/favicon.svg
+/public/robots.txt
+/public/sitemap.xml

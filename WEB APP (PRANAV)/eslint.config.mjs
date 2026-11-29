@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Downloaded AI agent skills (not our app code):
     ".claude/**",
+    // Built copy of Shreyansh's site (scripts/build-site.mjs):
+    "public/**",
+    ".site-dist/**",
   ]),
 ]);
 
