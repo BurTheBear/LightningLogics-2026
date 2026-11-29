@@ -34,6 +34,9 @@ export function RobotBreakdown() {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
+    // Labels and dots start hidden only once this script runs, and never under reduced motion
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduce) el.dataset.anim = "on";
     const mobile = window.matchMedia("(max-width: 767px)").matches;
     // Where the focused part should land, as a fraction of the photo frame
     const cx = mobile ? 0.5 : 0.36;
@@ -65,18 +68,21 @@ export function RobotBreakdown() {
         const i = n + 1;
         tl.add(cam, { ...focus(p.x, p.y, p.s), duration: MOVE }, startOf(i));
         tl.add(createDrawable(`[data-ring="${p.id}"]`), { draw: ["0 0", "0 1"], duration: 500, ease: "outQuad" }, startOf(i) + 500);
-        tl.add(`[data-dot="${p.id}"]`, { opacity: [0, 1], scale: [0.4, 1], duration: 300 }, startOf(i) + 600);
+        if (!reduce) tl.add(`[data-dot="${p.id}"]`, { opacity: [0, 1], scale: [0.4, 1], duration: 300 }, startOf(i) + 600);
       });
       // Summary: back out to the whole robot with every part named
       const end = startOf(parts.length + 1);
       // Desktop: shrink and shift left so the labels clear the text panel
       const overview = mobile ? { "--tx": 0, "--ty": 0, "--s": 1 } : { "--tx": 2, "--ty": 9, "--s": 0.82 };
       tl.add(cam, { ...overview, duration: MOVE }, end);
-      tl.add("[data-tag]", { opacity: [0, 1], translateY: [6, 0], duration: 500, delay: stagger(60) }, end + 600);
+      if (!reduce) tl.add("[data-tag]", { opacity: [0, 1], translateY: [6, 0], duration: 500, delay: stagger(60) }, end + 600);
       tl.add(cam, { ...overview, duration: 600 }, end + MOVE + 600); // hold on the full view at the end
     });
 
-    return () => scope.revert();
+    return () => {
+      scope.revert();
+      delete el.dataset.anim;
+    };
   }, []);
 
   return (
@@ -110,11 +116,11 @@ export function RobotBreakdown() {
                   <div style={{ transform: "translate(-50%, -50%) scale(calc(1 / var(--s)))" }}>
                     <svg width="64" height="64" viewBox="0 0 64 64" className="overflow-visible" aria-hidden>
                       <circle data-ring={p.id} cx="32" cy="32" r="26" fill="none" stroke="#ff7a3d" strokeWidth="2" />
-                      <circle data-dot={p.id} cx="32" cy="32" r="4" fill="#ff7a3d" opacity="0" />
+                      <circle data-dot={p.id} cx="32" cy="32" r="4" fill="#ff7a3d" className="[[data-anim]_&]:opacity-0" />
                     </svg>
                     <span
                       data-tag
-                      className="absolute left-[58px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-black/70 px-2 py-1 text-[12px] font-medium text-white opacity-0 backdrop-blur"
+                      className="absolute left-[58px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-black/70 px-2 py-1 text-[12px] font-medium text-white backdrop-blur [[data-anim]_&]:opacity-0"
                     >
                       <span className="mr-1.5 font-mono text-[#ff9a66]">{n + 1}</span>
                       {p.name}
@@ -131,7 +137,7 @@ export function RobotBreakdown() {
         <div className="absolute inset-x-0 bottom-0 p-6 md:inset-y-0 md:left-auto md:right-0 md:flex md:w-[400px] md:flex-col md:justify-center md:bg-gradient-to-l md:from-[#0a0b0d] md:via-[#0a0b0d]/90 md:to-transparent md:p-10">
           <div className="relative min-h-[180px] text-white">
             <Card show={active === 0}>
-              <h2 className="text-[clamp(2rem,3.6vw,3rem)] font-semibold leading-[0.98] tracking-[-0.05em]">What&apos;s inside PyroBot</h2>
+              <h2 className="text-[clamp(1.75rem,3.6vw,3.2rem)] font-semibold leading-[0.98] tracking-[-0.05em]">What&apos;s inside PyroBot</h2>
               <p className="mt-3 text-[15px] leading-[1.55] text-white/65">Scroll to take it apart, piece by piece, as built for the demo.</p>
             </Card>
             {parts.map((p, n) => (
@@ -139,13 +145,13 @@ export function RobotBreakdown() {
                 <p className="font-mono text-[13px] text-[#ff9a66]">
                   {String(n + 1).padStart(2, "0")} / {String(parts.length).padStart(2, "0")}
                 </p>
-                <h3 className="mt-2 text-[clamp(1.8rem,3vw,2.6rem)] font-semibold leading-[1] tracking-[-0.045em]">{p.name}</h3>
+                <h3 className="mt-2 text-[clamp(1.4rem,2.4vw,2rem)] font-semibold leading-[1] tracking-[-0.045em]">{p.name}</h3>
                 <p className="mt-2 text-[13px] font-medium uppercase tracking-[0.06em] text-white/50">{p.spec}</p>
                 <p className="mt-3 max-w-[34ch] text-[15px] leading-[1.55] text-white/75">{p.body}</p>
               </Card>
             ))}
             <Card show={active === parts.length + 1}>
-              <h3 className="text-[clamp(1.8rem,3vw,2.6rem)] font-semibold leading-[1] tracking-[-0.045em]">Seven parts. One small rover.</h3>
+              <h3 className="text-[clamp(1.4rem,2.4vw,2rem)] font-semibold leading-[1] tracking-[-0.045em]">Seven parts. One small rover.</h3>
               <p className="mt-3 max-w-[34ch] text-[15px] leading-[1.55] text-white/70">
                 Everything it needs to spot a pan fire, wait for a person, and smother it, on a base small enough for a busy line.
               </p>

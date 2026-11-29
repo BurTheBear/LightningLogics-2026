@@ -30,7 +30,7 @@ export default function Home() {
         <section id="demo" className={`${card} bg-[#0f1115] text-white`}>
           <div className={`${inner} grid gap-10 py-20 md:py-28 lg:grid-cols-[0.8fr_1.4fr] lg:items-center`}>
             <div>
-              <h2 className={`${h2} text-[clamp(2.2rem,4.4vw,3.8rem)]`}>See Pyro put out a pan fire.</h2>
+              <h2 className={`${h2} text-[clamp(1.75rem,3.6vw,3.2rem)]`}>See Pyro put out a pan fire.</h2>
               <p className="mt-5 max-w-[42ch] text-[17px] leading-[1.6] text-white/70">
                 Our working prototype spots the flame, waits for a chef to tap confirm, then lays its fire blanket over the
                 pan to cut off the air.
@@ -53,7 +53,7 @@ export default function Home() {
           />
           <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#0b0a09]/90 via-[#0b0a09]/40 to-transparent" />
           <div className={`${inner} pb-16 pt-40`}>
-            <h2 className={`${h2} max-w-[15ch] text-[clamp(2.4rem,5vw,4.6rem)] text-white`}>Small pan fires escalate fast.</h2>
+            <h2 className={`${h2} max-w-[15ch] text-[clamp(1.75rem,3.6vw,3.2rem)] text-white`}>Small pan fires escalate fast.</h2>
             <p className="mt-6 max-w-[52ch] text-[17px] leading-[1.6] text-white/80">
               Hot oil can go from smoking to flames in seconds, and grease and spills hit the floor every service. Burns
               and slips are among the most common injuries in restaurant kitchens, and one flare-up can close a room for
@@ -66,7 +66,7 @@ export default function Home() {
         <section className={`${card} bg-surface`}>
           <div className={`${inner} flex flex-col gap-14 py-20 md:py-28`}>
             <div className="grid gap-8 lg:grid-cols-2 lg:items-end">
-              <h2 className={`${h2} max-w-[12ch] text-[clamp(2.2rem,4.4vw,3.8rem)]`}>See it, check it, handle it.</h2>
+              <h2 className={`${h2} max-w-[12ch] text-[clamp(1.75rem,3.6vw,3.2rem)]`}>See it, check it, handle it.</h2>
               <p className="max-w-[50ch] text-[17px] leading-[1.6] text-ink-2 lg:justify-self-end">
                 Straight from our demo run: the camera spots the fire, Pyro asks a person, and the arm smothers it with a
                 fire blanket.
@@ -80,8 +80,8 @@ export default function Home() {
         <section id="assistant" className={`${card} bg-[#efece6]`}>
           <div className={`${inner} flex flex-col gap-12 py-20 md:py-28`}>
             <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-              <h2 className={`${h2} max-w-[14ch] text-[clamp(2.2rem,4.4vw,3.8rem)]`}>Ask Pyro what happened tonight.</h2>
-              <Link href="/dashboard" className="press inline-flex w-fit items-center gap-2 rounded-full bg-ink px-5 py-3 text-[15px] font-medium text-white hover:bg-[#2c2925]">
+              <h2 className={`${h2} max-w-[14ch] text-[clamp(1.75rem,3.6vw,3.2rem)]`}>Ask Pyro what happened tonight.</h2>
+              <Link href="/dashboard" className="press inline-flex w-fit items-center gap-2 bg-ember px-6 py-3.5 text-[15px] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
                 Open the dashboard <ArrowUpRight className="size-4" />
               </Link>
             </div>
@@ -98,7 +98,7 @@ export default function Home() {
               className="aspect-video rounded-3xl ring-1 ring-line"
             />
             <div>
-              <h2 className={`${h2} max-w-[14ch] text-[clamp(2.2rem,4.4vw,3.8rem)]`}>Built for the supervisor and the line.</h2>
+              <h2 className={`${h2} max-w-[14ch] text-[clamp(1.75rem,3.6vw,3.2rem)]`}>Built for the supervisor and the line.</h2>
               <div className="mt-10 grid gap-8 sm:grid-cols-2">
                 <div>
                   <h3 className="flex items-center gap-2 text-[16px] font-semibold"><ClipboardList className="size-4 text-ember" /> Supervisor</h3>
@@ -139,7 +139,7 @@ export default function Home() {
         <section className={`${card} bg-surface`}>
           <div className={`${inner} flex flex-col gap-10 py-20 md:flex-row md:items-end md:justify-between md:py-28`}>
             <div>
-              <h2 className={`${h2} max-w-[13ch] text-[clamp(2.6rem,5.5vw,5rem)]`}>Put Pyro on your kitchen floor.</h2>
+              <h2 className={`${h2} max-w-[13ch] text-[clamp(1.75rem,3.6vw,3.2rem)]`}>Put Pyro on your kitchen floor.</h2>
               <p className="mt-6 max-w-[46ch] text-[17px] leading-[1.6] text-ink-2">
                 We set up the robot, map your stations with you, and train your team in one afternoon.
               </p>
@@ -153,7 +153,7 @@ export default function Home() {
           <footer className={`${inner} flex flex-col gap-4 border-t border-line py-8 text-[13px] text-ink-2 md:flex-row md:items-center md:justify-between`}>
             <Logo />
             <p>Built by LightningLogics for the Gaicom AI Hackathon 2026.</p>
-            <p>Robot shown is a 3D model of our prototype. Photographs are AI-generated stand-ins.</p>
+            <p>Photos are frames from our prototype&apos;s demo video. The scroll story uses a 3D model of it.</p>
           </footer>
         </section>
       </div>

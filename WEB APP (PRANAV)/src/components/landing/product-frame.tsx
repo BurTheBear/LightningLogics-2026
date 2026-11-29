@@ -10,7 +10,7 @@ export function ProductFrame() {
         <span className="size-2.5 rounded-full bg-[#e2ddd5]" />
         <span className="size-2.5 rounded-full bg-[#e2ddd5]" />
         <span className="size-2.5 rounded-full bg-[#e2ddd5]" />
-        <span className="ml-3 font-mono text-[11px] text-ink-3">app.pyrobot.example/dashboard</span>
+        <span className="ml-3 font-mono text-[11px] text-ink-3">pyrobot.pages.dev/dashboard</span>
       </div>
       <div className="grid gap-0 md:grid-cols-[1.05fr_1fr]">
         <div className="flex flex-col gap-3 border-b border-line p-5 md:border-b-0 md:border-r">

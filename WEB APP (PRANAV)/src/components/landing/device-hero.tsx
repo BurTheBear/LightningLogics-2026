@@ -84,13 +84,13 @@ export function DeviceHero() {
       {/* Nav */}
       <header className="relative z-30 flex items-center justify-between px-6 pt-5 text-[12px] font-medium uppercase tracking-[0.08em] text-white/80 md:px-8">
         <nav aria-label="Main" className="flex gap-5">
-          <a href="#demo" className="hover:text-white">Demo</a>
-          <a href="#anatomy" className="hidden hover:text-white md:inline">Inside</a>
-          <a href="#safety" className="hidden hover:text-white md:inline">Safety</a>
-          <Link href="/dashboard" className="hidden hover:text-white md:inline">Dashboard</Link>
+          <a href="#demo" className="inline-flex min-h-11 items-center hover:text-white">Demo</a>
+          <a href="#anatomy" className="hidden min-h-11 items-center hover:text-white md:inline-flex">Inside</a>
+          <a href="#safety" className="hidden min-h-11 items-center hover:text-white md:inline-flex">Safety</a>
+          <Link href="/dashboard" className="hidden min-h-11 items-center hover:text-white md:inline-flex">Dashboard</Link>
         </nav>
-        <Link href="/" aria-label="PyroBot home" className="absolute left-1/2 -translate-x-1/2 normal-case tracking-normal"><Logo tone="light" /></Link>
-        <Link href="/dashboard" className="text-[#ff7a3d] hover:text-[#ff9a66]">Open app</Link>
+        <Link href="/" aria-label="PyroBot home" className="absolute left-1/2 inline-flex min-h-11 -translate-x-1/2 items-center normal-case tracking-normal"><Logo tone="light" /></Link>
+        <Link href="/dashboard" className="inline-flex min-h-11 items-center text-[#ff7a3d] hover:text-[#ff9a66]">Open app</Link>
       </header>
 
       {/* Name, spaced across the top */}
@@ -189,7 +189,7 @@ export function DeviceHero() {
           </p>
           <div className="flex flex-col">
             <span className="border border-b-0 border-[#ff7a3d] px-4 py-1 text-center text-[12.5px] font-medium text-[#ff9a66]">Working prototype · Gaicom 2026</span>
-            <Link href="/dashboard" className="press bg-ember px-6 py-3.5 text-center text-[clamp(1rem,1.6vw,1.35rem)] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
+            <Link href="/dashboard" className="press bg-ember px-6 py-3.5 text-center text-[15px] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
               Try the dashboard
             </Link>
           </div>

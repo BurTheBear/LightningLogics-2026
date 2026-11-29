@@ -70,7 +70,7 @@ export function StoryStage() {
                   i === 0 && "relative",
                 )}
               >
-                <h2 className="text-balance text-[clamp(2rem,4vw,3.4rem)] font-semibold leading-[0.98] tracking-[-0.05em] text-ink">{s.title}</h2>
+                <h2 className="text-balance text-[clamp(1.75rem,3.6vw,3.2rem)] font-semibold leading-[0.98] tracking-[-0.05em] text-ink">{s.title}</h2>
                 <p className="mt-3 max-w-[34ch] text-[16px] leading-[1.55] text-ink-2">{s.body}</p>
               </li>
             ))}
