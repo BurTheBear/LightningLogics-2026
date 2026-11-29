@@ -9,6 +9,10 @@
 //
 // Runs automatically before `npm run dev` and `npm run build`. It skips the rebuild
 // when nothing in ../TempShreyansh changed since the last run.
+//
+// Fallback: if his site can't be built (for example on the deploy server), this
+// never fails the whole deploy. It logs the error and puts a small homepage at
+// "/" that sends people to /dashboard, so the dashboard and Pyro still go live.
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,8 +24,28 @@ const publicDir = path.resolve(here, "public");
 const stampFile = path.join(distDir, ".stamp");
 
 if (!fs.existsSync(path.join(siteDir, "index.html"))) {
-  console.warn("[site] ../TempShreyansh not found — skipping. The homepage will 404 until it exists.");
+  console.warn("[site] ../TempShreyansh not found — using the fallback homepage.");
+  writeFallbackHome();
   process.exit(0);
+}
+
+try {
+  buildSite();
+} catch (err) {
+  console.warn("[site] Couldn't build Shreyansh's site — using the fallback homepage so the dashboard still deploys.");
+  console.warn(String(err && err.stack ? err.stack : err));
+  writeFallbackHome();
+}
+
+/** A tiny homepage that sends visitors to the dashboard (only used when his site didn't build). */
+function writeFallbackHome() {
+  fs.mkdirSync(publicDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(publicDir, "index.html"),
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PyroBot</title><meta http-equiv="refresh" content="0; url=/dashboard"></head>
+<body style="font-family:system-ui,sans-serif;padding:2rem"><p>Opening the <a href="/dashboard">PyroBot dashboard</a>…</p></body></html>`,
+  );
 }
 
 /** Newest modification time of the files that affect his build. */
@@ -36,25 +60,27 @@ function newestMtime(dir) {
   return newest;
 }
 
-const sourceTime = newestMtime(siteDir);
-const builtTime = fs.existsSync(stampFile) ? Number(fs.readFileSync(stampFile, "utf8")) : 0;
+function buildSite() {
+  const sourceTime = newestMtime(siteDir);
+  const builtTime = fs.existsSync(stampFile) ? Number(fs.readFileSync(stampFile, "utf8")) : 0;
 
-if (sourceTime > builtTime || !fs.existsSync(path.join(distDir, "index.html"))) {
-  if (!fs.existsSync(path.join(siteDir, "node_modules"))) {
-    console.log("[site] Installing Shreyansh's site dependencies…");
-    execSync("npm ci --no-audit --no-fund", { cwd: siteDir, stdio: "inherit" });
+  if (sourceTime > builtTime || !fs.existsSync(path.join(distDir, "index.html"))) {
+    if (!fs.existsSync(path.join(siteDir, "node_modules"))) {
+      console.log("[site] Installing Shreyansh's site dependencies…");
+      execSync("npm ci --no-audit --no-fund", { cwd: siteDir, stdio: "inherit" });
+    }
+    console.log("[site] Building Shreyansh's site…");
+    execSync(`npx vite build --outDir "${distDir}" --emptyOutDir --logLevel warn`, { cwd: siteDir, stdio: "inherit" });
+    addDashboardLinks();
+    fs.writeFileSync(stampFile, String(sourceTime));
+  } else {
+    console.log("[site] Shreyansh's site is up to date.");
   }
-  console.log("[site] Building Shreyansh's site…");
-  execSync(`npx vite build --outDir "${distDir}" --emptyOutDir --logLevel warn`, { cwd: siteDir, stdio: "inherit" });
-  addDashboardLinks();
-  fs.writeFileSync(stampFile, String(sourceTime));
-} else {
-  console.log("[site] Shreyansh's site is up to date.");
-}
 
-// Copy the built site into public/ (these files are git-ignored).
-copyDir(distDir, publicDir);
-console.log("[site] Homepage ready: / , /connect.html , /talk.html");
+  // Copy the built site into public/ (these files are git-ignored).
+  copyDir(distDir, publicDir);
+  console.log("[site] Homepage ready: / , /connect.html , /talk.html");
+}
 
 function addDashboardLinks() {
   for (const file of ["index.html", "connect.html", "talk.html"]) {
