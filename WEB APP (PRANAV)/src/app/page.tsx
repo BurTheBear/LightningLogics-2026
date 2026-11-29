@@ -3,25 +3,17 @@ import { ArrowRight, ArrowUpRight, Camera, MessagesSquare, Bot, Hand, ClipboardL
 import { SmoothScroll } from "@/components/smooth-scroll";
 import { EnterOnLoad } from "@/components/enter";
 import { DeviceHero } from "@/components/landing/device-hero";
-import { DeviceStage } from "@/components/device/device-stage";
 import { StoryStage } from "@/components/device/story-stage";
 import { ProductFrame } from "@/components/landing/product-frame";
 import { SafetyMoment } from "@/components/landing/safety-moment";
 import { PhotoSlot } from "@/components/photo-slot";
 import { VideoSlot } from "@/components/video-slot";
+import { RobotBreakdown } from "@/components/landing/robot-breakdown";
 import { Logo } from "@/components/brand/logo";
 
 const card = "relative overflow-hidden rounded-[28px]";
 const inner = "mx-auto w-full max-w-[1200px] px-6 md:px-10";
 const h2 = "text-balance font-semibold leading-[0.98] tracking-[-0.05em]";
-
-const parts = [
-  { name: "Camera dome", body: "AI vision watches the line for flame, smoke and anything wet on the floor." },
-  { name: "Fire-blanket arm", body: "Lays a fire blanket over a small pan fire. No water, because water spreads grease fires." },
-  { name: "Four-wheel base", body: "A small rover that drives the aisles, with heat and smoke sensors down each side and a light bar that shows what Pyro is doing." },
-  { name: "Mop pad", body: "Slung between the wheels. Wipes up oil and water the moment a spill is spotted, then drives back to its dock." },
-  { name: "Emergency stop", body: "One red button on top stops everything, instantly." },
-];
 
 export default function Home() {
   return (
@@ -47,25 +39,8 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Anatomy */}
-        <section id="anatomy" className={`${card} bg-paper`}>
-          <div className={`${inner} grid gap-10 py-20 md:py-28 lg:grid-cols-[1.2fr_1fr] lg:items-center`}>
-            <div className="relative aspect-square overflow-hidden rounded-3xl bg-[radial-gradient(ellipse_at_50%_70%,#ffffff_0%,#ece8e1_55%,#ddd7cd_100%)]">
-              <DeviceStage view="anatomy" className="absolute inset-0" />
-            </div>
-            <div>
-              <h2 className={`${h2} text-[clamp(2.2rem,4.4vw,3.8rem)]`}>A small rover built for the kitchen floor.</h2>
-              <dl className="mt-10 divide-y divide-line border-y border-line">
-                {parts.map((p) => (
-                  <div key={p.name} className="grid gap-1 py-4 sm:grid-cols-[170px_1fr] sm:gap-6">
-                    <dt className="text-[15px] font-semibold text-ink">{p.name}</dt>
-                    <dd className="text-[15px] leading-[1.55] text-ink-2">{p.body}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
-        </section>
+        {/* Inside the real prototype: scroll breakdown driven by anime.js */}
+        <RobotBreakdown />
 
         {/* Problem */}
         <section className={`${card} isolate flex min-h-[90svh] items-end`}>
