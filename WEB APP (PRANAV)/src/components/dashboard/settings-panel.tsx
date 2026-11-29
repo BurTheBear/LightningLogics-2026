@@ -72,7 +72,7 @@ function Toggle({ defaultOn = false, locked = false, label }: { defaultOn?: bool
       onClick={() => setOn((v) => !v)}
       className={cn(
         "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200",
-        on ? "bg-ink" : "bg-[#dcd6cd]",
+        on ? "bg-ink" : "bg-[#d3dbe6]",
         locked && "cursor-not-allowed opacity-80",
       )}
     >
@@ -91,7 +91,7 @@ function Toggle({ defaultOn = false, locked = false, label }: { defaultOn?: bool
 function Segmented({ defaultValue, label }: { defaultValue: (typeof levels)[number]; label: string }) {
   const [v, setV] = useState(defaultValue);
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-[#f6f4f0] p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-[#f3f6fa] p-0.5">
       {levels.map((l) => (
         <button
           key={l}

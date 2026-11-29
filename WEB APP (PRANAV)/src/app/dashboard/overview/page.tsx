@@ -39,7 +39,7 @@ export default function OverviewPage() {
                     <dd className="tabular font-medium text-ink">{r.value}</dd>
                   </div>
                   {r.bar !== undefined && (
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#efebe5]">
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#e9eef4]">
                       <div className="h-full rounded-full bg-ink" style={{ width: `${r.bar}%` }} />
                     </div>
                   )}

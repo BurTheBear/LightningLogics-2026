@@ -138,7 +138,7 @@ export function LiveDemo({ lang }: { lang: Lang }) {
   const status = phase === "driving" ? t.driving : phase === "alert" ? t.alert : done ? t[phase] : "";
 
   return (
-    <div className="rounded-[24px] border border-line bg-[#faf8f5] p-6 md:p-10">
+    <div className="rounded-[24px] border border-line bg-[#f7f9fc] p-6 md:p-10">
       <p className="font-mono text-[12.5px] uppercase tracking-[0.07em] text-ember">{t.eyebrow}</p>
       <h2 className="mt-3 text-balance font-display text-[clamp(1.9rem,3.6vw,2.9rem)] leading-[1.08] tracking-[-0.025em] text-ink">{t.title}</h2>
       <p className="mt-3 max-w-[52ch] text-[16px] text-ink-2">{t.body}</p>
@@ -149,7 +149,7 @@ export function LiveDemo({ lang }: { lang: Lang }) {
           e.preventDefault();
           ask(input);
         }}
-        className="mt-6 flex max-w-[640px] items-center gap-2 rounded-full border border-[#ddd7ce] bg-surface py-1.5 pl-5 pr-1.5 shadow-[0_8px_24px_-12px_rgba(27,25,22,0.22)]"
+        className="mt-6 flex max-w-[640px] items-center gap-2 rounded-full border border-[#d6dee8] bg-surface py-1.5 pl-5 pr-1.5 shadow-[0_8px_24px_-12px_rgba(27,25,22,0.22)]"
       >
         <input
           id="live-demo-ask"
@@ -165,7 +165,7 @@ export function LiveDemo({ lang }: { lang: Lang }) {
             onClick={() => (listening ? voice.stop() : voice.start())}
             aria-pressed={listening}
             aria-label={listening ? "Stop listening" : "Ask by voice"}
-            className={cn("press grid size-9 shrink-0 place-items-center rounded-full", listening ? "bg-ember text-white" : "bg-[#f4f2ee] text-ink hover:bg-[#ebe7e0]")}
+            className={cn("press grid size-9 shrink-0 place-items-center rounded-full", listening ? "bg-ember text-white" : "bg-[#f1f4f8] text-ink hover:bg-[#e6ebf2]")}
           >
             {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[18px]" />}
           </button>
@@ -175,7 +175,7 @@ export function LiveDemo({ lang }: { lang: Lang }) {
         </button>
       </form>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button onClick={start} className="press inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[14px] font-medium text-ink hover:border-[#d6cfc4]">
+        <button onClick={start} className="press inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[14px] font-medium text-ink hover:border-[#cdd6e2]">
           <Play className="size-3.5 fill-current" /> {t.chip}
         </button>
         <label className="inline-flex items-center gap-2 text-[14px] text-ink-2">
@@ -194,7 +194,7 @@ export function LiveDemo({ lang }: { lang: Lang }) {
                 key={z.id}
                 className={cn(
                   "absolute grid place-items-center rounded-lg border text-[12px] font-medium",
-                  z.id === "grill" && fireVisible ? "border-ember bg-ember-soft text-ember" : "border-line bg-[#f6f3ee] text-ink-2",
+                  z.id === "grill" && fireVisible ? "border-ember bg-ember-soft text-ember" : "border-line bg-[#f1f4f8] text-ink-2",
                 )}
                 style={{ left: `${z.x}%`, top: `${(z.y / 60) * 100}%`, width: `${z.w}%`, height: `${(z.h / 60) * 100}%` }}
               >

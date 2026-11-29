@@ -267,3 +267,10 @@ html {
     opacity: 0;
   }
 }
+
+/* Dashboard: cool white / light-blue look instead of the landing page's cream */
+.app-cool {
+  --line: #dde4ee;
+  --paper: #f1f4f8;
+  --background: #ffffff;
+}

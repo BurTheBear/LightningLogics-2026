@@ -402,7 +402,7 @@ export function AssistantChat() {
             <div className="mx-auto max-w-[900px] space-y-7 px-5 py-8">
               {messages.map((m) =>
                 m.role === "user" ? (
-                  <div key={m.id} className="msg-in ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-[#f1eee9] px-4 py-2.5 text-[15px] text-ink">
+                  <div key={m.id} className="msg-in ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-[#eef2f7] px-4 py-2.5 text-[15px] text-ink">
                     {m.text}
                   </div>
                 ) : m.role === "alert" ? (
@@ -441,7 +441,7 @@ function SuggestionButton({ icon: Icon, title, sub, onClick }: { icon: React.Ele
   return (
     <button
       onClick={onClick}
-      className="press group flex w-full items-start gap-3.5 rounded-2xl border border-line bg-surface px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-[#d6cfc4] hover:shadow-[0_6px_16px_-10px_rgba(27,25,22,0.25)]"
+      className="press group flex w-full items-start gap-3.5 rounded-2xl border border-line bg-surface px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-[#cdd6e2] hover:shadow-[0_6px_16px_-10px_rgba(27,25,22,0.25)]"
     >
       <Icon className="mt-0.5 size-[18px] shrink-0 text-ink" strokeWidth={1.9} />
       <span>
@@ -502,7 +502,7 @@ function Composer({
               e.preventDefault();
               onSend();
             }}
-            className="rounded-2xl border border-[#ddd7ce] bg-surface shadow-[0_8px_24px_-12px_rgba(27,25,22,0.22),0_1px_2px_rgba(27,25,22,0.06)] focus-within:border-[#cbc3b7]"
+            className="rounded-2xl border border-[#d6dee8] bg-surface shadow-[0_8px_24px_-12px_rgba(27,25,22,0.22),0_1px_2px_rgba(27,25,22,0.06)] focus-within:border-[#c2cddb]"
           >
             <textarea
               value={value}
@@ -529,7 +529,7 @@ function Composer({
                     aria-label={listening ? "Stop listening" : "Talk to Pyro"}
                     className={cn(
                       "press grid size-9 place-items-center rounded-full transition-colors disabled:opacity-50",
-                      listening ? "bg-ember text-white" : "bg-[#f4f2ee] text-ink hover:bg-[#ebe7e0]",
+                      listening ? "bg-ember text-white" : "bg-[#f1f4f8] text-ink hover:bg-[#e6ebf2]",
                     )}
                   >
                     {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[18px]" />}
@@ -541,7 +541,7 @@ function Composer({
                   aria-label="Send message"
                   className={cn(
                     "press grid size-9 place-items-center rounded-full transition-colors",
-                    canSend ? "bg-ink text-white hover:bg-[#2c2925]" : "bg-[#f4f2ee] text-ink-3",
+                    canSend ? "bg-ink text-white hover:bg-[#2c2925]" : "bg-[#f1f4f8] text-ink-3",
                   )}
                 >
                   <ArrowUp className="size-[18px]" />
@@ -564,13 +564,13 @@ function AssistantMessage({ reply, demo, ai, safety, lang, onFollowUp }: { reply
       <LogoMark className="mt-0.5 size-7 shrink-0" />
       <div className="min-w-0 flex-1 space-y-4 text-[15px] leading-[1.65] text-ink">
         {demo && (
-          <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Demo reply</span>
+          <span className="inline-flex rounded-full bg-[#eef2f7] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Demo reply</span>
         )}
         {ai && (
-          <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">{lang === "es" ? "IA gratuita · Qwen3, en tu navegador" : "Free AI · Qwen3, in your browser"}</span>
+          <span className="inline-flex rounded-full bg-[#eef2f7] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">{lang === "es" ? "IA gratuita · Qwen3, en tu navegador" : "Free AI · Qwen3, in your browser"}</span>
         )}
         {safety && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#eef2f7] px-2 py-0.5 text-[11.5px] font-medium text-ink">
             <ShieldCheck className="size-3.5" /> {lang === "es" ? "Respuesta de seguridad" : "Safety answer"}
           </span>
         )}
