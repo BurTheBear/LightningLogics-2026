@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ThinkingOrb } from "thinking-orbs";
 import { BorderBeam } from "border-beam";
+import { VoiceBeam, useMicrophone } from "voice-glow";
 import {
   ArrowUp,
   Plus,
@@ -21,12 +22,16 @@ import {
   Droplets,
   MoreHorizontal,
   Share2,
+  Mic,
+  Square,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { zones } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 import type { ChatTurn } from "@/lib/pyro-llm";
+import { kitchenContext } from "@/lib/pyro-kitchen-context";
+import { speak, stopSpeaking, useVoiceInput, type VoiceState } from "@/lib/use-voice";
 
 /* ------------------------------------------------------------------ */
 /* Demo script. Suggestions play canned replies. Anything else people  */
@@ -48,7 +53,7 @@ type Reply = {
 
 type Message =
   | { id: string; role: "user"; text: string }
-  | { id: string; role: "assistant"; reply: Reply; demo: boolean; ai?: boolean };
+  | { id: string; role: "assistant"; reply: Reply; demo: boolean; ai?: boolean; safety?: boolean };
 
 const suggestions: { id: ScriptId; icon: React.ElementType; title: string; sub: string }[] = [
   { id: "kitchen-clear", icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Check every station for fire, smoke and spills" },
@@ -156,46 +161,77 @@ export function AssistantChat() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, thinking]);
 
-  function send(text: string, scriptId?: ScriptId) {
+  // Voice: talk to Pyro. The glow follows your voice; when you pause, it sends.
+  const mic = useMicrophone();
+  const voice = useVoiceInput(
+    (heard) => setInput(heard),
+    (said) => {
+      mic.stop();
+      send(said, undefined, true);
+    },
+  );
+  const listening = voice.state === "listening";
+  useEffect(() => {
+    if (!listening && mic.state === "live") mic.stop();
+  }, [listening, mic]);
+
+  function toggleVoice() {
+    if (listening) {
+      voice.stop();
+      mic.stop();
+      return;
+    }
+    stopSpeaking();
+    voice.start();
+    void mic.start(); // only drives the glow; same click, so the browser allows it
+  }
+
+  function send(text: string, scriptId?: ScriptId, spoken = false) {
     const clean = text.trim();
     if (!clean || thinking) return;
+    stopSpeaking();
     if (messages.length === 0) setTitle(scriptId ? script[scriptId].title : clean.slice(0, 40));
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
     setInput("");
     setThinking(true);
     if (!scriptId) {
-      void askFreeAi(clean);
+      void askFreeAi(clean, spoken);
       return;
     }
     // Long enough to read as real work (thinking orbs are not for < 2 s waits).
     timer.current = window.setTimeout(() => {
       setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: script[scriptId].reply, demo: true }]);
       setThinking(false);
+      if (spoken) speak(script[scriptId].reply.paragraphs[0]);
     }, 2200);
   }
 
-  async function askFreeAi(text: string) {
+  async function askFreeAi(text: string, spoken: boolean) {
     const gen = chatGen.current;
     const live = () => gen === chatGen.current;
     const turns: ChatTurn[] = [...aiHistory.current, { role: "user", content: text }];
     const replyId = nextId();
     let shown = false;
+    let safety = false;
     const show = (answer: string) => {
       const reply = { paragraphs: toParagraphs(answer) };
       if (!shown) {
         shown = true;
         setThinking(false);
         setLoadStatus(null);
-        setMessages((m) => [...m, { id: replyId, role: "assistant", reply, demo: false, ai: true }]);
+        setMessages((m) => [...m, { id: replyId, role: "assistant", reply, demo: false, ai: !safety, safety }]);
       } else {
         setMessages((m) => m.map((msg) => (msg.id === replyId ? { ...msg, reply } : msg)));
       }
     };
     try {
-      const { askPyro, isLoaded } = await import("@/lib/pyro-llm");
-      if (!isLoaded()) setLoadStatus("Starting Pyro's free AI. The first time, it downloads about 1 GB…");
-      const answer = await askPyro(
+      const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
+      const { safetyCheck } = await import("@/lib/pyro-safety");
+      safety = safetyCheck(text) !== null; // dangerous questions get a fixed, checked answer
+      if (!isLoaded() && !safety) setLoadStatus("Starting Pyro's free AI. The first time, it downloads about 1 GB…");
+      const { text: answer } = await answerPyro(
         turns,
+        kitchenContext(user),
         (partial) => live() && show(partial),
         ({ progress }) => {
           if (live() && progress < 1) {
@@ -207,6 +243,7 @@ export function AssistantChat() {
       const final = answer || "Sorry, I don't have an answer for that.";
       show(final);
       aiHistory.current = [...turns, { role: "assistant", content: final }];
+      if (spoken) speak(final);
     } catch (err) {
       console.error("Pyro free AI failed:", err);
       if (!live()) return;
@@ -228,6 +265,7 @@ export function AssistantChat() {
     window.clearTimeout(timer.current);
     chatGen.current += 1;
     aiHistory.current = [];
+    stopSpeaking();
     setLoadStatus(null);
     setMessages([]);
     setThinking(false);
@@ -317,7 +355,7 @@ export function AssistantChat() {
                 Where shall we start, {user.firstName}?
               </h2>
               <div className="mt-9">
-                <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} big />
+                <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} big />
               </div>
               <ul className="mt-8 space-y-3">
                 {suggestions.map((s) => (
@@ -335,7 +373,7 @@ export function AssistantChat() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-6 text-center text-[13px] text-ink-3">Suggestions play sample replies. Type anything else to ask Pyro&apos;s free AI (Qwen3), which runs right in your browser. The first message downloads it, about 1 GB.</p>
+              <p className="mt-6 text-center text-[13px] text-ink-3">Suggestions play sample replies. Type or tap the mic to ask Pyro&apos;s free AI (Qwen3) anything: it knows this kitchen&apos;s stations, incidents and robot status, and runs right in your browser. The first question downloads it, about 1 GB.</p>
             </div>
           ) : (
             <div className="mx-auto max-w-[900px] space-y-7 px-5 py-8">
@@ -345,7 +383,7 @@ export function AssistantChat() {
                     {m.text}
                   </div>
                 ) : (
-                  <AssistantMessage key={m.id} reply={m.reply} demo={m.demo} ai={m.ai} onFollowUp={(id) => send(script[id].prompt, id)} />
+                  <AssistantMessage key={m.id} reply={m.reply} demo={m.demo} ai={m.ai} safety={m.safety} onFollowUp={(id) => send(script[id].prompt, id)} />
                 ),
               )}
               {thinking && (
@@ -360,7 +398,7 @@ export function AssistantChat() {
 
         {!empty && (
           <div className="mx-auto w-full max-w-[940px] px-5 pb-5 pt-2">
-            <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} />
+            <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} />
           </div>
         )}
       </section>
@@ -368,65 +406,106 @@ export function AssistantChat() {
   );
 }
 
+type ComposerVoice = {
+  supported: boolean;
+  state: VoiceState;
+  onToggle: () => void;
+  stream: MediaStream | null;
+};
+
+const voiceStatus: Record<VoiceState, string> = {
+  idle: "",
+  listening: "Listening… ask Pyro, then pause and it sends.",
+  denied: "Microphone blocked. Allow it in your browser's site settings to talk to Pyro.",
+  error: "Couldn't hear that. Tap the mic and try again.",
+};
+
 function Composer({
   value,
   onChange,
   onSend,
   thinking,
+  voice,
   big,
 }: {
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
   thinking: boolean;
+  voice: ComposerVoice;
   big?: boolean;
 }) {
   const canSend = value.trim().length > 0 && !thinking;
+  const listening = voice.state === "listening";
   return (
-    <BorderBeam active={thinking} size="md" colorVariant="sunset" theme="light" strength={0.8} className="rounded-2xl">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSend();
-        }}
-        className="rounded-2xl border border-[#ddd7ce] bg-surface shadow-[0_8px_24px_-12px_rgba(27,25,22,0.22),0_1px_2px_rgba(27,25,22,0.06)] focus-within:border-[#cbc3b7]"
-      >
-        <textarea
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+    <div>
+      <BorderBeam active={thinking} size="md" colorVariant="sunset" theme="light" strength={0.8} className="rounded-2xl">
+        <VoiceBeam stream={voice.stream} active={listening} theme="light" colorVariant="sunset">
+          <form
+            onSubmit={(e) => {
               e.preventDefault();
               onSend();
-            }
-          }}
-          rows={big ? 2 : 1}
-          placeholder="Ask anything..."
-          aria-label="Message Pyro"
-          className="block w-full resize-none bg-transparent px-5 pt-4 text-[15.5px] text-ink outline-none placeholder:text-ink-3"
-        />
-        <div className="flex items-center justify-between px-3 pb-3 pt-1.5">
-          <button type="button" aria-label="Attach a photo or file" className="press grid size-9 place-items-center rounded-full bg-[#f4f2ee] text-ink hover:bg-[#ebe7e0]">
-            <Plus className="size-[18px]" />
-          </button>
-          <button
-            type="submit"
-            disabled={!canSend}
-            aria-label="Send message"
-            className={cn(
-              "press grid size-9 place-items-center rounded-full transition-colors",
-              canSend ? "bg-ink text-white hover:bg-[#2c2925]" : "bg-[#f4f2ee] text-ink-3",
-            )}
+            }}
+            className="rounded-2xl border border-[#ddd7ce] bg-surface shadow-[0_8px_24px_-12px_rgba(27,25,22,0.22),0_1px_2px_rgba(27,25,22,0.06)] focus-within:border-[#cbc3b7]"
           >
-            <ArrowUp className="size-[18px]" />
-          </button>
-        </div>
-      </form>
-    </BorderBeam>
+            <textarea
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  onSend();
+                }
+              }}
+              rows={big ? 2 : 1}
+              placeholder={listening ? "Listening…" : "Ask anything..."}
+              aria-label="Message Pyro"
+              className="relative z-[5] block w-full resize-none bg-transparent px-5 pt-4 text-[15.5px] text-ink outline-none placeholder:text-ink-3"
+            />
+            <div className="relative z-[5] flex items-center justify-between px-3 pb-3 pt-1.5">
+              <button type="button" aria-label="Attach a photo or file" className="press grid size-9 place-items-center rounded-full bg-[#f4f2ee] text-ink hover:bg-[#ebe7e0]">
+                <Plus className="size-[18px]" />
+              </button>
+              <div className="flex items-center gap-2">
+                {voice.supported && (
+                  <button
+                    type="button"
+                    onClick={voice.onToggle}
+                    disabled={thinking}
+                    aria-pressed={listening}
+                    aria-label={listening ? "Stop listening" : "Talk to Pyro"}
+                    className={cn(
+                      "press grid size-9 place-items-center rounded-full transition-colors disabled:opacity-50",
+                      listening ? "bg-ember text-white" : "bg-[#f4f2ee] text-ink hover:bg-[#ebe7e0]",
+                    )}
+                  >
+                    {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[18px]" />}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={!canSend}
+                  aria-label="Send message"
+                  className={cn(
+                    "press grid size-9 place-items-center rounded-full transition-colors",
+                    canSend ? "bg-ink text-white hover:bg-[#2c2925]" : "bg-[#f4f2ee] text-ink-3",
+                  )}
+                >
+                  <ArrowUp className="size-[18px]" />
+                </button>
+              </div>
+            </div>
+          </form>
+        </VoiceBeam>
+      </BorderBeam>
+      <p role="status" aria-live="polite" className="min-h-[1.25rem] px-2 pt-1.5 text-[13px] text-ink-2">
+        {voiceStatus[voice.state]}
+      </p>
+    </div>
   );
 }
 
-function AssistantMessage({ reply, demo, ai, onFollowUp }: { reply: Reply; demo: boolean; ai?: boolean; onFollowUp: (id: ScriptId) => void }) {
+function AssistantMessage({ reply, demo, ai, safety, onFollowUp }: { reply: Reply; demo: boolean; ai?: boolean; safety?: boolean; onFollowUp: (id: ScriptId) => void }) {
   return (
     <article className="msg-in flex gap-3">
       <LogoMark className="mt-0.5 size-7 shrink-0" />
@@ -436,6 +515,11 @@ function AssistantMessage({ reply, demo, ai, onFollowUp }: { reply: Reply; demo:
         )}
         {ai && (
           <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Free AI · Qwen3, in your browser</span>
+        )}
+        {safety && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink">
+            <ShieldCheck className="size-3.5" /> Safety answer
+          </span>
         )}
 
         {reply.plan && (

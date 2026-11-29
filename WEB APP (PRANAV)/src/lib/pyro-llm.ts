@@ -7,6 +7,7 @@
 
 import type { ChatCompletionMessageParam, MLCEngine } from "@mlc-ai/web-llm";
 import { PYRO_SYSTEM_PROMPT } from "@/lib/pyro-knowledge";
+import { safetyCheck, type SafetyRule } from "@/lib/pyro-safety";
 
 // q4f16 needs the GPU's "shader-f16" feature; q4f32 works everywhere WebGPU does.
 const MODEL_F16 = "Qwen3-1.7B-q4f16_1-MLC";
@@ -67,21 +68,43 @@ function cleanReply(text: string) {
     .trimStart();
 }
 
-/** Ask Pyro. Streams the growing answer to `onText` and resolves with the full answer. */
-export async function askPyro(
+export type PyroAnswer = { text: string; safety?: SafetyRule };
+
+/**
+ * Ask Pyro. Dangerous questions get a fixed safety answer (no model needed).
+ * Everything else goes to the model with the facts plus `kitchen`, a briefing
+ * of the dashboard's current data. Streams the growing answer to `onText`.
+ */
+export async function answerPyro(
   history: ChatTurn[],
+  kitchen: string,
+  onText: (text: string) => void,
+  progress?: (p: LoadProgress) => void,
+): Promise<PyroAnswer> {
+  const question = history[history.length - 1]?.content ?? "";
+  const hit = safetyCheck(question);
+  if (hit) {
+    onText(hit.answer);
+    return { text: hit.answer, safety: hit.rule };
+  }
+  return { text: await askModel(history, kitchen, onText, progress) };
+}
+
+async function askModel(
+  history: ChatTurn[],
+  kitchen: string,
   onText: (text: string) => void,
   progress?: (p: LoadProgress) => void,
 ): Promise<string> {
   const engine = await loadPyroModel(progress);
   const messages: ChatCompletionMessageParam[] = [
-    { role: "system", content: PYRO_SYSTEM_PROMPT },
+    { role: "system", content: `${PYRO_SYSTEM_PROMPT}\n\n${kitchen}` },
     ...history.slice(-6), // short memory: the model only fits about 4,000 tokens
   ];
   const stream = await engine.chat.completions.create({
     messages,
     stream: true,
-    temperature: 0.5,
+    temperature: 0.3, // steadier, more factual answers
     max_tokens: 400,
     extra_body: { enable_thinking: false },
   });
