@@ -7,7 +7,7 @@
 
 import type { ChatCompletionMessageParam, MLCEngine } from "@mlc-ai/web-llm";
 import { PYRO_SYSTEM_PROMPT } from "@/lib/pyro-knowledge";
-import { pickDocs } from "@/lib/pyro-docs";
+import { pickDocs, type PyroDoc } from "@/lib/pyro-docs";
 import { safetyCheck, type SafetyRule } from "@/lib/pyro-safety";
 
 // q4f16 needs the GPU's "shader-f16" feature; q4f32 works everywhere WebGPU does.
@@ -69,7 +69,7 @@ function cleanReply(text: string) {
     .trimStart();
 }
 
-export type PyroAnswer = { text: string; safety?: SafetyRule };
+export type PyroAnswer = { text: string; safety?: SafetyRule; docIds: string[] };
 
 /**
  * Ask Pyro. Dangerous questions get a fixed safety answer (no model needed).
@@ -87,9 +87,10 @@ export async function answerPyro(
   const hit = safetyCheck(question, lang);
   if (hit) {
     onText(hit.answer);
-    return { text: hit.answer, safety: hit.rule };
+    return { text: hit.answer, safety: hit.rule, docIds: [] };
   }
-  return { text: await askModel(history, kitchen, onText, progress, lang) };
+  const docs = pickDocs(question);
+  return { text: await askModel(history, kitchen, onText, progress, lang, docs), docIds: docs.map((d) => d.id) };
 }
 
 const LANGUAGE_RULE = {
@@ -104,11 +105,11 @@ async function askModel(
   onText: (text: string) => void,
   progress: ((p: LoadProgress) => void) | undefined,
   lang: "en" | "es",
+  docs: PyroDoc[],
 ): Promise<string> {
   const engine = await loadPyroModel(progress);
   // Project notes that match this question (from the repo's README, AGENTS.md, parts list...)
-  const question = history[history.length - 1]?.content ?? "";
-  const notes = pickDocs(question).map((d) => `- ${d.title}: ${d.text}`).join("\n");
+  const notes = docs.map((d) => `- ${d.title}: ${d.text}`).join("\n");
   const messages: ChatCompletionMessageParam[] = [
     {
       role: "system",

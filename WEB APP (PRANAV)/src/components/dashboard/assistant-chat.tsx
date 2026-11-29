@@ -19,9 +19,17 @@ import {
   Mic,
   Square,
   ClipboardList,
+  Volume2,
+  BellRing,
+  History,
+  Trash2,
+  GraduationCap,
+  BarChart3,
+  ArrowUpRight,
+  BookMarked,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
-import { zones } from "@/lib/demo-data";
+import { incidents as demoIncidents, robot as demoRobot, zones } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 import type { ChatTurn } from "@/lib/pyro-llm";
@@ -32,6 +40,30 @@ import { getLiveIncidents, useLiveIncidents } from "@/lib/live-events";
 import { buildHandoff, type Handoff } from "@/lib/handoff";
 import { FireAlert } from "@/components/dashboard/fire-alert";
 import { HandoffCard } from "@/components/dashboard/handoff-card";
+import { ReportCard } from "@/components/dashboard/report-card";
+import { QuizCard } from "@/components/dashboard/quiz-card";
+import { VoiceSettings } from "@/components/dashboard/voice-settings";
+import { PyroBadge, PyroPresence, usePyroMood } from "@/components/dashboard/pyro-avatar";
+import { buildOwnerReport, type OwnerReport } from "@/lib/owner-report";
+import { answerActions, answerSources, type AnswerAction, type SourceTag } from "@/lib/pyro-actions";
+import { afterFire, briefing, robotEvent, tip } from "@/lib/pyro-proactive";
+import {
+  ASKS_TO_FORGET,
+  ASKS_WHAT_YOU_REMEMBER,
+  addKitchenNote,
+  clearKitchenNotes,
+  deleteChat,
+  getKitchenNotes,
+  loadChats,
+  noteToRemember,
+  notesForPrompt,
+  removeKitchenNote,
+  saveChat,
+  useKitchenNotes,
+  type SavedChat,
+} from "@/lib/pyro-memory";
+import { speakAllEnabled } from "@/lib/pyro-voice";
+import { useRobot } from "@/lib/robot";
 
 /* ------------------------------------------------------------------ */
 /* Demo script. Suggestions play canned replies. Anything else people  */
@@ -53,9 +85,21 @@ type Reply = {
 
 type Message =
   | { id: string; role: "user"; text: string }
-  | { id: string; role: "assistant"; reply: Reply; demo: boolean; ai?: boolean; safety?: boolean }
+  | {
+      id: string;
+      role: "assistant";
+      reply: Reply;
+      demo: boolean;
+      ai?: boolean;
+      safety?: boolean;
+      proactive?: boolean;
+      sources?: SourceTag[];
+      actions?: AnswerAction[];
+    }
   | { id: string; role: "alert"; lang: Lang; spoken: boolean }
-  | { id: string; role: "handoff"; handoff: Handoff; lang: Lang };
+  | { id: string; role: "handoff"; handoff: Handoff; lang: Lang }
+  | { id: string; role: "report"; report: OwnerReport; lang: Lang }
+  | { id: string; role: "quiz"; lang: Lang; spoken: boolean };
 
 // Things Pyro does itself instead of asking the AI (English and Spanish).
 const ASKS_FOR_FIRE_DEMO =
@@ -63,15 +107,22 @@ const ASKS_FOR_FIRE_DEMO =
 const ASKS_FOR_HANDOFF =
   /hand ?off|shift (report|summary|notes)|end[- ]of[- ](shift|night)|resumen del turno|entrega de turno|cambio de turno|reporte del turno/i;
 
-type Action = "fire-demo" | "handoff";
+const ASKS_FOR_REPORT = /owner(?:'s)? report|weekly report|report for the owner|week(?:ly)? summary|reporte semanal|reporte para el due[ñn]o|resumen semanal/i;
+const ASKS_FOR_TRAINING = /\btraining\b|\bquiz\b|train me|test me|capacitaci[oó]n|entrenamiento|examen|pr[uú]ebame/i;
+
+type Action = "fire-demo" | "handoff" | "report" | "training";
 const actions: Record<Lang, { id: Action; icon: React.ElementType; title: string; sub: string }[]> = {
   en: [
-    { id: "fire-demo", icon: Flame, title: "Simulate a small fire at the grill", sub: "See a live alert: Pyro stops, asks, and waits for you to confirm" },
-    { id: "handoff", icon: ClipboardList, title: "Write the shift handoff", sub: "Tonight's events and to-dos for the next crew, ready to copy" },
+    { id: "fire-demo", icon: Flame, title: "Simulate a small fire at the grill", sub: "See a live alert from spotting to smothering" },
+    { id: "handoff", icon: ClipboardList, title: "Write the shift handoff", sub: "Tonight's events and to-dos, ready to copy" },
+    { id: "report", icon: BarChart3, title: "Weekly owner report", sub: "Fires caught, false alarms, what to fix" },
+    { id: "training", icon: GraduationCap, title: "Start staff training", sub: "A two-minute fire-safety quiz" },
   ],
   es: [
-    { id: "fire-demo", icon: Flame, title: "Simular un fuego pequeño en la parrilla", sub: "Ve una alerta en vivo: Pyro se detiene, pregunta y espera a que confirmes" },
-    { id: "handoff", icon: ClipboardList, title: "Escribir la entrega de turno", sub: "Lo que pasó hoy y lo pendiente para el siguiente equipo, listo para copiar" },
+    { id: "fire-demo", icon: Flame, title: "Simular un fuego en la parrilla", sub: "Ve una alerta en vivo, de la detección a la manta" },
+    { id: "handoff", icon: ClipboardList, title: "Escribir la entrega de turno", sub: "Lo que pasó hoy y lo pendiente, listo para copiar" },
+    { id: "report", icon: BarChart3, title: "Reporte semanal para el dueño", sub: "Fuegos, falsas alarmas y qué mejorar" },
+    { id: "training", icon: GraduationCap, title: "Empezar la capacitación", sub: "Un quiz de dos minutos sobre fuego" },
   ],
 };
 
@@ -96,6 +147,25 @@ const ui = {
     handoffIntro: "Here's the handoff for the next shift:",
     fireTitle: "Live fire demo",
     handoffTitle: "Shift handoff",
+    reportIntro: "Here's this week's report for the owner:",
+    reportTitle: "Owner report",
+    trainingIntro: "Let's practice. Pick the best answer:",
+    trainingTitle: "Staff training",
+    remembered: (n: string) => `Got it. I'll remember: “${n}”.`,
+    noNotes: "I don't have any kitchen notes yet. Say “remember that…” to add one.",
+    notesList: "Here's what I'm keeping in mind:",
+    forgot: "Done. I cleared all kitchen notes.",
+    speaksFirst: "Speaks first",
+    speaksFirstHint: "Pyro briefs you and speaks up when something happens",
+    voice: "Voice",
+    history: "History",
+    recent: "Recent chats",
+    noChats: "No saved chats yet.",
+    notes: "Kitchen notes",
+    clearNotes: "Clear all notes",
+    sources: "Sources",
+    readAloud: "Read aloud",
+    spokeFirst: "Pyro spoke first",
   },
   es: {
     newChat: "Nuevo chat",
@@ -111,6 +181,25 @@ const ui = {
     handoffIntro: "Aquí está la entrega para el siguiente turno:",
     fireTitle: "Demo de fuego en vivo",
     handoffTitle: "Entrega de turno",
+    reportIntro: "Aquí está el reporte de esta semana para el dueño:",
+    reportTitle: "Reporte para el dueño",
+    trainingIntro: "Vamos a practicar. Elige la mejor respuesta:",
+    trainingTitle: "Capacitación",
+    remembered: (n: string) => `Listo. Voy a recordar: “${n}”.`,
+    noNotes: "Todavía no tengo notas de la cocina. Di “recuerda que…” para agregar una.",
+    notesList: "Esto es lo que tengo en cuenta:",
+    forgot: "Listo. Borré todas las notas de la cocina.",
+    speaksFirst: "Habla primero",
+    speaksFirstHint: "Pyro te da un resumen y avisa cuando pasa algo",
+    voice: "Voz",
+    history: "Historial",
+    recent: "Chats recientes",
+    noChats: "Todavía no hay chats guardados.",
+    notes: "Notas de la cocina",
+    clearNotes: "Borrar todas las notas",
+    sources: "Fuentes",
+    readAloud: "Leer en voz alta",
+    spokeFirst: "Pyro habló primero",
   },
 };
 
@@ -195,7 +284,23 @@ const aiUnavailable = (why: string, lang: Lang): Reply => ({
 
 
 let uid = 0;
-const nextId = () => `m${++uid}`;
+const nextId = () => `m${Date.now().toString(36)}${++uid}`;
+
+const PROACTIVE_KEY = "pyro-speaks-first";
+function readProactive() {
+  try {
+    return window.localStorage.getItem(PROACTIVE_KEY) !== "off"; // on by default
+  } catch {
+    return true;
+  }
+}
+
+/** Chats are saved without live cards that can't resume (a running fire alert). */
+function forSaving(m: Message): Message {
+  if (m.role === "alert") return { id: m.id, role: "assistant", reply: { paragraphs: [m.lang === "es" ? "Demo de fuego en vivo (terminada)." : "Live fire demo (finished)."] }, demo: false };
+  return m;
+}
+const RESUME_WITHIN_MS = 12 * 60 * 60 * 1000;
 
 export function AssistantChat() {
   const { user } = useDemoUser();
@@ -211,6 +316,98 @@ export function AssistantChat() {
   const [loadStatus, setLoadStatus] = useState<string | null>(null);
   const aiHistory = useRef<ChatTurn[]>([]); // what the free AI remembers of this chat
   const chatGen = useRef(0); // bumps on New chat so stale replies are ignored
+  const chatId = useRef(nextId());
+  const kitchenNotes = useKitchenNotes();
+  const robot = useRobot();
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [savedChats, setSavedChats] = useState<SavedChat<Message>[]>([]);
+  const [proactive, setProactiveState] = useState(true);
+  const [alertActive, setAlertActive] = useState(false);
+  const say = (text: string, l: string = speechLang(lang)) => speak(text, l);
+
+  function setProactive(on: boolean) {
+    setProactiveState(on);
+    try {
+      window.localStorage.setItem(PROACTIVE_KEY, on ? "on" : "off");
+    } catch {
+      // not remembered in private mode
+    }
+  }
+
+  // Memory: bring back this person's last chat after a refresh, and keep saving it.
+  useEffect(() => {
+    // Read browser storage after mount (the static HTML has no storage).
+    const restore = window.setTimeout(() => {
+      setProactiveState(readProactive());
+      const chats = loadChats<Message>(user.id);
+      setSavedChats(chats);
+      const last = chats[0];
+      chatGen.current += 1;
+      if (last && Date.now() - last.updated < RESUME_WITHIN_MS) {
+        chatId.current = last.id;
+        setMessages(last.messages);
+        setTitle(last.title);
+        aiHistory.current = last.messages.flatMap((m): ChatTurn[] =>
+          m.role === "user" ? [{ role: "user", content: m.text }] : m.role === "assistant" && (m.ai || m.safety) ? [{ role: "assistant", content: m.reply.paragraphs.join("\n\n") }] : [],
+        );
+      } else {
+        chatId.current = nextId();
+        setMessages([]);
+        aiHistory.current = [];
+      }
+    }, 0);
+    return () => window.clearTimeout(restore);
+  }, [user.id]);
+  useEffect(() => {
+    if (messages.length === 0 || thinking) return;
+    const id = window.setTimeout(() => {
+      saveChat<Message>(user.id, { id: chatId.current, title, updated: Date.now(), messages: messages.map(forSaving) });
+      setSavedChats(loadChats<Message>(user.id));
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [messages, thinking, title, user.id]);
+
+  // Pyro speaks first: follow-ups after a fire, robot alerts, and one tip when things go quiet.
+  const post = (text: string) => {
+    setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: { paragraphs: [text] }, demo: false, proactive: true }]);
+    if (speakAllEnabled()) say(text);
+  };
+  const seenLive = useRef(live.length);
+  useEffect(() => {
+    if (live.length <= seenLive.current) return;
+    const newest = live[0];
+    seenLive.current = live.length;
+    setAlertActive(false);
+    if (!proactive) return;
+    const id = window.setTimeout(() => post(afterFire(lang, newest)), 4200);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
+  const seenAlerts = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (seenAlerts.current === null) {
+      seenAlerts.current = new Set(robot.alerts.map((a) => a.id)); // only react to new ones
+      return;
+    }
+    const fresh = robot.alerts.filter((a) => !seenAlerts.current!.has(a.id));
+    fresh.forEach((a) => seenAlerts.current!.add(a.id));
+    if (!proactive || !fresh.length) return;
+    const newest = fresh[0];
+    const text = robotEvent(lang, newest.level, newest.message);
+    if (text) post(text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [robot.alerts]);
+  const tips = useRef(0);
+  useEffect(() => {
+    if (!proactive || thinking || messages.length === 0 || tips.current >= 1) return;
+    const id = window.setTimeout(() => {
+      post(tip(lang, Math.floor(Math.random() * 4)));
+      tips.current += 1;
+    }, 75_000);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, thinking, proactive]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -229,6 +426,7 @@ export function AssistantChat() {
     speechLang(lang),
   );
   const listening = voice.state === "listening";
+  const mood = usePyroMood({ listening, thinking, alert: alertActive });
   useEffect(() => {
     if (!listening && mic.state === "live") mic.stop();
   }, [listening, mic]);
@@ -246,20 +444,54 @@ export function AssistantChat() {
 
   function runAction(action: Action, said: string, spoken: boolean) {
     stopSpeaking();
-    if (messages.length === 0) setTitle(action === "fire-demo" ? t.fireTitle : t.handoffTitle);
+    const titles = { "fire-demo": t.fireTitle, handoff: t.handoffTitle, report: t.reportTitle, training: t.trainingTitle };
+    const intros = { "fire-demo": t.demoStart, handoff: t.handoffIntro, report: t.reportIntro, training: t.trainingIntro };
+    if (messages.length === 0) setTitle(titles[action]);
     setInput("");
-    const intro = action === "fire-demo" ? t.demoStart : t.handoffIntro;
+    const talk = spoken || speakAllEnabled();
     const card: Message =
       action === "fire-demo"
-        ? { id: nextId(), role: "alert", lang, spoken }
-        : { id: nextId(), role: "handoff", handoff: buildHandoff(lang, getLiveIncidents(), user.firstName), lang };
+        ? { id: nextId(), role: "alert", lang, spoken: talk }
+        : action === "handoff"
+          ? { id: nextId(), role: "handoff", handoff: buildHandoff(lang, getLiveIncidents(), user.firstName), lang }
+          : action === "report"
+            ? { id: nextId(), role: "report", report: buildOwnerReport(lang, [...getLiveIncidents(), ...demoIncidents], demoRobot.battery), lang }
+            : { id: nextId(), role: "quiz", lang, spoken: talk };
+    if (action === "fire-demo") setAlertActive(true);
     setMessages((m) => [
       ...m,
       { id: nextId(), role: "user", text: said },
-      { id: nextId(), role: "assistant", reply: { paragraphs: [intro] }, demo: false },
+      { id: nextId(), role: "assistant", reply: { paragraphs: [intros[action]] }, demo: false },
       card,
     ]);
-    if (spoken && card.role === "handoff") speak(card.handoff.sections[0].lines[0], speechLang(lang));
+    if (talk && card.role === "handoff") say(card.handoff.sections[0].lines[0]);
+    if (talk && card.role === "report") say(card.report.sections[0].lines[0]);
+  }
+
+  /** Kitchen notes: "remember that…", "what do you remember?", "forget everything". */
+  function memoryReply(clean: string, spoken: boolean): boolean {
+    const note = noteToRemember(clean);
+    let reply: string | null = null;
+    if (note) {
+      addKitchenNote(note, user.firstName);
+      reply = t.remembered(note);
+    } else if (ASKS_WHAT_YOU_REMEMBER.test(clean)) {
+      const list = getKitchenNotes();
+      reply = list.length ? `${t.notesList}\n\n${list.map((n) => `• ${n.text} (${n.by})`).join("\n")}` : t.noNotes;
+    } else if (ASKS_TO_FORGET.test(clean)) {
+      clearKitchenNotes();
+      reply = t.forgot;
+    }
+    if (reply === null) return false;
+    if (messages.length === 0) setTitle(t.notes);
+    setInput("");
+    setMessages((m) => [
+      ...m,
+      { id: nextId(), role: "user", text: clean },
+      { id: nextId(), role: "assistant", reply: { paragraphs: toParagraphs(reply) }, demo: false, sources: [{ id: "notes", label: t.notes }] },
+    ]);
+    if (spoken || speakAllEnabled()) say(reply.replace(/•/g, ""));
+    return true;
   }
 
   function send(text: string, scriptId?: ScriptId, spoken = false) {
@@ -267,6 +499,9 @@ export function AssistantChat() {
     if (!clean || thinking) return;
     if (!scriptId && ASKS_FOR_FIRE_DEMO.test(clean)) return runAction("fire-demo", clean, spoken);
     if (!scriptId && ASKS_FOR_HANDOFF.test(clean)) return runAction("handoff", clean, spoken);
+    if (!scriptId && ASKS_FOR_REPORT.test(clean)) return runAction("report", clean, spoken);
+    if (!scriptId && ASKS_FOR_TRAINING.test(clean)) return runAction("training", clean, spoken);
+    if (!scriptId && memoryReply(clean, spoken)) return;
     stopSpeaking();
     if (messages.length === 0) setTitle(scriptId ? script[scriptId].title : clean.slice(0, 40));
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
@@ -280,7 +515,7 @@ export function AssistantChat() {
     timer.current = window.setTimeout(() => {
       setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: script[scriptId].reply, demo: true }]);
       setThinking(false);
-      if (spoken) speak(script[scriptId].reply.paragraphs[0]);
+      if (spoken || speakAllEnabled()) say(script[scriptId].reply.paragraphs[0], "en-US");
     }, 2200);
   }
 
@@ -291,15 +526,15 @@ export function AssistantChat() {
     const replyId = nextId();
     let shown = false;
     let safety = false;
-    const show = (answer: string) => {
+    const show = (answer: string, extra?: { sources: SourceTag[]; actions: AnswerAction[] }) => {
       const reply = { paragraphs: toParagraphs(answer) };
       if (!shown) {
         shown = true;
         setThinking(false);
         setLoadStatus(null);
-        setMessages((m) => [...m, { id: replyId, role: "assistant", reply, demo: false, ai: !safety, safety }]);
+        setMessages((m) => [...m, { id: replyId, role: "assistant", reply, demo: false, ai: !safety, safety, ...extra }]);
       } else {
-        setMessages((m) => m.map((msg) => (msg.id === replyId ? { ...msg, reply } : msg)));
+        setMessages((m) => m.map((msg) => (msg.id === replyId ? { ...msg, reply, ...extra } : msg)));
       }
     };
     try {
@@ -308,9 +543,10 @@ export function AssistantChat() {
       const hit = safetyCheck(text, lang); // dangerous questions get a fixed, checked answer
       safety = hit !== null;
       if (!isLoaded() && !safety) setLoadStatus(t.starting);
-      const { text: answer } = await answerPyro(
+      const notes = getKitchenNotes();
+      const { text: answer, docIds } = await answerPyro(
         turns,
-        kitchenContext(user, live),
+        [kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n"),
         (partial) => current() && show(partial),
         ({ progress }) => {
           if (current() && progress < 1) setLoadStatus(t.downloading(Math.round(progress * 100)));
@@ -319,9 +555,12 @@ export function AssistantChat() {
       );
       if (!current()) return;
       const final = answer || t.noAnswer;
-      show(final);
+      show(final, {
+        sources: answerSources(lang, { question: text, docIds, safety, usedNotes: notes.length > 0 && !safety }),
+        actions: answerActions(lang, text, final),
+      });
       aiHistory.current = [...turns, { role: "assistant", content: final }];
-      if (spoken) speak(final, speechLang(hit?.lang ?? lang));
+      if (spoken || speakAllEnabled()) say(final, speechLang(hit?.lang ?? lang));
     } catch (err) {
       console.error("Pyro free AI failed:", err);
       if (!current()) return;
@@ -339,7 +578,10 @@ export function AssistantChat() {
   function newChat() {
     window.clearTimeout(timer.current);
     chatGen.current += 1;
+    chatId.current = nextId();
     aiHistory.current = [];
+    tips.current = 0;
+    setAlertActive(false);
     stopSpeaking();
     setLoadStatus(null);
     setMessages([]);
@@ -348,41 +590,152 @@ export function AssistantChat() {
     setInput("");
   }
 
+  function openChat(c: SavedChat<Message>) {
+    newChat();
+    chatId.current = c.id;
+    setMessages(c.messages);
+    setTitle(c.title);
+    aiHistory.current = c.messages.flatMap((m): ChatTurn[] =>
+      m.role === "user" ? [{ role: "user", content: m.text }] : m.role === "assistant" && (m.ai || m.safety) ? [{ role: "assistant", content: m.reply.paragraphs.join("\n\n") }] : [],
+    );
+    setHistoryOpen(false);
+  }
+
+  function doAction(a: AnswerAction) {
+    if (a.kind === "fire-demo") runAction("fire-demo", a.label, false);
+    else if (a.kind === "handoff") runAction("handoff", a.label, false);
+    else if (a.kind === "report") runAction("report", a.label, false);
+    else if (a.kind === "training") runAction("training", a.label, false);
+  }
+
   const empty = messages.length === 0;
+  const brief = briefing(lang, user, zones, [...live, ...demoIncidents], demoRobot.battery, kitchenNotes.length);
 
   return (
     <div className="flex h-full">
       {/* Chat */}
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-dashed border-line px-5">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="relative flex min-h-[60px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-dashed border-line px-5 py-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <PyroBadge mood={mood} lang={lang} />
             <h1 className="truncate text-[20px] font-semibold tracking-[-0.015em]">{empty ? t.newChat : title}</h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setProactive(!proactive)}
+              aria-pressed={proactive}
+              title={t.speaksFirstHint}
+              className={cn(
+                "press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-medium",
+                proactive ? "border-ember bg-ember-soft text-ember" : "border-line text-ink-2 hover:text-ink",
+              )}
+            >
+              <BellRing className="size-4" /> {t.speaksFirst}
+            </button>
+            <button onClick={() => setVoiceOpen(true)} className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-black/[0.03]">
+              <Volume2 className="size-4" /> {t.voice}
+            </button>
+            <button
+              onClick={() => setHistoryOpen((v) => !v)}
+              aria-expanded={historyOpen}
+              className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-black/[0.03]"
+            >
+              <History className="size-4" /> {t.history}
+            </button>
             <LangToggle lang={lang} onChange={setLang} />
             {!empty && (
-              <button onClick={newChat} className="press inline-flex items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium text-ink hover:bg-black/[0.03]">
+              <button onClick={newChat} className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-black/[0.03]">
                 <Plus className="size-4" /> {t.newChat}
               </button>
             )}
           </div>
+          {historyOpen && (
+            <div className="absolute right-4 top-full z-30 mt-2 w-[min(380px,92vw)] space-y-4 rounded-2xl border border-line bg-surface p-4 shadow-xl">
+              <div>
+                <p className="text-[12.5px] font-semibold uppercase tracking-[0.05em] text-ink-2">{t.recent}</p>
+                {savedChats.length === 0 ? (
+                  <p className="mt-1 text-[14px] text-ink-3">{t.noChats}</p>
+                ) : (
+                  <ul className="mt-1 max-h-[220px] overflow-y-auto">
+                    {savedChats.map((c) => (
+                      <li key={c.id} className="flex items-center gap-1">
+                        <button onClick={() => openChat(c)} className={cn("min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-[14px] hover:bg-black/[0.04]", c.id === chatId.current && "font-semibold")}>
+                          {c.title}
+                          <span className="ml-2 text-[12px] font-normal text-ink-3">{new Date(c.updated).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            deleteChat(user.id, c.id);
+                            setSavedChats(loadChats<Message>(user.id));
+                          }}
+                          aria-label={`Delete ${c.title}`}
+                          className="press grid size-7 place-items-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div>
+                <p className="flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.05em] text-ink-2">
+                  <BookMarked className="size-3.5" /> {t.notes}
+                </p>
+                {kitchenNotes.length === 0 ? (
+                  <p className="mt-1 text-[14px] text-ink-3">{t.noNotes}</p>
+                ) : (
+                  <>
+                    <ul className="mt-1 space-y-1">
+                      {kitchenNotes.map((n) => (
+                        <li key={n.id} className="flex items-start gap-1 text-[14px]">
+                          <span className="min-w-0 flex-1">
+                            {n.text} <span className="text-[12px] text-ink-3">· {n.by}</span>
+                          </span>
+                          <button onClick={() => removeKitchenNote(n.id)} aria-label={`Forget: ${n.text}`} className="press grid size-7 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink">
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <button onClick={clearKitchenNotes} className="mt-2 text-[13px] font-medium text-ember underline underline-offset-4">
+                      {t.clearNotes}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </header>
+        <VoiceSettings lang={lang} open={voiceOpen} onClose={() => setVoiceOpen(false)} />
 
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           {empty ? (
-            <div className="mx-auto flex min-h-full max-w-[880px] flex-col justify-center px-5 py-12">
-              <h2 className="text-balance text-center font-display text-[clamp(2rem,3.4vw,2.6rem)] leading-tight tracking-[-0.02em] text-ink">
-                {t.greet(user.firstName)}
-              </h2>
+            <div className="mx-auto flex min-h-full max-w-[880px] flex-col justify-center px-5 py-10">
+              <PyroPresence mood={mood} stream={mic.stream} lang={lang} />
+              {proactive ? (
+                <div className="mx-auto mt-4 flex max-w-[640px] items-start gap-2 rounded-2xl border border-line bg-[#f7f9fc] px-4 py-3 text-[15px] text-ink">
+                  <p className="min-w-0 flex-1">{brief}</p>
+                  <button onClick={() => say(brief)} aria-label={t.readAloud} className="press grid size-8 shrink-0 place-items-center rounded-full bg-surface hover:bg-[#e6ebf2]">
+                    <Volume2 className="size-4" />
+                  </button>
+                </div>
+              ) : (
+                <h2 className="mt-2 text-balance text-center font-display text-[clamp(2rem,3.4vw,2.6rem)] leading-tight tracking-[-0.02em] text-ink">
+                  {t.greet(user.firstName)}
+                </h2>
+              )}
               <div className="mt-9">
                 <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} big />
               </div>
-              <ul className="mt-8 space-y-3">
+              <ul className="mt-6 grid gap-3 sm:grid-cols-2">
                 {actions[lang].map((a) => (
                   <li key={a.id}>
                     <SuggestionButton icon={a.icon} title={a.title} sub={a.sub} onClick={() => runAction(a.id, a.title, false)} />
                   </li>
                 ))}
+              </ul>
+              <ul className="mt-3 space-y-3">
                 {lang === "es" &&
                   spanishQuestions.map((q) => (
                     <li key={q.title}>
@@ -413,8 +766,29 @@ export function AssistantChat() {
                   <div key={m.id} className="msg-in pl-10">
                     <HandoffCard handoff={m.handoff} lang={m.lang} />
                   </div>
+                ) : m.role === "report" ? (
+                  <div key={m.id} className="msg-in pl-10">
+                    <ReportCard report={m.report} lang={m.lang} />
+                  </div>
+                ) : m.role === "quiz" ? (
+                  <div key={m.id} className="msg-in pl-10">
+                    <QuizCard lang={m.lang} narrate={m.spoken} />
+                  </div>
                 ) : (
-                  <AssistantMessage key={m.id} reply={m.reply} demo={m.demo} ai={m.ai} safety={m.safety} lang={lang} onFollowUp={(id) => send(script[id].prompt, id)} />
+                  <AssistantMessage
+                    key={m.id}
+                    reply={m.reply}
+                    demo={m.demo}
+                    ai={m.ai}
+                    safety={m.safety}
+                    proactive={m.proactive}
+                    sources={m.sources}
+                    actions={m.actions}
+                    lang={lang}
+                    onFollowUp={(id) => send(script[id].prompt, id)}
+                    onAction={doAction}
+                    onRead={() => say(m.reply.paragraphs.join(" "))}
+                  />
                 ),
               )}
               {thinking && (
@@ -558,7 +932,32 @@ function Composer({
   );
 }
 
-function AssistantMessage({ reply, demo, ai, safety, lang, onFollowUp }: { reply: Reply; demo: boolean; ai?: boolean; safety?: boolean; lang: Lang; onFollowUp: (id: ScriptId) => void }) {
+function AssistantMessage({
+  reply,
+  demo,
+  ai,
+  safety,
+  proactive,
+  sources,
+  actions,
+  lang,
+  onFollowUp,
+  onAction,
+  onRead,
+}: {
+  reply: Reply;
+  demo: boolean;
+  ai?: boolean;
+  safety?: boolean;
+  proactive?: boolean;
+  sources?: SourceTag[];
+  actions?: AnswerAction[];
+  lang: Lang;
+  onFollowUp: (id: ScriptId) => void;
+  onAction: (a: AnswerAction) => void;
+  onRead: () => void;
+}) {
+  const t = ui[lang];
   return (
     <article className="msg-in flex gap-3">
       <LogoMark className="mt-0.5 size-7 shrink-0" />
@@ -568,6 +967,11 @@ function AssistantMessage({ reply, demo, ai, safety, lang, onFollowUp }: { reply
         )}
         {ai && (
           <span className="inline-flex rounded-full bg-[#eef2f7] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">{lang === "es" ? "IA gratuita · Qwen3, en tu navegador" : "Free AI · Qwen3, in your browser"}</span>
+        )}
+        {proactive && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-ember-soft px-2 py-0.5 text-[11.5px] font-medium text-ember">
+            <BellRing className="size-3" /> {t.spokeFirst}
+          </span>
         )}
         {safety && (
           <span className="inline-flex items-center gap-1 rounded-full bg-[#eef2f7] px-2 py-0.5 text-[11.5px] font-medium text-ink">
@@ -614,6 +1018,39 @@ function AssistantMessage({ reply, demo, ai, safety, lang, onFollowUp }: { reply
               </li>
             ))}
           </ul>
+        )}
+
+        {(sources?.length || actions?.length || ai || safety || proactive) && (
+          <div className="space-y-2.5">
+            {sources && sources.length > 0 && (
+              <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-3">
+                <span className="font-medium text-ink-2">{t.sources}:</span>
+                {sources.map((src) => (
+                  <span key={src.id} className="rounded-full border border-line px-2 py-0.5 text-ink-2">
+                    {src.label}
+                  </span>
+                ))}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {actions?.map((a) =>
+                a.kind === "link" && a.href ? (
+                  <Link key={a.id} href={a.href} className="press inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-[13.5px] font-medium text-ink hover:border-[#cdd6e2] hover:bg-black/[0.02]">
+                    {a.label} <ArrowUpRight className="size-3.5" />
+                  </Link>
+                ) : (
+                  <button key={a.id} onClick={() => onAction(a)} className="press inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-[13.5px] font-medium text-ink hover:border-[#cdd6e2] hover:bg-black/[0.02]">
+                    {a.label}
+                  </button>
+                ),
+              )}
+              {(ai || safety || proactive) && (
+                <button onClick={onRead} className="press inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[13.5px] font-medium text-ink-2 hover:bg-black/[0.04] hover:text-ink">
+                  <Volume2 className="size-3.5" /> {t.readAloud}
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
         {reply.link && (
