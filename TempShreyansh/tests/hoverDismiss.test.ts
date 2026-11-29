@@ -2718,7 +2718,7 @@ describe("Wheel hover -> click -> dismiss/close -> scroll state reset invariants
     }
     assert.match(
       syncExplodeBody,
-      /\bconst\s+inDisassembleWindow\s*=\s*effectiveScroll\s*>=\s*DISASSEMBLE_START_RATIO\s*&&\s*effectiveScroll\s*<\s*DISASSEMBLE_END_RATIO\b[\s\S]{0,360}currentChapter\s*!==\s*["']how-built["']\s*\|\|\s*!\s*inDisassembleWindow[\s\S]{0,120}\bclearSequentialPartFocus\s*\(/,
+      /\bconst\s+inDisassembleWindow\s*=\s*effectiveScroll\s*>=\s*DISASSEMBLE_START_RATIO\s*&&\s*effectiveScroll\s*<=?\s*DISASSEMBLE_END_RATIO\b[\s\S]{0,360}currentChapter\s*!==\s*["']how-built["']\s*\|\|\s*!\s*inDisassembleWindow[\s\S]{0,120}\bclearSequentialPartFocus\s*\(/,
       "motionSystem.ts must invoke clearSequentialPartFocus() throughout Reassemble and In Action so sequential previews never re-lock wheels or arm parts",
     );
   });

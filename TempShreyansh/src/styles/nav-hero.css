@@ -387,9 +387,7 @@
   height: 5px;
   border-radius: 50%;
   background-color: var(--ink-bright);
-  box-shadow:
-    0 0 0 1.5px color-mix(in srgb, var(--ink-bright) 22%, rgba(0, 0, 0, 0.55)),
-    0 0 5px color-mix(in srgb, var(--ink-bright) 34%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink-bright) 22%, rgba(0, 0, 0, 0.55));
   flex-shrink: 0;
   transition:
     transform 180ms var(--ease-out-expo),
@@ -413,9 +411,7 @@
 
 :is(#nav-talk-pyro, .nav-pill--talk):is(:hover, :focus-visible, .is-active, [aria-current="true"], [aria-current="page"])::before {
   transform: scale(1.12);
-  box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--ink-bright) 30%, transparent),
-    0 0 7px color-mix(in srgb, var(--ink-bright) 52%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink-bright) 30%, transparent);
 }
 
 :is(#nav-talk-pyro, .nav-pill--talk):active {

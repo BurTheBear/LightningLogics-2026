@@ -3124,11 +3124,11 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       } else if (pushAlertSub && !cmdConfidence) {
         const activePhase = getEffectiveChoreographyPhase();
         if (activePhase === "fire") {
-          pushAlertSub.textContent = `Fire confidence ${getDisplayFireConfidencePct()}% · >80% threshold reached — scroll to swing 180° arm down`;
+          pushAlertSub.textContent = `Fire confidence ${getDisplayFireConfidencePct()}%, >80% threshold reached — scroll to swing 180° arm down`;
         } else if (activePhase !== "approach") {
           pushAlertSub.textContent =
             nextAbove && simState.blanketLoaded
-              ? `Fire confidence ${Math.round(clamped)}% · >80% threshold reached — scroll to swing 180° arm down`
+              ? `Fire confidence ${Math.round(clamped)}%, >80% threshold reached — scroll to swing 180° arm down`
               : `${clamped.toFixed(1)}% confidence — threshold >80% for 180° arm deployment`;
         }
       }
@@ -3219,8 +3219,8 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       const angleDeg = Math.round(p * 180);
       deployCoolingSub.textContent =
         p >= 0.72
-          ? `180° arm at ${angleDeg}° · pre-spread blanket sealing pan`
-          : `180° arm swinging (${angleDeg}° / 180°) · pre-spread blanket descending`;
+          ? `180° arm at ${angleDeg}° — pre-spread blanket sealing pan`
+          : `180° arm swinging (${angleDeg}° / 180°) — pre-spread blanket descending`;
       deployCoolingSub.classList.toggle("is-cooling", p >= 0.72);
       return;
     }
@@ -4126,11 +4126,11 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
               "Drive and straight 180° arm power cut. Reset manual stop to resume.";
           } else if (isApproachPhase) {
             pushAlertSub.textContent =
-              "Fire burning ahead · 180° arm stowed at 0°";
+              "Fire burning ahead — 180° arm stowed at 0°";
           } else if (isFirePhase) {
             const confPct = getDisplayFireConfidencePct();
             pushAlertSub.textContent =
-              `Fire confidence ${confPct}% · >80% threshold reached — scroll to swing 180° arm down`;
+              `Fire confidence ${confPct}%, >80% threshold reached — scroll to swing 180° arm down`;
           } else if (isStillActiveEscalation) {
             pushAlertSub.textContent = simState.blanketLoaded
               ? `${effectiveConf.toFixed(1)}% confidence — evacuate and use a UL-listed Class K extinguisher`
@@ -4144,7 +4144,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         } else {
           pushAlertSub.textContent =
             isAutoDeployAlert
-              ? `Fire confidence ${getDisplayFireConfidencePct()}% · >80% threshold reached`
+              ? `Fire confidence ${getDisplayFireConfidencePct()}%, >80% threshold reached`
               : `${effectiveConf.toFixed(1)}% confidence`;
         }
       }
