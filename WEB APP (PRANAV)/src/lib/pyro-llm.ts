@@ -1,0 +1,95 @@
+// Free AI for the dashboard chat: Qwen3 running in the visitor's own browser
+// through WebLLM (WebGPU). No server, no API key, no cost. The model downloads
+// once (about 1 GB) and the browser caches it for next time.
+//
+// Only import this from client components, and load it with `await import()`
+// so the library isn't in the page's first download.
+
+import type { ChatCompletionMessageParam, MLCEngine } from "@mlc-ai/web-llm";
+import { PYRO_SYSTEM_PROMPT } from "@/lib/pyro-knowledge";
+
+// q4f16 needs the GPU's "shader-f16" feature; q4f32 works everywhere WebGPU does.
+const MODEL_F16 = "Qwen3-1.7B-q4f16_1-MLC";
+const MODEL_F32 = "Qwen3-1.7B-q4f32_1-MLC";
+export const PYRO_MODEL_NAME = "Qwen3 1.7B";
+
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+export type LoadProgress = { progress: number; text: string };
+
+export class LocalAiUnsupported extends Error {}
+
+let enginePromise: Promise<MLCEngine> | null = null;
+let onProgress: ((p: LoadProgress) => void) | null = null;
+
+type GpuAdapter = { features: { has(name: string): boolean } };
+type GpuNavigator = Navigator & { gpu?: { requestAdapter(): Promise<GpuAdapter | null> } };
+
+async function pickModel(): Promise<string> {
+  const gpu = (navigator as GpuNavigator).gpu;
+  const adapter = gpu ? await gpu.requestAdapter().catch(() => null) : null;
+  if (!adapter) {
+    throw new LocalAiUnsupported(
+      "This browser can't run the free AI. Try Chrome or Edge on a laptop or desktop.",
+    );
+  }
+  return adapter.features.has("shader-f16") ? MODEL_F16 : MODEL_F32;
+}
+
+/** True once the model is downloaded and ready in this tab. */
+export function isLoaded() {
+  return enginePromise !== null;
+}
+
+/** Downloads (first time) and starts the model. Safe to call more than once. */
+export function loadPyroModel(progress?: (p: LoadProgress) => void): Promise<MLCEngine> {
+  if (progress) onProgress = progress;
+  if (!enginePromise) {
+    enginePromise = (async () => {
+      const modelId = await pickModel();
+      const { CreateMLCEngine } = await import("@mlc-ai/web-llm");
+      return CreateMLCEngine(modelId, {
+        initProgressCallback: (r) => onProgress?.({ progress: r.progress, text: r.text }),
+      });
+    })().catch((err) => {
+      enginePromise = null; // let the next message try again
+      throw err;
+    });
+  }
+  return enginePromise;
+}
+
+// Qwen3 can write its reasoning inside <think> tags. We turn that off, but
+// strip any that slip through so people only see the answer.
+function cleanReply(text: string) {
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/g, "")
+    .replace(/<think>[\s\S]*$/, "")
+    .trimStart();
+}
+
+/** Ask Pyro. Streams the growing answer to `onText` and resolves with the full answer. */
+export async function askPyro(
+  history: ChatTurn[],
+  onText: (text: string) => void,
+  progress?: (p: LoadProgress) => void,
+): Promise<string> {
+  const engine = await loadPyroModel(progress);
+  const messages: ChatCompletionMessageParam[] = [
+    { role: "system", content: PYRO_SYSTEM_PROMPT },
+    ...history.slice(-6), // short memory: the model only fits about 4,000 tokens
+  ];
+  const stream = await engine.chat.completions.create({
+    messages,
+    stream: true,
+    temperature: 0.5,
+    max_tokens: 400,
+    extra_body: { enable_thinking: false },
+  });
+  let raw = "";
+  for await (const chunk of stream) {
+    raw += chunk.choices[0]?.delta?.content ?? "";
+    const shown = cleanReply(raw);
+    if (shown) onText(shown);
+  }
+  return cleanReply(raw).trim();
+}

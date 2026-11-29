@@ -26,11 +26,12 @@ import { LogoMark } from "@/components/brand/logo";
 import { zones } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
+import type { ChatTurn } from "@/lib/pyro-llm";
 
 /* ------------------------------------------------------------------ */
-/* Demo script. The real assistant (Abhi's AI ASSISTANT folder) is not */
-/* connected yet, so suggestions play canned replies and anything else  */
-/* gets an honest "not connected" answer.                               */
+/* Demo script. Suggestions play canned replies. Anything else people  */
+/* type goes to Pyro's free AI: Qwen3 running in the visitor's browser  */
+/* (src/lib/pyro-llm.ts), with no server or API key.                     */
 /* ------------------------------------------------------------------ */
 
 type ScriptId = "kitchen-clear" | "close-check" | "send-fryers" | "grill-sensitivity";
@@ -47,7 +48,7 @@ type Reply = {
 
 type Message =
   | { id: string; role: "user"; text: string }
-  | { id: string; role: "assistant"; reply: Reply; demo: boolean };
+  | { id: string; role: "assistant"; reply: Reply; demo: boolean; ai?: boolean };
 
 const suggestions: { id: ScriptId; icon: React.ElementType; title: string; sub: string }[] = [
   { id: "kitchen-clear", icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Check every station for fire, smoke and spills" },
@@ -117,16 +118,16 @@ const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> 
   },
 };
 
-const notConnected: Reply = {
-  paragraphs: [
-    "I can't answer that one yet. The Pyro assistant isn't connected to this dashboard, so right now I can only play the demo replies above.",
-    "Try one of the suggestions, or check the Incidents and Kitchen map pages to see what the full version will show.",
-  ],
+const toParagraphs = (text: string) =>
+  text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+
+const aiUnavailable = (why: string): Reply => ({
+  paragraphs: [why, "You can still try the suggestions, which play sample replies."],
   followUps: [
     { id: "kitchen-clear", label: "Is the kitchen clear right now?" },
     { id: "close-check", label: "Run tonight's close-down check" },
   ],
-};
+});
 
 const history = {
   Today: ["Fryer spill, 7:42 pm", "Grill flare-up follow-up"],
@@ -145,6 +146,9 @@ export function AssistantChat() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
+  const [loadStatus, setLoadStatus] = useState<string | null>(null);
+  const aiHistory = useRef<ChatTurn[]>([]); // what the free AI remembers of this chat
+  const chatGen = useRef(0); // bumps on New chat so stale replies are ignored
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -159,18 +163,72 @@ export function AssistantChat() {
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
     setInput("");
     setThinking(true);
+    if (!scriptId) {
+      void askFreeAi(clean);
+      return;
+    }
     // Long enough to read as real work (thinking orbs are not for < 2 s waits).
     timer.current = window.setTimeout(() => {
-      setMessages((m) => [
-        ...m,
-        { id: nextId(), role: "assistant", reply: scriptId ? script[scriptId].reply : notConnected, demo: true },
-      ]);
+      setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: script[scriptId].reply, demo: true }]);
       setThinking(false);
     }, 2200);
   }
 
+  async function askFreeAi(text: string) {
+    const gen = chatGen.current;
+    const live = () => gen === chatGen.current;
+    const turns: ChatTurn[] = [...aiHistory.current, { role: "user", content: text }];
+    const replyId = nextId();
+    let shown = false;
+    const show = (answer: string) => {
+      const reply = { paragraphs: toParagraphs(answer) };
+      if (!shown) {
+        shown = true;
+        setThinking(false);
+        setLoadStatus(null);
+        setMessages((m) => [...m, { id: replyId, role: "assistant", reply, demo: false, ai: true }]);
+      } else {
+        setMessages((m) => m.map((msg) => (msg.id === replyId ? { ...msg, reply } : msg)));
+      }
+    };
+    try {
+      const { askPyro, isLoaded } = await import("@/lib/pyro-llm");
+      if (!isLoaded()) setLoadStatus("Starting Pyro's free AI. The first time, it downloads about 1 GB…");
+      const answer = await askPyro(
+        turns,
+        (partial) => live() && show(partial),
+        ({ progress }) => {
+          if (live() && progress < 1) {
+            setLoadStatus(`Downloading Pyro's free AI (first time only)… ${Math.round(progress * 100)}%`);
+          }
+        },
+      );
+      if (!live()) return;
+      const final = answer || "Sorry, I don't have an answer for that.";
+      show(final);
+      aiHistory.current = [...turns, { role: "assistant", content: final }];
+    } catch (err) {
+      console.error("Pyro free AI failed:", err);
+      if (!live()) return;
+      const { LocalAiUnsupported } = await import("@/lib/pyro-llm");
+      const why =
+        err instanceof LocalAiUnsupported
+          ? err.message
+          : "Pyro's free AI couldn't start. Check your internet connection (the first time downloads the model), and use Chrome or Edge on a laptop or desktop with a few GB of free memory.";
+      setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: aiUnavailable(why), demo: false }]);
+    } finally {
+      if (live()) {
+        setThinking(false);
+        setLoadStatus(null);
+      }
+    }
+  }
+
   function newChat() {
     window.clearTimeout(timer.current);
+    chatGen.current += 1;
+    aiHistory.current = [];
+    setLoadStatus(null);
     setMessages([]);
     setThinking(false);
     setTitle("New chat");
@@ -277,7 +335,7 @@ export function AssistantChat() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-6 text-center text-[13px] text-ink-3">Demo mode: suggestions play sample replies. The live assistant isn&apos;t connected yet.</p>
+              <p className="mt-6 text-center text-[13px] text-ink-3">Suggestions play sample replies. Type anything else to ask Pyro&apos;s free AI (Qwen3), which runs right in your browser. The first message downloads it, about 1 GB.</p>
             </div>
           ) : (
             <div className="mx-auto max-w-[900px] space-y-7 px-5 py-8">
@@ -287,13 +345,13 @@ export function AssistantChat() {
                     {m.text}
                   </div>
                 ) : (
-                  <AssistantMessage key={m.id} reply={m.reply} demo={m.demo} onFollowUp={(id) => send(script[id].prompt, id)} />
+                  <AssistantMessage key={m.id} reply={m.reply} demo={m.demo} ai={m.ai} onFollowUp={(id) => send(script[id].prompt, id)} />
                 ),
               )}
               {thinking && (
                 <div className="msg-in flex items-center gap-3 text-[14px] text-ink-2" role="status" aria-live="polite">
                   <ThinkingOrb state="composing" size={32} theme="light" />
-                  Pyro is thinking…
+                  {loadStatus ?? "Pyro is thinking…"}
                 </div>
               )}
             </div>
@@ -368,13 +426,16 @@ function Composer({
   );
 }
 
-function AssistantMessage({ reply, demo, onFollowUp }: { reply: Reply; demo: boolean; onFollowUp: (id: ScriptId) => void }) {
+function AssistantMessage({ reply, demo, ai, onFollowUp }: { reply: Reply; demo: boolean; ai?: boolean; onFollowUp: (id: ScriptId) => void }) {
   return (
     <article className="msg-in flex gap-3">
       <LogoMark className="mt-0.5 size-7 shrink-0" />
       <div className="min-w-0 flex-1 space-y-4 text-[15px] leading-[1.65] text-ink">
         {demo && (
           <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Demo reply</span>
+        )}
+        {ai && (
+          <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Free AI · Qwen3, in your browser</span>
         )}
 
         {reply.plan && (
@@ -401,8 +462,8 @@ function AssistantMessage({ reply, demo, onFollowUp }: { reply: Reply; demo: boo
         )}
 
         {reply.heading && <h3 className="pt-1 text-[19px] font-semibold tracking-[-0.01em]">{reply.heading}</h3>}
-        {reply.paragraphs.map((p) => (
-          <p key={p} className="max-w-[68ch]">{p}</p>
+        {reply.paragraphs.map((p, i) => (
+          <p key={i} className="max-w-[68ch]">{p}</p>
         ))}
 
         {reply.status && (
