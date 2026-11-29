@@ -27,11 +27,8 @@ export function SiteNav() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <Link href="/sign-in" className="press hidden rounded-full px-4 py-2 text-[14px] font-medium text-ink hover:bg-black/5 sm:inline-flex">
-            Log in
-          </Link>
-          <Link href="/sign-up" className="press inline-flex rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white hover:bg-[#2c2925]">
-            Book a demo
+          <Link href="/dashboard" className="press inline-flex rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white hover:bg-[#2c2925]">
+            Open the app
           </Link>
         </div>
       </div>

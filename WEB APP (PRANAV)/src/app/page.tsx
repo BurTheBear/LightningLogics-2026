@@ -161,11 +161,8 @@ export default function Home() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Link href="/sign-up" className="press inline-flex items-center gap-2 bg-ember px-6 py-3.5 text-[15px] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
-                Reserve a pilot unit <ArrowRight className="size-4" />
-              </Link>
-              <Link href="/dashboard" className="press inline-flex items-center border border-line px-6 py-3.5 text-[15px] font-medium uppercase tracking-[0.02em] text-ink hover:border-[#cfc6ba]">
-                Live dashboard
+              <Link href="/dashboard" className="press inline-flex items-center gap-2 bg-ember px-6 py-3.5 text-[15px] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
+                Open the dashboard <ArrowRight className="size-4" />
               </Link>
             </div>
           </div>

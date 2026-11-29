@@ -31,7 +31,7 @@ export function DeviceHero() {
           <Link href="/dashboard" className="hidden hover:text-white md:inline">Dashboard</Link>
         </nav>
         <Link href="/" aria-label="PyroBot home" className="absolute left-1/2 -translate-x-1/2 normal-case tracking-normal"><Logo tone="light" /></Link>
-        <Link href="/sign-up" className="text-[#ff7a3d] hover:text-[#ff9a66]">Reserve</Link>
+        <Link href="/dashboard" className="text-[#ff7a3d] hover:text-[#ff9a66]">Open app</Link>
       </header>
 
       {/* Name, set huge behind the device */}
@@ -62,8 +62,8 @@ export function DeviceHero() {
           </p>
           <div className="flex flex-col">
             <span className="border border-b-0 border-ember px-4 py-1 text-center text-[12.5px] font-medium text-ember">Working prototype · Gaicom 2026</span>
-            <Link href="/sign-up" className="press bg-ember px-6 py-3.5 text-center text-[clamp(1rem,1.6vw,1.35rem)] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
-              Reserve a pilot unit
+            <Link href="/dashboard" className="press bg-ember px-6 py-3.5 text-center text-[clamp(1rem,1.6vw,1.35rem)] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
+              Try the dashboard
             </Link>
           </div>
         </div>

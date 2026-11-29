@@ -24,9 +24,10 @@ The site is a **static export** (`output: "export"` in `next.config.ts`): `npm r
 - Or Cloudflare dashboard → Workers & Pages → Create → Pages → connect the GitHub repo, with root directory `WEB APP (PRANAV)`, build command `npm run build`, output directory `out`.
 
 ## Pages (demo — nothing is live yet)
-- `/` landing page · `/sign-in`, `/sign-up` sample auth (no real auth) → `/dashboard`
+- `/` landing page. **No sign-in:** every button goes straight to `/dashboard`. Old `/sign-in` and `/sign-up` links redirect there via `public/_redirects` (Cloudflare Pages).
 - `/dashboard` the AI assistant chat (main feature; scripted demo replies until Abhi's assistant is connected)
 - `/dashboard/overview`, `/incidents`, `/map`, `/team`, `/settings` (Supervisor and Chef tabs)
+- **Demo users:** `demoUsers` in `src/lib/demo-data.ts` (Dana = Supervisor, Marco/Leo/Priya = Chefs with a station). `src/lib/demo-user.tsx` (`DemoUserProvider`, `useDemoUser()`) remembers who you are in `localStorage`; switch from the avatar at the bottom of the dashboard rail (`components/dashboard/user-switcher.tsx`). Chefs see only their station's settings, their station outlined on the map, incidents filtered to their station, and no Team page (`<SupervisorOnly>` in `components/dashboard/role-gate.tsx`).
 - Demo data: `src/lib/demo-data.ts`. Brand colours/fonts: `src/app/globals.css`.
 - **3D robot:** `src/components/device/pyro-scene.tsx` models PyroBot in code (three.js / React Three Fiber). Change shapes and colours there to match the real prototype. The robot is a **car-style four-wheel rover**. `src/components/device/story-stage.tsx` is the scroll story (drive in → spot fire → confirm → lay blanket → back off); its timing lives in `steps` and in the `story` branch of `pyro-scene.tsx`.
 - **Robot breakdown ("Inside" section):** `src/components/landing/robot-breakdown.tsx`. An anime.js timeline synced to scroll (`onScroll`) zooms into the real prototype photo part by part and draws rings with `createDrawable`. Part names, specs and positions (% of the photo) live in the `parts` list; they come from the demo video.
@@ -36,7 +37,7 @@ The site is a **static export** (`output: "export"` in `next.config.ts`): `npm r
 ## Agent tools in this folder
 - **Playwright MCP** — lets the agent open the site in a real browser, click around, and screenshot. Config: `.mcp.json` (Claude Code) and `.vscode/mcp.json` (Copilot in VS Code). Open this `WEB APP (PRANAV)` folder as the project for them to load.
 - **shadcn MCP** — lets the agent search and add components from shadcn, React Bits, and Watermelon (uses the registries in `components.json`).
-- **Clerk MCP** — Clerk auth docs/snippets for when real sign-in is added. Not used yet: `/sign-in` and `/sign-up` are sample pages that go straight to the demo dashboard.
+- **Clerk MCP** — Clerk auth docs/snippets for when real sign-in is added. Not used: the app has no sign-in; demo users are picked in the dashboard.
 - **Cloudflare MCP** (`https://mcp.cloudflare.com/mcp`) — the full Cloudflare API: Pages/Workers, builds, account resources and docs. Each person signs in to Cloudflare the first time it's used.
 - **Vercel MCP** — deploys, logs, and project settings on Vercel. Each person signs in to Vercel the first time it's used.
 - **Design skills** in `.claude/skills/` (Claude Code and Copilot both read this folder):

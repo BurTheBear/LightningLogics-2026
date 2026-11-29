@@ -1,0 +1,3 @@
+# Cloudflare Pages redirects. Sign-in was removed: old links go straight to the demo dashboard.
+/sign-in   /dashboard  302
+/sign-up   /dashboard  302
