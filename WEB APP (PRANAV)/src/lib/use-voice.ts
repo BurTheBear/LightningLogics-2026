@@ -36,13 +36,13 @@ export type VoiceState = "idle" | "listening" | "denied" | "error";
  * Speech to text. `onHeard` gets the words so far while you talk;
  * `onDone` gets the final words when you stop (after a short pause).
  */
-export function useVoiceInput(onHeard: (text: string) => void, onDone: (text: string) => void) {
+export function useVoiceInput(onHeard: (text: string) => void, onDone: (text: string) => void, lang = "en-US") {
   const supported = useSyncExternalStore(noSubscribe, () => recognizerCtor() !== null, () => false);
   const [state, setState] = useState<VoiceState>("idle");
   const rec = useRef<Recognizer | null>(null);
-  const handlers = useRef({ onHeard, onDone });
+  const handlers = useRef({ onHeard, onDone, lang });
   useEffect(() => {
-    handlers.current = { onHeard, onDone };
+    handlers.current = { onHeard, onDone, lang };
   });
   useEffect(() => () => rec.current?.abort(), []);
 
@@ -51,7 +51,7 @@ export function useVoiceInput(onHeard: (text: string) => void, onDone: (text: st
     const Ctor = recognizerCtor();
     if (!Ctor || rec.current) return;
     const r = new Ctor();
-    r.lang = navigator.language || "en-US";
+    r.lang = handlers.current.lang;
     r.interimResults = true;
     r.continuous = false; // stops by itself after a pause
     let finalText = "";
@@ -89,11 +89,15 @@ export function useVoiceInput(onHeard: (text: string) => void, onDone: (text: st
   return { supported, state, start, stop };
 }
 
-/** Read text aloud. Replaces anything already being read. */
-export function speak(text: string) {
+/** Read text aloud in `lang` (e.g. "en-US", "es-US"). Replaces anything already being read. */
+export function speak(text: string, lang = "en-US") {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang;
+  const base = lang.slice(0, 2);
+  const voice = window.speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-").startsWith(base));
+  if (voice) u.voice = voice;
   u.rate = 1.05;
   window.speechSynthesis.speak(u);
 }

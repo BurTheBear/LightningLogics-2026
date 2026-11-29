@@ -3,11 +3,11 @@
 // same numbers the dashboard shows. Today that's the demo data; when the real
 // robot is connected, feed live data through here instead.
 
-import { demoUsers, incidents, robot, stationName, zones, type DemoUser } from "@/lib/demo-data";
+import { demoUsers, incidents, robot, stationName, zones, type DemoUser, type Incident } from "@/lib/demo-data";
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
-export function kitchenContext(user: DemoUser): string {
+export function kitchenContext(user: DemoUser, live: Incident[] = []): string {
   const supervisor = demoUsers.find((u) => u.role === "Supervisor");
   const myZone = user.station === "all" ? null : zones.find((z) => z.id === user.station);
 
@@ -23,7 +23,7 @@ export function kitchenContext(user: DemoUser): string {
     .map((z) => `- ${z.name}: ${z.status}. ${z.note}${myZone?.id === z.id ? " (their station)" : ""}`)
     .join("\n");
 
-  const events = incidents
+  const events = [...live, ...incidents]
     .map(
       (i) =>
         `- ${i.day} ${i.time}, ${i.zone}: ${i.kind} (${percent(i.confidence)} sure). ${i.action}. ` +

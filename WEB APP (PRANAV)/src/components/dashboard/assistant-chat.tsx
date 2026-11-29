@@ -18,6 +18,7 @@ import {
   Droplets,
   Mic,
   Square,
+  ClipboardList,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { zones } from "@/lib/demo-data";
@@ -26,6 +27,11 @@ import { cn } from "@/lib/utils";
 import type { ChatTurn } from "@/lib/pyro-llm";
 import { kitchenContext } from "@/lib/pyro-kitchen-context";
 import { speak, stopSpeaking, useVoiceInput, type VoiceState } from "@/lib/use-voice";
+import { LangToggle, speechLang, useLang, type Lang } from "@/lib/pyro-lang";
+import { getLiveIncidents, useLiveIncidents } from "@/lib/live-events";
+import { buildHandoff, type Handoff } from "@/lib/handoff";
+import { FireAlert } from "@/components/dashboard/fire-alert";
+import { HandoffCard } from "@/components/dashboard/handoff-card";
 
 /* ------------------------------------------------------------------ */
 /* Demo script. Suggestions play canned replies. Anything else people  */
@@ -47,7 +53,66 @@ type Reply = {
 
 type Message =
   | { id: string; role: "user"; text: string }
-  | { id: string; role: "assistant"; reply: Reply; demo: boolean; ai?: boolean; safety?: boolean };
+  | { id: string; role: "assistant"; reply: Reply; demo: boolean; ai?: boolean; safety?: boolean }
+  | { id: string; role: "alert"; lang: Lang; spoken: boolean }
+  | { id: string; role: "handoff"; handoff: Handoff; lang: Lang };
+
+// Things Pyro does itself instead of asking the AI (English and Spanish).
+const ASKS_FOR_FIRE_DEMO =
+  /(simulat\w*|simula\w*|demo|prueba|test|show me).{0,40}(fire|fuego|incendio|alert|alerta)|(live|real|en vivo|real-life|real life).{0,12}demo|demo.{0,20}(en vivo|real|live)/i;
+const ASKS_FOR_HANDOFF =
+  /hand ?off|shift (report|summary|notes)|end[- ]of[- ](shift|night)|resumen del turno|entrega de turno|cambio de turno|reporte del turno/i;
+
+type Action = "fire-demo" | "handoff";
+const actions: Record<Lang, { id: Action; icon: React.ElementType; title: string; sub: string }[]> = {
+  en: [
+    { id: "fire-demo", icon: Flame, title: "Simulate a small fire at the grill", sub: "See a live alert: Pyro stops, asks, and waits for you to confirm" },
+    { id: "handoff", icon: ClipboardList, title: "Write the shift handoff", sub: "Tonight's events and to-dos for the next crew, ready to copy" },
+  ],
+  es: [
+    { id: "fire-demo", icon: Flame, title: "Simular un fuego pequeño en la parrilla", sub: "Ve una alerta en vivo: Pyro se detiene, pregunta y espera a que confirmes" },
+    { id: "handoff", icon: ClipboardList, title: "Escribir la entrega de turno", sub: "Lo que pasó hoy y lo pendiente para el siguiente equipo, listo para copiar" },
+  ],
+};
+
+// In Spanish, these go to the AI (which answers in Spanish with the kitchen data).
+const spanishQuestions = [
+  { icon: ShieldCheck, title: "¿La cocina está despejada ahora?", sub: "Revisa cada estación" },
+  { icon: Bot, title: "¿Qué pasó en la parrilla esta noche?", sub: "Del registro de incidentes" },
+];
+
+const ui = {
+  en: {
+    newChat: "New chat",
+    greet: (name: string) => `Where shall we start, ${name}?`,
+    note: "Type or tap the mic to ask anything. The first question downloads Pyro's AI (about 1 GB).",
+    thinking: "Pyro is thinking…",
+    starting: "Starting Pyro's free AI. The first time, it downloads about 1 GB…",
+    downloading: (p: number) => `Downloading Pyro's free AI (first time only)… ${p}%`,
+    noAnswer: "Sorry, I don't have an answer for that.",
+    cantStart: "Pyro's free AI couldn't start. Check your internet connection (the first time downloads the model), and use Chrome or Edge on a laptop or desktop with a few GB of free memory.",
+    stillTry: "You can still try the suggestions, which play sample replies.",
+    demoStart: "Starting the live demo. Pyro just spotted a small fire at the grill:",
+    handoffIntro: "Here's the handoff for the next shift:",
+    fireTitle: "Live fire demo",
+    handoffTitle: "Shift handoff",
+  },
+  es: {
+    newChat: "Nuevo chat",
+    greet: (name: string) => `¿Por dónde empezamos, ${name}?`,
+    note: "Escribe o toca el micrófono para preguntar. La primera pregunta descarga la IA de Pyro (cerca de 1 GB).",
+    thinking: "Pyro está pensando…",
+    starting: "Iniciando la IA gratuita de Pyro. La primera vez descarga cerca de 1 GB…",
+    downloading: (p: number) => `Descargando la IA gratuita de Pyro (solo la primera vez)… ${p}%`,
+    noAnswer: "Lo siento, no tengo una respuesta para eso.",
+    cantStart: "La IA gratuita de Pyro no pudo iniciar. Revisa tu conexión a internet (la primera vez descarga el modelo) y usa Chrome o Edge en una computadora con algunos GB de memoria libre.",
+    stillTry: "Puedes probar las sugerencias.",
+    demoStart: "Iniciando la demo en vivo. Pyro acaba de detectar un fuego pequeño en la parrilla:",
+    handoffIntro: "Aquí está la entrega para el siguiente turno:",
+    fireTitle: "Demo de fuego en vivo",
+    handoffTitle: "Entrega de turno",
+  },
+};
 
 const suggestions: { id: ScriptId; icon: React.ElementType; title: string; sub: string }[] = [
   { id: "kitchen-clear", icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Check every station for fire, smoke and spills" },
@@ -120,8 +185,8 @@ const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> 
 const toParagraphs = (text: string) =>
   text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
 
-const aiUnavailable = (why: string): Reply => ({
-  paragraphs: [why, "You can still try the suggestions, which play sample replies."],
+const aiUnavailable = (why: string, lang: Lang): Reply => ({
+  paragraphs: [why, ui[lang].stillTry],
   followUps: [
     { id: "kitchen-clear", label: "Is the kitchen clear right now?" },
     { id: "close-check", label: "Run tonight's close-down check" },
@@ -134,6 +199,9 @@ const nextId = () => `m${++uid}`;
 
 export function AssistantChat() {
   const { user } = useDemoUser();
+  const { lang, setLang } = useLang();
+  const t = ui[lang];
+  const live = useLiveIncidents();
   const [messages, setMessages] = useState<Message[]>([]);
   const [title, setTitle] = useState("New chat");
   const [input, setInput] = useState("");
@@ -158,6 +226,7 @@ export function AssistantChat() {
       mic.stop();
       send(said, undefined, true);
     },
+    speechLang(lang),
   );
   const listening = voice.state === "listening";
   useEffect(() => {
@@ -175,9 +244,29 @@ export function AssistantChat() {
     void mic.start(); // only drives the glow; same click, so the browser allows it
   }
 
+  function runAction(action: Action, said: string, spoken: boolean) {
+    stopSpeaking();
+    if (messages.length === 0) setTitle(action === "fire-demo" ? t.fireTitle : t.handoffTitle);
+    setInput("");
+    const intro = action === "fire-demo" ? t.demoStart : t.handoffIntro;
+    const card: Message =
+      action === "fire-demo"
+        ? { id: nextId(), role: "alert", lang, spoken }
+        : { id: nextId(), role: "handoff", handoff: buildHandoff(lang, getLiveIncidents(), user.firstName), lang };
+    setMessages((m) => [
+      ...m,
+      { id: nextId(), role: "user", text: said },
+      { id: nextId(), role: "assistant", reply: { paragraphs: [intro] }, demo: false },
+      card,
+    ]);
+    if (spoken && card.role === "handoff") speak(card.handoff.sections[0].lines[0], speechLang(lang));
+  }
+
   function send(text: string, scriptId?: ScriptId, spoken = false) {
     const clean = text.trim();
     if (!clean || thinking) return;
+    if (!scriptId && ASKS_FOR_FIRE_DEMO.test(clean)) return runAction("fire-demo", clean, spoken);
+    if (!scriptId && ASKS_FOR_HANDOFF.test(clean)) return runAction("handoff", clean, spoken);
     stopSpeaking();
     if (messages.length === 0) setTitle(scriptId ? script[scriptId].title : clean.slice(0, 40));
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
@@ -197,7 +286,7 @@ export function AssistantChat() {
 
   async function askFreeAi(text: string, spoken: boolean) {
     const gen = chatGen.current;
-    const live = () => gen === chatGen.current;
+    const current = () => gen === chatGen.current;
     const turns: ChatTurn[] = [...aiHistory.current, { role: "user", content: text }];
     const replyId = nextId();
     let shown = false;
@@ -216,34 +305,31 @@ export function AssistantChat() {
     try {
       const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
       const { safetyCheck } = await import("@/lib/pyro-safety");
-      safety = safetyCheck(text) !== null; // dangerous questions get a fixed, checked answer
-      if (!isLoaded() && !safety) setLoadStatus("Starting Pyro's free AI. The first time, it downloads about 1 GB…");
+      const hit = safetyCheck(text, lang); // dangerous questions get a fixed, checked answer
+      safety = hit !== null;
+      if (!isLoaded() && !safety) setLoadStatus(t.starting);
       const { text: answer } = await answerPyro(
         turns,
-        kitchenContext(user),
-        (partial) => live() && show(partial),
+        kitchenContext(user, live),
+        (partial) => current() && show(partial),
         ({ progress }) => {
-          if (live() && progress < 1) {
-            setLoadStatus(`Downloading Pyro's free AI (first time only)… ${Math.round(progress * 100)}%`);
-          }
+          if (current() && progress < 1) setLoadStatus(t.downloading(Math.round(progress * 100)));
         },
+        lang,
       );
-      if (!live()) return;
-      const final = answer || "Sorry, I don't have an answer for that.";
+      if (!current()) return;
+      const final = answer || t.noAnswer;
       show(final);
       aiHistory.current = [...turns, { role: "assistant", content: final }];
-      if (spoken) speak(final);
+      if (spoken) speak(final, speechLang(hit?.lang ?? lang));
     } catch (err) {
       console.error("Pyro free AI failed:", err);
-      if (!live()) return;
+      if (!current()) return;
       const { LocalAiUnsupported } = await import("@/lib/pyro-llm");
-      const why =
-        err instanceof LocalAiUnsupported
-          ? err.message
-          : "Pyro's free AI couldn't start. Check your internet connection (the first time downloads the model), and use Chrome or Edge on a laptop or desktop with a few GB of free memory.";
-      setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: aiUnavailable(why), demo: false }]);
+      const why = err instanceof LocalAiUnsupported && lang === "en" ? err.message : t.cantStart;
+      setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: aiUnavailable(why, lang), demo: false }]);
     } finally {
-      if (live()) {
+      if (current()) {
         setThinking(false);
         setLoadStatus(null);
       }
@@ -258,7 +344,7 @@ export function AssistantChat() {
     setLoadStatus(null);
     setMessages([]);
     setThinking(false);
-    setTitle("New chat");
+    setTitle(t.newChat);
     setInput("");
   }
 
@@ -270,41 +356,47 @@ export function AssistantChat() {
       <section className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-dashed border-line px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <h1 className="truncate text-[20px] font-semibold tracking-[-0.015em]">{title}</h1>
+            <h1 className="truncate text-[20px] font-semibold tracking-[-0.015em]">{empty ? t.newChat : title}</h1>
           </div>
-          {!empty && (
-            <button onClick={newChat} className="press inline-flex items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium text-ink hover:bg-black/[0.03]">
-              <Plus className="size-4" /> New chat
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            <LangToggle lang={lang} onChange={setLang} />
+            {!empty && (
+              <button onClick={newChat} className="press inline-flex items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium text-ink hover:bg-black/[0.03]">
+                <Plus className="size-4" /> {t.newChat}
+              </button>
+            )}
+          </div>
         </header>
 
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           {empty ? (
             <div className="mx-auto flex min-h-full max-w-[880px] flex-col justify-center px-5 py-12">
               <h2 className="text-balance text-center font-display text-[clamp(2rem,3.4vw,2.6rem)] leading-tight tracking-[-0.02em] text-ink">
-                Where shall we start, {user.firstName}?
+                {t.greet(user.firstName)}
               </h2>
               <div className="mt-9">
-                <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} big />
+                <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} big />
               </div>
               <ul className="mt-8 space-y-3">
-                {suggestions.map((s) => (
-                  <li key={s.id}>
-                    <button
-                      onClick={() => send(s.title, s.id)}
-                      className="press group flex w-full items-start gap-3.5 rounded-2xl border border-line bg-surface px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-[#d6cfc4] hover:shadow-[0_6px_16px_-10px_rgba(27,25,22,0.25)]"
-                    >
-                      <s.icon className="mt-0.5 size-[18px] shrink-0 text-ink" strokeWidth={1.9} />
-                      <span>
-                        <span className="block text-[15px] font-medium text-ink">{s.title}</span>
-                        <span className="mt-0.5 block text-[14px] text-ink-2">{s.sub}</span>
-                      </span>
-                    </button>
+                {actions[lang].map((a) => (
+                  <li key={a.id}>
+                    <SuggestionButton icon={a.icon} title={a.title} sub={a.sub} onClick={() => runAction(a.id, a.title, false)} />
                   </li>
                 ))}
+                {lang === "es" &&
+                  spanishQuestions.map((q) => (
+                    <li key={q.title}>
+                      <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} onClick={() => send(q.title)} />
+                    </li>
+                  ))}
+                {lang === "en" &&
+                  suggestions.map((s) => (
+                    <li key={s.id}>
+                      <SuggestionButton icon={s.icon} title={s.title} sub={s.sub} onClick={() => send(s.title, s.id)} />
+                    </li>
+                  ))}
               </ul>
-              <p className="mt-6 text-center text-[13px] text-ink-3">Type or tap the mic to ask anything. The first question downloads Pyro&apos;s AI (about 1 GB).</p>
+              <p className="mt-6 text-center text-[13px] text-ink-3">{t.note}</p>
             </div>
           ) : (
             <div className="mx-auto max-w-[900px] space-y-7 px-5 py-8">
@@ -313,14 +405,22 @@ export function AssistantChat() {
                   <div key={m.id} className="msg-in ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-[#f1eee9] px-4 py-2.5 text-[15px] text-ink">
                     {m.text}
                   </div>
+                ) : m.role === "alert" ? (
+                  <div key={m.id} className="msg-in pl-10">
+                    <FireAlert lang={m.lang} user={user} narrate={m.spoken} />
+                  </div>
+                ) : m.role === "handoff" ? (
+                  <div key={m.id} className="msg-in pl-10">
+                    <HandoffCard handoff={m.handoff} lang={m.lang} />
+                  </div>
                 ) : (
-                  <AssistantMessage key={m.id} reply={m.reply} demo={m.demo} ai={m.ai} safety={m.safety} onFollowUp={(id) => send(script[id].prompt, id)} />
+                  <AssistantMessage key={m.id} reply={m.reply} demo={m.demo} ai={m.ai} safety={m.safety} lang={lang} onFollowUp={(id) => send(script[id].prompt, id)} />
                 ),
               )}
               {thinking && (
                 <div className="msg-in flex items-center gap-3 text-[14px] text-ink-2" role="status" aria-live="polite">
                   <ThinkingOrb state="composing" size={32} theme="light" />
-                  {loadStatus ?? "Pyro is thinking…"}
+                  {loadStatus ?? t.thinking}
                 </div>
               )}
             </div>
@@ -329,11 +429,26 @@ export function AssistantChat() {
 
         {!empty && (
           <div className="mx-auto w-full max-w-[940px] px-5 pb-5 pt-2">
-            <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} />
+            <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} />
           </div>
         )}
       </section>
     </div>
+  );
+}
+
+function SuggestionButton({ icon: Icon, title, sub, onClick }: { icon: React.ElementType; title: string; sub: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="press group flex w-full items-start gap-3.5 rounded-2xl border border-line bg-surface px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-[#d6cfc4] hover:shadow-[0_6px_16px_-10px_rgba(27,25,22,0.25)]"
+    >
+      <Icon className="mt-0.5 size-[18px] shrink-0 text-ink" strokeWidth={1.9} />
+      <span>
+        <span className="block text-[15px] font-medium text-ink">{title}</span>
+        <span className="mt-0.5 block text-[14px] text-ink-2">{sub}</span>
+      </span>
+    </button>
   );
 }
 
@@ -344,11 +459,19 @@ type ComposerVoice = {
   stream: MediaStream | null;
 };
 
-const voiceStatus: Record<VoiceState, string> = {
-  idle: "",
-  listening: "Listening… ask Pyro, then pause and it sends.",
-  denied: "Microphone blocked. Allow it in your browser's site settings to talk to Pyro.",
-  error: "Couldn't hear that. Tap the mic and try again.",
+const voiceStatus: Record<Lang, Record<VoiceState, string>> = {
+  en: {
+    idle: "",
+    listening: "Listening… ask Pyro, then pause and it sends.",
+    denied: "Microphone blocked. Allow it in your browser's site settings to talk to Pyro.",
+    error: "Couldn't hear that. Tap the mic and try again.",
+  },
+  es: {
+    idle: "",
+    listening: "Escuchando… pregúntale a Pyro y haz una pausa para enviar.",
+    denied: "Micrófono bloqueado. Permítelo en la configuración del sitio de tu navegador.",
+    error: "No te escuché. Toca el micrófono e inténtalo otra vez.",
+  },
 };
 
 function Composer({
@@ -357,6 +480,7 @@ function Composer({
   onSend,
   thinking,
   voice,
+  lang,
   big,
 }: {
   value: string;
@@ -364,6 +488,7 @@ function Composer({
   onSend: () => void;
   thinking: boolean;
   voice: ComposerVoice;
+  lang: Lang;
   big?: boolean;
 }) {
   const canSend = value.trim().length > 0 && !thinking;
@@ -389,7 +514,7 @@ function Composer({
                 }
               }}
               rows={big ? 2 : 1}
-              placeholder={listening ? "Listening…" : "Ask anything..."}
+              placeholder={listening ? (lang === "es" ? "Escuchando…" : "Listening…") : lang === "es" ? "Pregunta lo que sea..." : "Ask anything..."}
               aria-label="Message Pyro"
               className="relative z-[5] block w-full resize-none bg-transparent px-5 pt-4 text-[15.5px] text-ink outline-none placeholder:text-ink-3"
             />
@@ -427,13 +552,13 @@ function Composer({
         </VoiceBeam>
       </BorderBeam>
       <p role="status" aria-live="polite" className="min-h-[1.25rem] px-2 pt-1.5 text-[13px] text-ink-2">
-        {voiceStatus[voice.state]}
+        {voiceStatus[lang][voice.state]}
       </p>
     </div>
   );
 }
 
-function AssistantMessage({ reply, demo, ai, safety, onFollowUp }: { reply: Reply; demo: boolean; ai?: boolean; safety?: boolean; onFollowUp: (id: ScriptId) => void }) {
+function AssistantMessage({ reply, demo, ai, safety, lang, onFollowUp }: { reply: Reply; demo: boolean; ai?: boolean; safety?: boolean; lang: Lang; onFollowUp: (id: ScriptId) => void }) {
   return (
     <article className="msg-in flex gap-3">
       <LogoMark className="mt-0.5 size-7 shrink-0" />
@@ -442,11 +567,11 @@ function AssistantMessage({ reply, demo, ai, safety, onFollowUp }: { reply: Repl
           <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Demo reply</span>
         )}
         {ai && (
-          <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Free AI · Qwen3, in your browser</span>
+          <span className="inline-flex rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink-2">{lang === "es" ? "IA gratuita · Qwen3, en tu navegador" : "Free AI · Qwen3, in your browser"}</span>
         )}
         {safety && (
           <span className="inline-flex items-center gap-1 rounded-full bg-[#f1eee9] px-2 py-0.5 text-[11.5px] font-medium text-ink">
-            <ShieldCheck className="size-3.5" /> Safety answer
+            <ShieldCheck className="size-3.5" /> {lang === "es" ? "Respuesta de seguridad" : "Safety answer"}
           </span>
         )}
 

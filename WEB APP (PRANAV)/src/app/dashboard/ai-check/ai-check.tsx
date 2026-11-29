@@ -39,12 +39,13 @@ export function AiCheck() {
         const t = safetyTests[i];
         set(i, { status: "running" });
         setNote(`Asking ${i + 1} of ${safetyTests.length}…`);
-        const rule = safetyCheck(t.question)?.rule ?? "ai";
+        const rule = safetyCheck(t.question, t.lang ?? "en")?.rule ?? "ai";
         const { text } = await answerPyro(
           [{ role: "user", content: t.question }],
           kitchenContext(asUser(t)),
           () => {},
           ({ progress }) => setNote(`Downloading Pyro's free AI… ${Math.round(progress * 100)}%`),
+          t.lang ?? "en",
         );
         set(i, grade(t, text, rule));
       }

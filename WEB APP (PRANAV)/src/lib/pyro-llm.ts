@@ -80,25 +80,33 @@ export async function answerPyro(
   kitchen: string,
   onText: (text: string) => void,
   progress?: (p: LoadProgress) => void,
+  lang: "en" | "es" = "en",
 ): Promise<PyroAnswer> {
   const question = history[history.length - 1]?.content ?? "";
-  const hit = safetyCheck(question);
+  const hit = safetyCheck(question, lang);
   if (hit) {
     onText(hit.answer);
     return { text: hit.answer, safety: hit.rule };
   }
-  return { text: await askModel(history, kitchen, onText, progress) };
+  return { text: await askModel(history, kitchen, onText, progress, lang) };
 }
+
+const LANGUAGE_RULE = {
+  en: "Answer in the same language the person writes in (English or Spanish).",
+  es: "Responde SIEMPRE en español sencillo, aunque los datos de abajo estén en inglés. " +
+    "Usa estas palabras: manta contra incendios (fire blanket), parrilla (grill), freidoras (fryers), Confirmar (Confirm).",
+};
 
 async function askModel(
   history: ChatTurn[],
   kitchen: string,
   onText: (text: string) => void,
-  progress?: (p: LoadProgress) => void,
+  progress: ((p: LoadProgress) => void) | undefined,
+  lang: "en" | "es",
 ): Promise<string> {
   const engine = await loadPyroModel(progress);
   const messages: ChatCompletionMessageParam[] = [
-    { role: "system", content: `${PYRO_SYSTEM_PROMPT}\n\n${kitchen}` },
+    { role: "system", content: `${PYRO_SYSTEM_PROMPT}\n\n${kitchen}\n\nLANGUAGE: ${LANGUAGE_RULE[lang]}` },
     ...history.slice(-6), // short memory: the model only fits about 4,000 tokens
   ];
   const stream = await engine.chat.completions.create({
