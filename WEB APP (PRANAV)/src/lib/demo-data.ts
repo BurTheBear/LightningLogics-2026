@@ -82,5 +82,3 @@ export function stationName(station: DemoUser["station"]) {
   return station === "all" ? "All stations" : zones.find((z) => z.id === station)?.name ?? station;
 }
 
-/** Team list (same people as demoUsers) with the station as readable text. */
-export const team = demoUsers.map((u) => ({ name: u.name, role: u.role, station: stationName(u.station) }));

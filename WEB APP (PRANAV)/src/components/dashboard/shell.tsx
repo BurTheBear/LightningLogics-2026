@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MessagesSquare, LayoutGrid, ShieldAlert, Map, SlidersHorizontal, Users, LifeBuoy } from "lucide-react";
+import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { stationName } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
@@ -13,14 +13,12 @@ const nav = [
   { href: "/dashboard", label: "Assistant", icon: MessagesSquare },
   { href: "/dashboard/overview", label: "Overview", icon: LayoutGrid },
   { href: "/dashboard/incidents", label: "Incidents", icon: ShieldAlert },
-  { href: "/dashboard/map", label: "Kitchen map", icon: Map },
-  { href: "/dashboard/team", label: "Team", icon: Users, supervisorOnly: true },
   { href: "/dashboard/settings", label: "Robot settings", icon: SlidersHorizontal },
 ];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, isSupervisor } = useDemoUser();
+  const { user } = useDemoUser();
 
   return (
     <div className="flex h-svh flex-col bg-[#efece7] p-2 pt-2">
@@ -43,7 +41,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           <Link href="/" aria-label="PyroBot home" className="press mb-2 rounded-lg">
             <LogoMark className="size-8" />
           </Link>
-          {nav.filter((item) => isSupervisor || !item.supervisorOnly).map((item) => {
+          {nav.map((item) => {
             const active = item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href);
             return (
               <RailLink key={item.href} href={item.href} label={item.label} active={active}>
@@ -52,9 +50,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             );
           })}
           <div className="mt-auto flex flex-col items-center gap-1">
-            <RailLink href="/dashboard/settings#help" label="Help" active={false}>
-              <LifeBuoy className="size-[18px]" strokeWidth={1.8} />
-            </RailLink>
             <UserSwitcher />
           </div>
         </aside>

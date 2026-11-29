@@ -8,10 +8,6 @@ import { VoiceBeam, useMicrophone } from "voice-glow";
 import {
   ArrowUp,
   Plus,
-  Search,
-  ListFilter,
-  Wrench,
-  PanelLeft,
   ShieldCheck,
   Bot,
   Flame,
@@ -20,8 +16,6 @@ import {
   CircleCheck,
   CircleDashed,
   Droplets,
-  MoreHorizontal,
-  Share2,
   Mic,
   Square,
 } from "lucide-react";
@@ -105,7 +99,7 @@ const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> 
         "Spills get mopped straight away. If I see fire, I'll stop and ask the fryer station to confirm before the arm lays the fire blanket.",
       ],
       status: [{ icon: "spill", text: "Fryers: last spill cleared 7:42 pm" }],
-      link: { href: "/dashboard/map", label: "Watch Pyro on the kitchen map" },
+      link: { href: "/dashboard/overview", label: "Watch Pyro on the kitchen map" },
       followUps: [{ id: "close-check", label: "Then run the close-down check" }],
     },
   },
@@ -134,10 +128,6 @@ const aiUnavailable = (why: string): Reply => ({
   ],
 });
 
-const history = {
-  Today: ["Fryer spill, 7:42 pm", "Grill flare-up follow-up"],
-  "Last 7 days": ["Weekend patrol schedule", "Getting started with Pyro"],
-};
 
 let uid = 0;
 const nextId = () => `m${++uid}`;
@@ -148,7 +138,6 @@ export function AssistantChat() {
   const [title, setTitle] = useState("New chat");
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const [loadStatus, setLoadStatus] = useState<string | null>(null);
@@ -277,74 +266,16 @@ export function AssistantChat() {
 
   return (
     <div className="flex h-full">
-      {/* Conversation list */}
-      <aside
-        aria-label="Conversations"
-        className={cn("hidden w-[300px] shrink-0 flex-col border-r border-line lg:flex", !sidebarOpen && "lg:hidden")}
-      >
-        <div className="flex h-[60px] items-center justify-between px-6">
-          <h2 className="text-[20px] font-semibold tracking-[-0.015em]">Pyro</h2>
-          <button aria-label="Filter conversations" className="press grid size-8 place-items-center rounded-md text-ink-2 hover:bg-black/5 hover:text-ink">
-            <ListFilter className="size-[18px]" />
-          </button>
-        </div>
-        <div className="px-4">
-          <label className="flex h-10 items-center gap-2.5 rounded-full border border-line px-3.5 text-ink-3 focus-within:border-[#cfc6ba]">
-            <Search className="size-4" />
-            <input placeholder="Search" aria-label="Search conversations" className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3" />
-          </label>
-          <div className="mt-3 space-y-0.5">
-            <button onClick={newChat} className="press flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[14.5px] text-ink hover:bg-black/[0.04]">
-              <Plus className="size-4" /> New chat
-            </button>
-            <Link href="/dashboard/settings" className="press flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[14.5px] text-ink hover:bg-black/[0.04]">
-              <Wrench className="size-4" /> Customize
-            </Link>
-          </div>
-        </div>
-        <div className="mx-4 my-4 h-px bg-line" />
-        <nav className="flex-1 space-y-5 overflow-y-auto px-4 pb-6">
-          {!empty && (
-            <div>
-              <p className="px-3 pb-1.5 text-[13px] text-ink-3">Now</p>
-              <p className="truncate rounded-lg bg-[#f1eee9] px-3 py-2 text-[14px] text-ink">{title}</p>
-            </div>
-          )}
-          {Object.entries(history).map(([group, items]) => (
-            <div key={group}>
-              <p className="px-3 pb-1.5 text-[13px] text-ink-3">{group}</p>
-              {items.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => send(t.includes("spill") ? "Send Pyro to the fryer station" : "Is the kitchen clear right now?", t.includes("spill") ? "send-fryers" : "kitchen-clear")}
-                  className="block w-full truncate rounded-lg px-3 py-2 text-left text-[14px] text-ink hover:bg-black/[0.04]"
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
-      </aside>
-
       {/* Chat */}
       <section className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-dashed border-line px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <button
-              onClick={() => setSidebarOpen((v) => !v)}
-              aria-label={sidebarOpen ? "Hide conversations" : "Show conversations"}
-              className="press hidden size-8 place-items-center rounded-md text-ink hover:bg-black/5 lg:grid"
-            >
-              <PanelLeft className="size-[18px]" />
-            </button>
             <h1 className="truncate text-[20px] font-semibold tracking-[-0.015em]">{title}</h1>
           </div>
           {!empty && (
-            <div className="flex items-center gap-1.5">
-              <button aria-label="More options" className="press grid size-9 place-items-center rounded-full border border-line text-ink hover:bg-black/[0.03]"><MoreHorizontal className="size-4" /></button>
-              <button aria-label="Share conversation" className="press grid size-9 place-items-center rounded-full border border-line text-ink hover:bg-black/[0.03]"><Share2 className="size-4" /></button>
-            </div>
+            <button onClick={newChat} className="press inline-flex items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium text-ink hover:bg-black/[0.03]">
+              <Plus className="size-4" /> New chat
+            </button>
           )}
         </header>
 
@@ -373,7 +304,7 @@ export function AssistantChat() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-6 text-center text-[13px] text-ink-3">Suggestions play sample replies. Type or tap the mic to ask Pyro&apos;s free AI (Qwen3) anything: it knows this kitchen&apos;s stations, incidents and robot status, and runs right in your browser. The first question downloads it, about 1 GB.</p>
+              <p className="mt-6 text-center text-[13px] text-ink-3">Type or tap the mic to ask anything. The first question downloads Pyro&apos;s AI (about 1 GB).</p>
             </div>
           ) : (
             <div className="mx-auto max-w-[900px] space-y-7 px-5 py-8">
@@ -463,10 +394,7 @@ function Composer({
               className="relative z-[5] block w-full resize-none bg-transparent px-5 pt-4 text-[15.5px] text-ink outline-none placeholder:text-ink-3"
             />
             <div className="relative z-[5] flex items-center justify-between px-3 pb-3 pt-1.5">
-              <button type="button" aria-label="Attach a photo or file" className="press grid size-9 place-items-center rounded-full bg-[#f4f2ee] text-ink hover:bg-[#ebe7e0]">
-                <Plus className="size-[18px]" />
-              </button>
-              <div className="flex items-center gap-2">
+              <div className="ml-auto flex items-center gap-2">
                 {voice.supported && (
                   <button
                     type="button"

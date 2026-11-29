@@ -3,7 +3,7 @@ import Link from "next/link";
 import { BatteryMedium, ShieldCheck, Layers, MapPin, ArrowRight } from "lucide-react";
 import { PageHeader, StatusPill } from "@/components/dashboard/shell";
 import { MyKitchenMap } from "@/components/my-kitchen-map";
-import { robot, zones, incidents } from "@/lib/demo-data";
+import { robot, incidents } from "@/lib/demo-data";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -16,17 +16,14 @@ export default function OverviewPage() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto grid max-w-[1200px] gap-6 p-6 xl:grid-cols-[1.6fr_1fr]">
-          <section aria-labelledby="floor" className="rounded-2xl border border-line p-5">
+          <section aria-labelledby="floor" className="rounded-2xl border border-line p-5 xl:row-span-2 xl:self-start">
             <div className="mb-4 flex items-center justify-between">
               <h2 id="floor" className="text-[16px] font-semibold">Kitchen floor</h2>
-              <Link href="/dashboard/map" className="inline-flex items-center gap-1 text-[13.5px] font-medium text-ink-2 hover:text-ink">
-                Open map <ArrowRight className="size-3.5" />
-              </Link>
             </div>
             <MyKitchenMap />
           </section>
 
-          <section aria-labelledby="robot" className="rounded-2xl border border-line p-5">
+          <section aria-labelledby="robot" className="self-start rounded-2xl border border-line p-5">
             <h2 id="robot" className="text-[16px] font-semibold">{robot.model}</h2>
             <p className="mt-1 text-[14px] text-ink-2">Last seen {robot.lastSeen} in the center aisle</p>
             <dl className="mt-5 divide-y divide-line text-[14.5px]">
@@ -49,23 +46,6 @@ export default function OverviewPage() {
                 </div>
               ))}
             </dl>
-          </section>
-
-          <section aria-labelledby="stations" className="rounded-2xl border border-line p-5">
-            <h2 id="stations" className="text-[16px] font-semibold">Stations</h2>
-            <ul className="mt-3 divide-y divide-line">
-              {zones.map((z) => (
-                <li key={z.id} className="flex items-center justify-between gap-4 py-3 text-[14.5px]">
-                  <div>
-                    <p className="font-medium text-ink">{z.name}</p>
-                    <p className="text-[13.5px] text-ink-2">{z.note}</p>
-                  </div>
-                  <StatusPill tone={z.status === "clear" ? "ok" : z.status === "watch" ? "warn" : "alert"}>
-                    {z.status === "clear" ? "Clear" : z.status === "watch" ? "Watching" : "Alert"}
-                  </StatusPill>
-                </li>
-              ))}
-            </ul>
           </section>
 
           <section aria-labelledby="tonight" className="rounded-2xl border border-line p-5">

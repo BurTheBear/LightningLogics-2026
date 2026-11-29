@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Lock, Check, Pause, Play } from "lucide-react";
-import { zones, team, stationName } from "@/lib/demo-data";
+import { zones, stationName } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 
@@ -110,22 +110,12 @@ function Segmented({ defaultValue, label }: { defaultValue: (typeof levels)[numb
   );
 }
 
-const selectCls =
-  "h-9 rounded-lg border border-line bg-surface px-3 text-[14px] text-ink outline-none focus:border-[#cfc6ba]";
-
 function SupervisorSettings() {
   return (
     <>
-      <Section title="Safety" desc="These protect your staff and can't be turned off in the demo.">
+      <Section title="Safety" desc="Pyro always asks a person before it lays the fire blanket.">
         <Row label="A person confirms every fire blanket" hint="Pyro stops and asks before the arm lays the blanket.">
           <Toggle defaultOn locked label="A person confirms every fire blanket" />
-        </Row>
-        <Row label="Who can confirm" hint="Anyone listed here gets the confirm button on their phone.">
-          <select className={selectCls} defaultValue="station">
-            <option value="station">Supervisor + that station&apos;s chef</option>
-            <option value="supervisor">Supervisor only</option>
-            <option value="anyone">Anyone on shift</option>
-          </select>
         </Row>
         <Row label="Mop spills automatically" hint="Spills don't need a confirm. Turn off to approve each one.">
           <Toggle defaultOn label="Mop spills automatically" />
@@ -140,18 +130,6 @@ function SupervisorSettings() {
         ))}
       </Section>
 
-      <Section title="Patrol schedule">
-        <Row label="Patrol during service" hint="Pyro drives the aisles every few minutes.">
-          <select className={selectCls} defaultValue="5">
-            <option value="3">Every 3 minutes</option>
-            <option value="5">Every 5 minutes</option>
-            <option value="10">Every 10 minutes</option>
-          </select>
-        </Row>
-        <Row label="Close-down check" hint="A full walk, mop and report after the last ticket.">
-          <input type="time" defaultValue="23:00" className={selectCls} aria-label="Close-down check time" />
-        </Row>
-      </Section>
     </>
   );
 }
@@ -161,12 +139,7 @@ function ChefSettings() {
   const [paused, setPaused] = useState(false);
   return (
     <>
-      <Section title="My station">
-        <Row label="Station" hint="You only get alerts for this station. Your supervisor assigns it.">
-          <span className="inline-flex h-9 items-center rounded-lg border border-line bg-[#f6f4f0] px-3 text-[14px] font-medium text-ink">
-            {stationName(user.station)}
-          </span>
-        </Row>
+      <Section title={`My station: ${stationName(user.station)}`}>
         <Row label={paused ? "Pyro is paused at your station" : "Pause Pyro at my station"} hint="Keeps the robot out of your way during a rush. Resumes after 20 minutes.">
           <button
             onClick={() => setPaused((p) => !p)}
@@ -179,23 +152,10 @@ function ChefSettings() {
             {paused ? "Resume" : "Pause for 20 min"}
           </button>
         </Row>
-      </Section>
-
-      <Section title="Alerts">
-        <Row label="Fire and smoke" hint="Always on for your station.">
-          <Toggle defaultOn locked label="Fire and smoke alerts" />
-        </Row>
-        <Row label="Spills" hint="Tell me when Pyro mops near my station.">
+        <Row label="Spill alerts" hint="Tell me when Pyro mops near my station.">
           <Toggle defaultOn label="Spill alerts" />
         </Row>
-        <Row label="End-of-shift summary">
-          <Toggle label="End-of-shift summary" />
-        </Row>
       </Section>
-
-      <p className="mt-6 text-[13px] text-ink-3">
-        On shift tonight: {team.filter((t) => t.role === "Chef").map((t) => `${t.name.split(" ")[0]} (${t.station})`).join(", ")}.
-      </p>
     </>
   );
 }
