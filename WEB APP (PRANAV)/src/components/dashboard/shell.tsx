@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MessagesSquare, LayoutGrid, ShieldAlert, Map, SlidersHorizontal, Users, LifeBuoy } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
-import { currentUser } from "@/lib/demo-data";
+import { stationName } from "@/lib/demo-data";
+import { useDemoUser } from "@/lib/demo-user";
+import { UserSwitcher } from "@/components/dashboard/user-switcher";
 import { cn } from "@/lib/utils";
 
 const nav = [
@@ -12,22 +14,26 @@ const nav = [
   { href: "/dashboard/overview", label: "Overview", icon: LayoutGrid },
   { href: "/dashboard/incidents", label: "Incidents", icon: ShieldAlert },
   { href: "/dashboard/map", label: "Kitchen map", icon: Map },
-  { href: "/dashboard/team", label: "Team", icon: Users },
+  { href: "/dashboard/team", label: "Team", icon: Users, supervisorOnly: true },
   { href: "/dashboard/settings", label: "Robot settings", icon: SlidersHorizontal },
 ];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { user, isSupervisor } = useDemoUser();
 
   return (
     <div className="flex h-svh flex-col bg-[#efece7] p-2 pt-2">
       <div className="mb-2 flex flex-col gap-2 rounded-xl border border-[#d8d0f0] bg-banner px-4 py-2.5 text-[14px] text-ink sm:ml-12 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
         <p>
-          You&apos;re in the <span className="font-semibold">shared demo dashboard</span>. Sign-in and the robot
-          aren&apos;t connected yet.
+          You&apos;re in the demo dashboard as{" "}
+          <span className="font-semibold">
+            {user.firstName} ({user.role}
+            {user.station !== "all" && ` · ${stationName(user.station)}`})
+          </span>
+          . Switch people from your avatar. The robot isn&apos;t connected yet.
         </p>
         <div className="flex items-center gap-4">
-          <Link href="/sign-up" className="hidden font-medium underline underline-offset-4 md:inline">Set up your restaurant</Link>
           <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-white hover:bg-[#2c2925]">Exit demo</Link>
         </div>
       </div>
@@ -37,7 +43,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           <Link href="/" aria-label="PyroBot home" className="press mb-2 rounded-lg">
             <LogoMark className="size-8" />
           </Link>
-          {nav.map((item) => {
+          {nav.filter((item) => isSupervisor || !item.supervisorOnly).map((item) => {
             const active = item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href);
             return (
               <RailLink key={item.href} href={item.href} label={item.label} active={active}>
@@ -49,13 +55,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             <RailLink href="/dashboard/settings#help" label="Help" active={false}>
               <LifeBuoy className="size-[18px]" strokeWidth={1.8} />
             </RailLink>
-            <span
-              title={`${currentUser.firstName} · ${currentUser.role}`}
-              className="relative mt-1 grid size-8 place-items-center rounded-full bg-[#d9d2c7] text-[11px] font-semibold text-ink"
-            >
-              DK
-              <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-[#efece7] bg-ok" />
-            </span>
+            <UserSwitcher />
           </div>
         </aside>
 

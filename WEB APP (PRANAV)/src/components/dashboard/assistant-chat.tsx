@@ -23,7 +23,8 @@ import {
   Share2,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
-import { currentUser, zones } from "@/lib/demo-data";
+import { zones } from "@/lib/demo-data";
+import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 
 /* ------------------------------------------------------------------ */
@@ -136,6 +137,7 @@ let uid = 0;
 const nextId = () => `m${++uid}`;
 
 export function AssistantChat() {
+  const { user } = useDemoUser();
   const [messages, setMessages] = useState<Message[]>([]);
   const [title, setTitle] = useState("New chat");
   const [input, setInput] = useState("");
@@ -254,7 +256,7 @@ export function AssistantChat() {
           {empty ? (
             <div className="mx-auto flex min-h-full max-w-[880px] flex-col justify-center px-5 py-12">
               <h2 className="text-balance text-center font-display text-[clamp(2rem,3.4vw,2.6rem)] leading-tight tracking-[-0.02em] text-ink">
-                Where shall we start, {currentUser.firstName}?
+                Where shall we start, {user.firstName}?
               </h2>
               <div className="mt-9">
                 <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} big />
