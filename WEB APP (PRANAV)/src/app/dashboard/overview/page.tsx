@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BatteryMedium, ShieldCheck, Layers, MapPin, ArrowRight } from "lucide-react";
 import { PageHeader, StatusPill } from "@/components/dashboard/shell";
-import { KitchenMap } from "@/components/kitchen-map";
+import { MyKitchenMap } from "@/components/my-kitchen-map";
 import { robot, zones, incidents } from "@/lib/demo-data";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -23,7 +23,7 @@ export default function OverviewPage() {
                 Open map <ArrowRight className="size-3.5" />
               </Link>
             </div>
-            <KitchenMap />
+            <MyKitchenMap />
           </section>
 
           <section aria-labelledby="robot" className="rounded-2xl border border-line p-5">

@@ -1,4 +1,4 @@
-import { zones, robot, type ZoneStatus } from "@/lib/demo-data";
+import { zones, robot, type ZoneId, type ZoneStatus } from "@/lib/demo-data";
 import { cn } from "@/lib/utils";
 
 const statusFill: Record<ZoneStatus, string> = {
@@ -18,7 +18,7 @@ const statusDot: Record<ZoneStatus, string> = {
 };
 
 /** Top-down floor plan of the demo kitchen with Pyro's position and route. */
-export function KitchenMap({ className, compact = false }: { className?: string; compact?: boolean }) {
+export function KitchenMap({ className, compact = false, highlight }: { className?: string; compact?: boolean; highlight?: ZoneId }) {
   const route = "M 47 30 L 47 22 L 47 21 L 20 21 M 47 30 L 58 30 L 58 39 L 58 40";
   return (
     <svg
@@ -45,7 +45,21 @@ export function KitchenMap({ className, compact = false }: { className?: string;
 
       {zones.map((z) => (
         <g key={z.id}>
-          <rect x={z.x} y={z.y} width={z.w} height={z.h} rx="1.6" fill={statusFill[z.status]} stroke={statusStroke[z.status]} strokeWidth="0.3" />
+          <rect
+            x={z.x}
+            y={z.y}
+            width={z.w}
+            height={z.h}
+            rx="1.6"
+            fill={statusFill[z.status]}
+            stroke={z.id === highlight ? "var(--ember)" : statusStroke[z.status]}
+            strokeWidth={z.id === highlight ? 0.6 : 0.3}
+          />
+          {z.id === highlight && (
+            <text x={z.x + z.w - 2} y={z.y + 4.4} fontSize="1.7" textAnchor="end" fontWeight="600" fill="var(--ember)" fontFamily="var(--font-geist-sans)">
+              YOUR STATION
+            </text>
+          )}
           <circle cx={z.x + 3} cy={z.y + 3.4} r="0.9" fill={statusDot[z.status]} />
           <text x={z.x + 5} y={z.y + 4.4} fontSize={compact ? 2.6 : 2.3} fontWeight="600" fill="var(--ink)" fontFamily="var(--font-geist-sans)">
             {z.name}

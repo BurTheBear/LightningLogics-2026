@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import { Lock, Check, Pause, Play } from "lucide-react";
-import { zones, team } from "@/lib/demo-data";
+import { zones, team, stationName } from "@/lib/demo-data";
+import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 
-type Role = "Supervisor" | "Chef";
 const levels = ["Low", "Medium", "High"] as const;
 
 export function SettingsPanel() {
-  const [role, setRole] = useState<Role>("Supervisor");
+  const { user, isSupervisor } = useDemoUser();
   const [saved, setSaved] = useState(false);
 
   function save() {
@@ -19,29 +19,13 @@ export function SettingsPanel() {
 
   return (
     <div className="mx-auto max-w-[860px] p-6">
-      <div role="tablist" aria-label="Settings for" className="inline-flex rounded-full border border-line bg-[#f6f4f0] p-1">
-        {(["Supervisor", "Chef"] as Role[]).map((r) => (
-          <button
-            key={r}
-            role="tab"
-            aria-selected={role === r}
-            onClick={() => setRole(r)}
-            className={cn(
-              "press rounded-full px-4 py-1.5 text-[14px] font-medium transition-colors",
-              role === r ? "bg-surface text-ink shadow-[0_1px_2px_rgba(27,25,22,0.1)]" : "text-ink-2 hover:text-ink",
-            )}
-          >
-            {r}
-          </button>
-        ))}
-      </div>
-      <p className="mt-3 text-[14px] text-ink-2">
-        {role === "Supervisor"
-          ? "Supervisors set how Pyro behaves across the whole kitchen."
-          : "Chefs control alerts and Pyro's visits for their own station."}
+      <p className="text-[14px] text-ink-2">
+        {isSupervisor
+          ? `${user.firstName}, as supervisor you set how Pyro behaves across the whole kitchen.`
+          : `${user.firstName}, these settings are for your station (${stationName(user.station)}). Kitchen-wide settings belong to the supervisor.`}
       </p>
 
-      {role === "Supervisor" ? <SupervisorSettings /> : <ChefSettings />}
+      {isSupervisor ? <SupervisorSettings /> : <ChefSettings />}
 
       <div className="sticky bottom-0 mt-8 flex items-center justify-end gap-3 border-t border-line bg-surface/95 py-4 backdrop-blur">
         <span aria-live="polite" className={cn("flex items-center gap-1.5 text-[13.5px] text-ok transition-opacity", saved ? "opacity-100" : "opacity-0")}>
@@ -173,16 +157,15 @@ function SupervisorSettings() {
 }
 
 function ChefSettings() {
+  const { user } = useDemoUser();
   const [paused, setPaused] = useState(false);
   return (
     <>
       <Section title="My station">
-        <Row label="Station" hint="You only get alerts for this station.">
-          <select className={selectCls} defaultValue="Grill">
-            {zones.map((z) => (
-              <option key={z.id}>{z.name}</option>
-            ))}
-          </select>
+        <Row label="Station" hint="You only get alerts for this station. Your supervisor assigns it.">
+          <span className="inline-flex h-9 items-center rounded-lg border border-line bg-[#f6f4f0] px-3 text-[14px] font-medium text-ink">
+            {stationName(user.station)}
+          </span>
         </Row>
         <Row label={paused ? "Pyro is paused at your station" : "Pause Pyro at my station"} hint="Keeps the robot out of your way during a rush. Resumes after 20 minutes.">
           <button
