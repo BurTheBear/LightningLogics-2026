@@ -37,7 +37,7 @@ export function KitchenMap({ className, compact = false, highlight }: { classNam
         </radialGradient>
       </defs>
 
-      <rect x="0.5" y="0.5" width="99" height="59" rx="2.5" fill="#f8f6f2" stroke="var(--line)" strokeWidth="0.3" />
+      <rect x="0.5" y="0.5" width="99" height="59" rx="2.5" fill="#f6f8fb" stroke="var(--line)" strokeWidth="0.3" />
       <rect x="0.5" y="0.5" width="99" height="59" rx="2.5" fill="url(#tile)" />
 
       {/* Route */}

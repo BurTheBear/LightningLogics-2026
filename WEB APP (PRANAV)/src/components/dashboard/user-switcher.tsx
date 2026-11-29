@@ -35,10 +35,10 @@ export function UserSwitcher() {
         aria-label={`Viewing as ${user.firstName}, ${user.role}. Switch demo user`}
         title={`${user.firstName} · ${user.role}`}
         onClick={() => setOpen((v) => !v)}
-        className="press relative grid size-8 place-items-center rounded-full bg-[#d9d2c7] text-[11px] font-semibold text-ink hover:bg-[#cfc6ba]"
+        className="press relative grid size-8 place-items-center rounded-full bg-[#d5dde8] text-[11px] font-semibold text-ink hover:bg-[#c5d0de]"
       >
         {user.initials}
-        <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-[#efece7] bg-ok" />
+        <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-[#eaf1fa] bg-ok" />
       </button>
 
       {open && (
@@ -65,7 +65,7 @@ export function UserSwitcher() {
                   active && "bg-black/[0.03]",
                 )}
               >
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#ebe6de] text-[11px] font-semibold text-ink">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#e6ecf3] text-[11px] font-semibold text-ink">
                   {u.initials}
                 </span>
                 <span className="min-w-0 flex-1">
