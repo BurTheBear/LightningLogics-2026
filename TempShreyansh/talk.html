@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#07080A" />
+    <meta name="color-scheme" content="dark" />
+    <title>Talk to Pyro — Local AI Kitchen Safety Assistant</title>
+    <meta
+      name="description"
+      content="Talk to Pyro — local in-browser AI kitchen safety assistant powered by LightningLogics Qwen3 1.7B with instant safety rails and a live 3D PyroBot studio stage."
+    />
+    <link
+      rel="preload"
+      href="./fonts/archivo-variable-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      fetchpriority="high"
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/styles/talk.css" />
+  </head>
+  <body class="talk-body">
+    <a class="skip-link" href="#talk-main">Skip to Talk to Pyro console</a>
+
+    <!-- Full-Bleed Live 3D PyroBot Studio Background -->
+    <div class="talk-3d-stage" id="talk-3d-stage" aria-hidden="true"></div>
+
+    <aside class="talk-3d-hud" aria-label="Live 3D PyroBot status">
+      <div
+        class="talk-3d-mood-pill"
+        id="talk-3d-mood-pill"
+        data-mood="ready"
+        role="status"
+        aria-live="polite"
+      >
+        Pyro · Ready
+      </div>
+    </aside>
+
+    <!-- Slim 52px Machined Top Header -->
+    <header class="talk-header" id="talk-header">
+      <div class="talk-header-left">
+        <a class="talk-brand" href="./index.html" aria-label="Pyro, return to showcase">
+          <span class="talk-brand-mark" aria-hidden="true">
+            <svg width="16" height="19" viewBox="0 0 28 32" fill="none" aria-hidden="true" focusable="false">
+              <path
+                d="M14 2.5C14 2.5 22.8 10.8 22.8 19.2C22.8 24.3 18.9 28.8 14 28.8C9.1 28.8 5.2 24.3 5.2 19.2C5.2 14.4 8.5 9.8 11.4 6.5C11.1 9.8 12.8 11.7 14 12.7C14 8.8 14 2.5 14 2.5Z"
+                fill="currentColor"
+              />
+              <path
+                d="M14 16.2C14 16.2 17.5 19.4 17.5 22.2C17.5 24.2 15.9 25.8 14 25.8C12.1 25.8 10.5 24.2 10.5 22.2C10.5 19.4 14 16.2 14 16.2Z"
+                fill="#FF6A1A"
+              />
+            </svg>
+          </span>
+          <span class="talk-brand-name" translate="no">Pyro</span>
+        </a>
+
+        <nav class="talk-nav" aria-label="Primary navigation">
+          <a class="talk-nav-link" href="./index.html">Showcase</a>
+          <a class="talk-nav-link" href="./connect.html">Connect your Pyro</a>
+          <a class="talk-nav-link is-active" href="./talk.html" aria-current="page">Talk to Pyro</a>
+        </nav>
+      </div>
+
+      <div class="talk-header-right">
+        <span
+          class="talk-engine-pill"
+          id="talk-engine-pill"
+          data-engine="instant"
+          role="status"
+          aria-live="polite"
+        >
+          Instant Pyro
+        </span>
+
+        <button type="button" class="talk-btn talk-btn--accent" id="btn-load-qwen">
+          Enable Qwen3 1.7B
+        </button>
+
+        <button
+          type="button"
+          class="talk-btn talk-btn--icon"
+          id="btn-voice-speak"
+          aria-pressed="false"
+          aria-label="Read aloud"
+          title="Read replies aloud"
+        >
+          <svg
+            class="talk-icon"
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <span class="talk-btn-label">Read aloud</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Floating Machined-Glass Conversational Console -->
+    <main class="talk-layout" id="talk-main">
+      <section class="talk-console" aria-labelledby="talk-console-heading">
+        <div class="talk-console-head">
+          <div class="talk-console-title-group">
+            <h1 class="talk-console-title" id="talk-console-heading">Talk to Pyro</h1>
+            <p class="talk-console-subtitle">
+              Powered by LightningLogics Qwen3 1.7B in-browser AI + instant safety rails
+            </p>
+          </div>
+
+          <button
+            type="button"
+            class="talk-btn talk-btn--ghost"
+            id="btn-clear-chat"
+            aria-label="Clear conversation"
+          >
+            Clear
+          </button>
+        </div>
+
+        <!-- Hidden-until-loading Qwen3 WebGPU Download Progress -->
+        <div
+          class="talk-model-progress"
+          id="talk-model-progress"
+          role="status"
+          aria-live="polite"
+          hidden
+        >
+          <div class="talk-model-progress-track" aria-hidden="true">
+            <div class="talk-model-progress-fill" id="talk-model-progress-fill"></div>
+          </div>
+          <p class="talk-model-progress-text" id="talk-model-progress-text">
+            Loading LightningLogics Qwen3 1.7B…
+          </p>
+        </div>
+
+        <!-- Scrollable Conversation Log -->
+        <div
+          class="talk-messages"
+          id="talk-messages"
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions text"
+          aria-label="Conversation with Pyro"
+        >
+          <article class="talk-msg talk-msg--assistant" data-role="assistant">
+            <div class="talk-msg-meta">
+              <span class="talk-msg-author" translate="no">Pyro</span>
+              <span class="talk-msg-tag">Instant Pyro</span>
+            </div>
+            <div class="talk-msg-bubble">
+              <p>
+                Hi — I’m Pyro. Ask me how my 180° fire-blanket arm works, what triggers above 80%
+                fire confidence, or any kitchen pan-fire safety question.
+              </p>
+            </div>
+          </article>
+        </div>
+
+        <!-- Starter 1-Tap Prompt Chips -->
+        <div class="talk-starters" id="talk-starters" role="group" aria-label="Suggested questions">
+          <button
+            type="button"
+            class="talk-starter-chip"
+            data-prompt="How does your 180° fire-blanket arm work?"
+          >
+            How does the 180° arm work?
+          </button>
+          <button
+            type="button"
+            class="talk-starter-chip"
+            data-prompt="What triggers autonomous deployment above 80% fire confidence?"
+          >
+            What triggers above 80%?
+          </button>
+          <button
+            type="button"
+            class="talk-starter-chip"
+            data-prompt="Why should you never use water on a kitchen grease fire?"
+          >
+            Why never water on grease?
+          </button>
+          <button
+            type="button"
+            class="talk-starter-chip"
+            data-prompt="How does the Emergency Stop override work?"
+          >
+            How does E-stop work?
+          </button>
+        </div>
+
+        <!-- Composer Form -->
+        <form class="talk-composer" id="talk-form" novalidate>
+          <label class="sr-only" for="talk-input">Ask Pyro a question</label>
+          <textarea
+            class="talk-input"
+            id="talk-input"
+            name="prompt"
+            rows="1"
+            placeholder="Ask Pyro anything about hardware, safety, or live status…"
+            autocomplete="off"
+            spellcheck="true"
+          ></textarea>
+
+          <div class="talk-composer-actions">
+            <button
+              type="button"
+              class="talk-icon-btn talk-mic-btn"
+              id="btn-voice-mic"
+              aria-pressed="false"
+              aria-label="Voice input"
+              title="Speak your question"
+            >
+              <svg
+                class="talk-icon"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10a7 7 0 0 0 14 0" />
+                <line x1="12" y1="17" x2="12" y2="21" />
+                <line x1="8" y1="21" x2="16" y2="21" />
+              </svg>
+            </button>
+
+            <button
+              type="submit"
+              class="talk-send-btn"
+              id="btn-talk-send"
+              aria-label="Send message"
+            >
+              <span>Send</span>
+              <svg
+                class="talk-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </button>
+          </div>
+        </form>
+
+        <p class="talk-safety-note">
+          For single-pan fires only. Never use water on grease fires — if a fire spreads, evacuate
+          and call 911.
+        </p>
+      </section>
+    </main>
+
+    <script type="module" src="/src/talk/talkApp.ts"></script>
+  </body>
+</html>

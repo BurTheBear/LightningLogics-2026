@@ -1,0 +1,1203 @@
+/* ==========================================================================
+   Pyro — Narrative Chapters (What, How It's Built, In Action, Why, Footer)
+   Quiet industrial instrument · Token-only · Zero scroll traps · Compositor-only
+   ========================================================================== */
+
+.scroll-track {
+  --ch-panel-bg: color-mix(in srgb, var(--surface) 82%, transparent);
+  --ch-panel-bg-strong: color-mix(in srgb, var(--surface) 90%, transparent);
+  --ch-panel-border: color-mix(in srgb, var(--line-strong) 58%, var(--line));
+  --ch-panel-hairline: color-mix(in srgb, var(--ink) 8%, transparent);
+  --ch-surface-elev: color-mix(in srgb, var(--ink) 4.5%, transparent);
+  --ch-surface-hover: color-mix(in srgb, var(--ink) 9%, transparent);
+  --ch-ink-soft: color-mix(in srgb, var(--ink) 84%, var(--ink-muted));
+  --ch-shadow-elev: var(--shadow-panel), inset 0 1px 0 var(--ch-panel-hairline);
+  height: auto;
+  min-height: 1650vh;
+}
+
+/* Lifted surface opacity, hairline definition & label contrast over warm kitchen reflections */
+.stage-sticky:is([data-theme="kitchen"], [data-chapter="in-action"]),
+[data-theme="kitchen"] {
+  --ch-panel-bg: color-mix(in srgb, var(--surface) 88%, var(--bg));
+  --ch-panel-bg-strong: color-mix(in srgb, var(--surface) 93%, var(--bg));
+  --ch-panel-border: color-mix(in srgb, var(--ink) 17%, transparent);
+  --ch-panel-hairline: color-mix(in srgb, var(--ink) 12%, transparent);
+  --ch-surface-elev: color-mix(in srgb, var(--ink) 6%, transparent);
+  --ch-surface-hover: color-mix(in srgb, var(--ink) 11.5%, transparent);
+  --ch-ink-soft: color-mix(in srgb, var(--ink) 90%, var(--ink-muted));
+}
+
+.scroll-spacer { width: 100%; height: 1650vh; pointer-events: none; }
+
+/* ==========================================================================
+   1. Shared Zero-Specificity Layout, Glass, Type & Interactive Primitives
+   ========================================================================== */
+
+.chapter-display-title {
+  font-size: clamp(2rem, min(4.6vw, 20dvh - 6.25rem), 4.25rem);
+  letter-spacing: -0.028em;
+}
+
+.studio-aura-layer,
+.hw-view-count:empty { display: none; }
+
+/* Zero-specificity layout primitives (never fight component/mobile/forced-colors overrides) */
+:where(
+  .what-editorial, .why-showcase, .what-stat, .build-header, [data-sequential-part-label],
+  .data-flow-card, .data-flow-steps, .data-flow-copy, .build-bottom-dock, .hw-view-menu,
+  .build-log-inner, .build-log-header, .build-log-entry, .build-log-placeholder,
+  .build-log-meta, .action-header, .why-header, .why-pillars, .why-pillar,
+  .footer-col, .footer-credits-list
+) { display: flex; flex-direction: column; }
+
+:where(.what-highlights, .what-actions, .why-actions, .build-header-links, .footer-links) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+:where(
+  .footer-link, .build-step-pill, .data-flow-channel, .channel-dots, .signal-legend-item,
+  .signal-telemetry-chip, .hw-tools-bar, .hw-scrubber-wrap, .hw-view-menu-wrap
+) { display: inline-flex; align-items: center; }
+
+:where(.data-flow-num, .hw-tool-pill, .hw-view-option kbd) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:where(
+  .footer-link, .build-step-pill, .data-flow-step, .signal-legend-item, .signal-legend-reset,
+  .hw-tool-pill, .part-chip
+) { appearance: none; border: 0; cursor: pointer; }
+
+/* Single-Border Floating Glass Shell (1px hairline border + top specular catch-light + blur) */
+:is(
+  .what-editorial, .why-showcase, .data-flow-card, .part-rail,
+  .build-stepper, .hw-tools-bar, .hw-view-menu, [data-sequential-part-label], .signal-telemetry-chip
+) {
+  border: 1px solid var(--ch-panel-border);
+  background: var(--ch-panel-bg-strong);
+  box-shadow: var(--ch-shadow-elev);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--ink);
+}
+
+:is(.what-editorial, .why-showcase, .data-flow-card, .part-rail, .action-header) {
+  border-radius: var(--radius-panel);
+}
+
+:is(.build-stepper, .hw-tools-bar, .hw-view-menu, [data-sequential-part-label], .data-flow-step, .build-log-entry) {
+  border-radius: var(--radius-card);
+}
+
+:is(.data-flow-num, .signal-legend-item, .signal-legend-reset, .part-chip) {
+  border-radius: var(--radius-chip);
+  background-color: var(--ch-surface-elev);
+}
+
+:is(.build-step-pill, .data-flow-step, .data-flow-num, .signal-legend-item, .signal-legend-reset, .hw-tool-pill, .part-chip) {
+  transition: background-color 0.2s var(--ease-out-expo), color 0.2s var(--ease-out-expo), border-color 0.2s var(--ease-out-expo);
+}
+
+/* Shared surface hover & active states (comma-separated to keep exact specificity) */
+.hw-view-option kbd,
+.data-flow-step:is(:hover, .is-active, [aria-pressed="true"]),
+:is(.build-step-pill, .signal-legend-item, .hw-tool-pill, .part-chip):hover {
+  background-color: var(--ch-surface-hover);
+}
+
+.build-step-pill.is-complete,
+.footer-link,
+.footer-event,
+.build-log-note,
+.signal-legend-reset,
+.footer-safety-note strong,
+.hw-view-option:is(.is-active, [aria-pressed="true"]) kbd,
+:is(.build-step-pill, .signal-legend-item, .hw-tool-pill, .part-chip):hover {
+  color: var(--ink);
+}
+
+/* Shared inverted-ink active fills (declared after hover so active wins) */
+.build-stepper:not(:has(.motion-flip-pill)) .build-step-pill:is(.is-active, [aria-pressed="true"]),
+.signal-legend-item:is(.is-active, [aria-pressed="true"]),
+.hw-tool-pill:is(.is-active, [aria-pressed="true"], .is-open, [aria-expanded="true"]),
+.part-chip.is-active {
+  background-color: var(--ink);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+.data-flow-step:is(:hover, .is-active, [aria-pressed="true"]) .data-flow-num,
+.signal-legend-reset:hover {
+  background-color: var(--ink);
+  color: var(--surface);
+}
+
+.hw-view-menu,
+.build-log-entry:focus-visible { border-color: var(--line-strong); }
+
+/* Shared typography scale, crisp tabular metrics & muted text roles */
+:is(
+  .what-stat-value, .what-steps, .build-step-pill, .part-label-fact, .part-label-step,
+  .part-label-index, [data-part-step], .data-flow-num, .data-flow-channel, .signal-legend-item,
+  .signal-telemetry-chip, .signal-telemetry-metric, .hw-explode-val, .hw-view-count,
+  .build-log-placeholder-label, .build-log-date, .footer-hardware
+) {
+  font-variant-numeric: tabular-nums;
+}
+
+.what-stat-value,
+.data-flow-header .data-flow-title {
+  font-weight: 700;
+  font-variation-settings: "wdth" 110;
+  letter-spacing: -0.022em;
+}
+
+:where(
+  .data-flow-channel, .signal-legend-item, .signal-legend-reset, .hw-view-option kbd,
+  .build-log-placeholder-label, .build-log-date
+) { font-size: var(--text-floor); font-weight: 500; }
+
+:where(
+  .footer-link, .build-step-pill, .hw-scrubber-label, .hw-explode-val,
+  .hw-tool-pill, .part-chip, .footer-event
+) { font-size: var(--text-xs); font-weight: 500; }
+
+:where(
+  .what-stat-label, .build-stage-body, .part-label-fact, .build-log-subtitle,
+  .build-log-note, .why-pillar-copy, .footer-credit-item
+) { font-size: var(--text-xs); line-height: 1.48; }
+
+:where(
+  .what-stat-label, .build-step-pill, .data-flow-num, .data-flow-channel, .data-flow-detail,
+  .signal-legend-item, .signal-telemetry-metric, .hw-scrubber-label, .hw-tool-pill,
+  .hw-view-option kbd, .part-chip, .build-log-placeholder, .build-log-date, .footer-credit-role
+) { color: var(--ink-muted); }
+
+/* Shared reveal opacity/visibility choreography */
+:where(
+  .what-stage, .why-stage, .build-stage, .action-stage, [data-sequential-part-label],
+  .data-flow-card, .signal-telemetry-chip, .part-index-wrap
+) { pointer-events: none; opacity: 0; visibility: hidden; }
+
+.data-flow-step:hover::before { opacity: 0.72; }
+
+:is(
+  .what-stage, .why-stage, .build-stage, .action-stage, [data-sequential-part-label],
+  .data-flow-card, .signal-telemetry-chip, .part-index-wrap
+).is-visible,
+.data-flow-step:is(.is-active, [aria-pressed="true"])::before { opacity: 1; visibility: visible; }
+
+:is(
+  .what-stage, .why-stage, .build-stage, .action-stage,
+  [data-sequential-part-label], .data-flow-card, .part-index-wrap
+).is-visible {
+  transform: translate3d(0, 0, 0);
+}
+
+:is(.what-stage, .why-stage, .build-stage, .action-stage) {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  transform: translate3d(0, 12px, 0);
+  transition: opacity 0.55s var(--ease-out-expo), transform 0.65s var(--ease-out-expo), visibility 0.55s linear;
+}
+
+/* Underlined Text Links: nav-hero.css owns .cta-link base & ::after */
+:is(.what-stage, .why-stage) .cta-link { font-size: var(--text-body); }
+
+:is(.what-stage, .build-stage, .why-stage) .cta-link::before,
+.footer-link::before,
+.footer-link::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc(50% + 0.72em);
+  height: 1px;
+  pointer-events: none;
+}
+
+:is(.what-stage, .build-stage, .why-stage) .cta-link::before,
+.footer-link::before { background-color: color-mix(in srgb, var(--ink) 28%, transparent); }
+
+.footer-link {
+  position: relative;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0;
+  border-radius: 4px;
+  background: transparent;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: color 0.2s var(--ease-out-expo);
+}
+
+.footer-link::after {
+  background-color: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.3s var(--ease-out-expo);
+}
+
+.footer-link:is(:hover, :focus-visible)::after { transform: scaleX(1); }
+
+/* ==========================================================================
+   2. CHAPTER 2 & 5 SHARED EDITORIAL PANELS — Zero Inner Scroll (SPEC §1.1, §3.6, §3.9)
+   ========================================================================== */
+
+.what-stage,
+.why-stage {
+  display: flex;
+  align-items: center;
+  padding: clamp(4rem, 8dvh, 6rem) var(--page-gutter) clamp(1rem, 3.5dvh, 3rem);
+}
+
+.what-editorial,
+.why-showcase {
+  width: 100%;
+  overflow-y: visible;
+  align-items: flex-start;
+  gap: clamp(1rem, 4.6dvh - 1.1rem, 1.5rem);
+  padding: clamp(1.5rem, 4.8dvh - 0.75rem, var(--panel-pad)) var(--panel-pad);
+  background: var(--ch-panel-bg);
+  pointer-events: none;
+}
+
+.what-editorial { max-width: min(32.5rem, 46vw); }
+.why-showcase { max-width: min(35.5rem, 48vw); }
+:is(.what-stage, .why-stage).is-visible :is(.what-editorial, .why-showcase) { pointer-events: auto; }
+
+.what-body,
+.why-subtitle {
+  color: var(--ch-ink-soft);
+  max-width: 40ch;
+}
+
+.what-highlights {
+  width: 100%;
+  margin: 0;
+  padding: clamp(1rem, 4.5dvh - 1.1rem, 1.375rem) 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem 1.75rem;
+  border-block: 1px solid var(--ch-panel-border);
+}
+
+.what-stat { gap: 0.3125rem; min-width: 0; }
+.what-stat-value { font-size: clamp(1.9rem, 6.6dvh - 1.05rem, 2.65rem); line-height: 1; letter-spacing: -0.028em; color: var(--ink); }
+.what-stat-label { margin: 0; letter-spacing: -0.005em; }
+.what-actions, .why-actions, .build-header-links { gap: 1.5rem; }
+
+.what-steps {
+  display: grid;
+  gap: 0.4375rem;
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: var(--text-xs);
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+
+.what-steps li::marker {
+  color: color-mix(in srgb, var(--ink) 52%, transparent);
+  font-weight: 600;
+}
+
+.what-steps strong { color: var(--ink); font-weight: 600; }
+
+.what-scope {
+  width: 100%;
+  margin: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-floor);
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+
+/* Short screens keep the card inside the pinned stage */
+@media (max-height: 760px) {
+  .what-scope { display: none; }
+}
+
+@media (max-height: 640px) {
+  .what-steps { display: none; }
+}
+
+/* ==========================================================================
+   3. CHAPTER 3 — "How It's Built" (#build-stage) & Build Log (SPEC §3.7, §3.14)
+   ========================================================================== */
+
+.build-stage > :is(.build-header, .data-flow-card, .build-bottom-dock) { z-index: 3; }
+
+.build-header {
+  position: absolute;
+  top: clamp(4.5rem, 5dvh + 2.25rem, 5rem);
+  left: var(--page-gutter);
+  max-width: min(26.5rem, calc(100vw - 2 * var(--page-gutter)));
+  align-items: flex-start;
+  gap: clamp(0.3125rem, 2.5dvh - 0.85rem, 0.5625rem);
+  pointer-events: none;
+}
+
+.build-stage.is-visible :is(
+  .build-header, .data-flow-card.is-visible, .hw-tools-bar,
+  .part-index-wrap.is-visible, .part-rail:not([hidden])
+) { pointer-events: auto; }
+
+.build-stepper {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.25rem;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--page-gutter));
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0.25rem;
+}
+
+.build-step-pill {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  border-radius: var(--radius-chip);
+  padding: 0.4375rem 0.75rem;
+  background-color: transparent;
+  letter-spacing: -0.01em;
+  word-spacing: 0.1em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.build-step-pill:is(.is-active, [aria-pressed="true"]) { color: var(--surface); font-weight: 600; }
+
+.build-stage-title,
+.action-heading { font-size: var(--text-xl); letter-spacing: -0.024em; }
+.build-stage-title { text-shadow: 0 2px 22px color-mix(in srgb, var(--bg) 80%, transparent); }
+.build-stage-body { max-width: min(24rem, 26vw); color: var(--ch-ink-soft); text-shadow: 0 2px 18px color-mix(in srgb, var(--bg) 80%, transparent); }
+.build-header-links { margin-top: 0.25rem; }
+
+/* Sequential One-by-One Disassembly Part Callout Badge (main.ts & motionSystem.ts) */
+[data-sequential-part-label] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 14.5rem;
+  max-width: 19.5rem;
+  gap: 0.3125rem;
+  padding: 0.875rem 1rem 0.875rem 1.125rem;
+  overflow: hidden;
+  transform: translate3d(0, 6px, 0);
+  transition: opacity 0.24s var(--ease-out-expo), transform 0.28s var(--ease-out-expo), visibility 0.24s linear;
+}
+
+[data-sequential-part-label]::before {
+  content: "";
+  position: absolute;
+  top: 0.75rem;
+  bottom: 0.75rem;
+  left: 0;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background-color: color-mix(in srgb, var(--ink) 62%, transparent);
+  pointer-events: none;
+}
+
+:is(.part-label-step, .part-label-index, [data-part-step]) {
+  margin: 0;
+  font-size: var(--text-floor);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--ink) 68%, var(--ink-muted));
+}
+
+.part-label-name {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variation-settings: "wdth" 105;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.part-label-fact {
+  margin: 0;
+  color: var(--ch-ink-soft);
+  font-size: var(--text-floor);
+  line-height: 1.44;
+  text-wrap: pretty;
+}
+
+/* Right-Margin Floating Data Flow Pipeline Card & 6-Bus #signal-legend */
+.data-flow-card {
+  position: absolute;
+  top: clamp(4.5rem, 5dvh + 2.25rem, 5rem);
+  right: var(--page-gutter);
+  width: clamp(19.75rem, 30vw, 22.75rem);
+  max-height: calc(100dvh - 7.5rem);
+  overflow: hidden;
+  transform: translate3d(20px, 0, 0);
+  transition: opacity 0.4s var(--ease-out-expo), transform 0.45s var(--ease-out-expo), visibility 0.4s linear;
+}
+
+.data-flow-header {
+  flex: 0 0 auto;
+  padding: clamp(0.875rem, 2.5dvh - 0.25rem, 1.125rem) 1.125rem 0.875rem;
+  border-bottom: 1px solid var(--ch-panel-border);
+}
+
+.data-flow-header .data-flow-title { font-size: var(--text-md); line-height: 1.15; color: var(--ink); }
+
+.data-flow-steps {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: clamp(0.5rem, 2.5dvh - 0.5rem, 0.75rem);
+  list-style: none;
+  gap: 0.375rem;
+}
+
+/* Borderless at rest (zero double borders inside .data-flow-card); compositor-only hover/active hairline & 3D bus indicator */
+.data-flow-step {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  text-align: left;
+  background: transparent;
+}
+
+.data-flow-step::before,
+.data-flow-step::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.data-flow-step::before {
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid var(--ch-step-ring, var(--line-strong));
+  transition: opacity 0.22s var(--ease-out-expo);
+}
+
+.data-flow-step::after {
+  top: 0.875rem;
+  right: 0.75rem;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--bus-color, var(--ink));
+  transform: scale(0.5);
+  transition: opacity 0.22s var(--ease-out-expo), transform 0.26s var(--ease-out-expo);
+}
+
+.data-flow-step[aria-pressed="true"] { --ch-step-ring: color-mix(in srgb, var(--bus-color, var(--ink)) 48%, var(--line-strong)); }
+.data-flow-step[aria-pressed="true"]::after { opacity: 1; transform: scale(1); }
+
+.data-flow-num {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: var(--text-floor);
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.data-flow-copy { gap: 0.25rem; min-width: 0; }
+.data-flow-copy .data-flow-title { display: block; padding-right: 1rem; color: var(--ink); font-size: var(--text-xs); font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.data-flow-channel { flex-wrap: wrap; gap: 0.25rem 0.5rem; color: var(--ch-ink-soft); line-height: 1.35; }
+.channel-dots { gap: 0.25rem; flex-shrink: 0; }
+
+.channel-dot,
+.signal-dot,
+.signal-telemetry-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--bus-color, var(--dot-color, var(--sig-color, var(--ink-muted))));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
+  flex-shrink: 0;
+}
+
+:is(.channel-dot--csi, [data-signal-bus="csi"]) { --bus-color: var(--bus-csi); }
+:is(.channel-dot--ultrasonic, [data-signal-bus="ultrasonic"]) { --bus-color: var(--bus-ultrasonic); }
+:is(.channel-dot--wifi, [data-signal-bus="wifi"]) { --bus-color: var(--bus-wifi); }
+:is(.channel-dot--pwm, [data-signal-bus="pwm"]) { --bus-color: var(--bus-pwm); }
+:is(.channel-dot--power, [data-signal-bus="power"]) { --bus-color: var(--bus-power); }
+:is(.channel-dot--estop, [data-signal-bus="estop"]) { --bus-color: var(--bus-estop); }
+
+.data-flow-detail { font-size: var(--text-floor); line-height: 1.46; text-wrap: pretty; }
+
+.signal-legend {
+  flex: 0 0 auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.4375rem 0.5rem;
+  padding: clamp(0.625rem, 2.5dvh - 0.5rem, 0.875rem) clamp(0.875rem, 2.5dvh - 0.25rem, 1.125rem) clamp(0.875rem, 2.5dvh - 0.25rem, 1rem);
+  background: var(--ch-panel-bg-strong);
+  border-top: 1px solid var(--ch-panel-border);
+}
+
+.signal-legend-item {
+  min-width: 0;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.625rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.signal-legend-item:is(.is-active, [aria-pressed="true"]) .signal-dot {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--surface) 32%, transparent);
+}
+
+.signal-legend-hint {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+  color: var(--ink-muted);
+  font-size: var(--text-floor);
+  line-height: 1.35;
+  gap: 0.5rem;
+}
+
+.signal-legend-reset { margin-left: auto; padding: 0.25rem 0.5rem; }
+
+/* Floating 3D Protocol Telemetry Layer (#signal-telemetry-layer) */
+.signal-telemetry-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.signal-telemetry-chip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.75rem;
+  border-radius: var(--radius-chip);
+  font-size: var(--text-floor);
+  line-height: 1.2;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  transition: opacity 0.22s var(--ease-out-expo), visibility 0.22s linear, border-color 0.2s ease;
+}
+
+.signal-telemetry-chip.is-active { border-color: color-mix(in srgb, var(--ink) 42%, transparent); }
+.signal-telemetry-bus { font-weight: 600; color: var(--ink); }
+.signal-telemetry-metric { color: var(--ch-ink-soft); }
+.signal-telemetry-sep { display: inline-block; width: 1px; height: 0.75rem; background-color: var(--ch-panel-border); }
+
+/* Streamlined Bottom Toolbar (.build-bottom-dock): Explode + Parts + View */
+.build-bottom-dock {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(1rem, 2.5vh, 1.5rem);
+  transform: translate3d(-50%, 0, 0);
+  align-items: center;
+  gap: 0.5rem;
+  max-width: calc(100vw - 2 * var(--page-gutter));
+  pointer-events: none;
+  transition: transform 0.36s var(--ease-out-expo);
+}
+
+.hw-tools-bar {
+  position: relative;
+  flex-wrap: nowrap;
+  gap: 0.5625rem;
+  min-height: 3.125rem;
+  padding: 0 0.5rem 0 1.125rem;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.hw-scrubber-wrap { gap: 0.625rem; height: 2rem; padding-right: 0.25rem; flex-shrink: 0; }
+.hw-scrubber-label { white-space: nowrap; color: var(--ch-ink-soft); }
+
+.hw-explode-scrubber {
+  appearance: none;
+  width: 6.75rem;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--ink) 0%,
+    var(--ink) var(--explode-pct, 0%),
+    var(--line-strong) var(--explode-pct, 0%),
+    var(--line-strong) 100%
+  );
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.hw-explode-scrubber::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: var(--ink);
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent);
+  cursor: pointer;
+  transition: transform 0.18s var(--ease-out-expo);
+}
+
+.hw-explode-scrubber::-webkit-slider-thumb:hover { transform: scale(1.12); }
+.hw-explode-scrubber::-webkit-slider-thumb:active { transform: scale(1.04); }
+
+.hw-explode-scrubber::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent);
+  cursor: pointer;
+}
+
+.hw-explode-val {
+  display: inline-block;
+  min-width: 2.85rem;
+  text-align: right;
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.hw-tools-divider { display: inline-block; width: 1px; height: 1.25rem; background-color: var(--ch-panel-border); flex-shrink: 0; }
+.hw-tool-pill { gap: 0.5rem; height: 2.25rem; padding: 0 0.875rem; border-radius: var(--radius-chip); background: transparent; line-height: 1; flex-shrink: 0; white-space: nowrap; }
+
+.part-index-toggle::after,
+#btn-view-menu::after {
+  content: "";
+  display: inline-block;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(1px) rotate(-135deg);
+  transition: transform 0.22s var(--ease-out-expo);
+}
+
+.part-index-toggle:is(.is-open, [aria-expanded="true"])::after,
+#btn-view-menu:is(.is-open, [aria-expanded="true"])::after { transform: translateY(-1px) rotate(45deg); }
+
+/* Compact "View" Dropdown Popover */
+.hw-view-menu-wrap { position: relative; flex-shrink: 0; }
+
+.hw-view-menu {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 20;
+  min-width: min(14.5rem, calc(100vw - 2.5rem));
+  padding: 0.4375rem;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  gap: 0.25rem;
+  pointer-events: auto;
+}
+
+.hw-view-option { width: 100%; height: auto; min-height: 36px; display: flex; justify-content: flex-start; gap: 0.75rem; padding: 0.5rem 0.75rem; line-height: 1.25; text-align: left; }
+.hw-view-option:is(.is-active, [aria-pressed="true"]) { background-color: var(--ch-surface-hover); color: var(--ink); font-weight: 600; }
+
+.hw-view-option::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, var(--ink) 26%, transparent);
+  flex-shrink: 0;
+  transition: background-color 0.18s ease;
+}
+
+.hw-view-option:is(.is-active, [aria-pressed="true"])::before { background-color: var(--ink); }
+
+.hw-view-option kbd {
+  margin-left: auto;
+  min-width: 1.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--line);
+  font-family: inherit;
+  line-height: 1.1;
+}
+
+/* Collapsible 14-Part Selector Popover (#part-rail) */
+.part-index-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 0.5rem;
+  transform: translate3d(0, 8px, 0);
+  transition: opacity 0.28s var(--ease-out-expo), transform 0.32s var(--ease-out-expo), visibility 0.28s linear;
+}
+
+.part-rail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4375rem 0.5rem;
+  width: min(48rem, calc(100vw - 2 * var(--page-gutter)));
+  max-height: 9.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.875rem 1rem;
+  pointer-events: none;
+}
+
+.part-chip {
+  padding: 0.4375rem 0.75rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Shared Below-the-Fold In-Flow Section Shell (#build-log & #site-footer) — clears fixed #hud-top */
+.build-log,
+.site-footer {
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  scroll-margin-top: 6rem;
+  background-color: var(--bg);
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  content-visibility: auto;
+}
+
+/* Build Log Card Strip & Technical Blueprint Plates (SPEC §3.14) */
+.build-log {
+  contain-intrinsic-size: auto 32rem;
+  padding: clamp(4rem, 7vw, 6rem) var(--page-gutter) clamp(3rem, 5vw, 4rem);
+}
+
+.build-log-inner { width: 100%; gap: clamp(1.5rem, 2.5vw, 2rem); }
+.build-log-header { align-items: flex-start; gap: 0.5rem; padding-top: 0.25rem; }
+.build-log-title { font-size: clamp(1.5rem, 2.4vw, 2.125rem); letter-spacing: -0.025em; line-height: 1.05; }
+.build-log-subtitle { max-width: 56ch; color: var(--ink-muted); line-height: 1.5; }
+
+.build-log-grid,
+.why-pillars,
+.footer-credits-list { width: 100%; margin: 0; padding: 0; list-style: none; }
+
+.build-log-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(0.875rem, 1.4vw, 1.25rem); }
+
+.build-log-entry {
+  overflow: hidden;
+  background-color: var(--surface);
+  border: 1px solid var(--ch-panel-border);
+  box-shadow: inset 0 1px 0 var(--ch-panel-hairline);
+  transition: border-color 0.24s var(--ease-out-expo), background-color 0.24s var(--ease-out-expo), transform 0.3s var(--ease-out-expo);
+}
+
+.build-log-entry:is(:hover, :focus-visible) {
+  border-color: var(--line-strong);
+  background-color: color-mix(in srgb, var(--surface) 94%, var(--ink));
+  transform: translate3d(0, -2px, 0);
+}
+
+.build-log-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--bg) 48%, var(--surface));
+}
+
+.build-log-placeholder {
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.build-log-placeholder svg {
+  width: 100%;
+  max-width: 18rem;
+  height: auto;
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--ink) 64%, transparent);
+  opacity: 0.9;
+  shape-rendering: geometricPrecision;
+  transition: opacity 0.24s var(--ease-out-expo);
+}
+
+.build-log-entry:is(:hover, :focus-visible) .build-log-placeholder svg { opacity: 1; }
+.build-log-placeholder svg :is(path, line, rect, circle, polyline, polygon) { vector-effect: non-scaling-stroke; }
+.build-log-placeholder-label { line-height: 1.35; letter-spacing: 0.005em; }
+.build-log-meta { flex: 1 0 auto; gap: 0.375rem; padding: 1rem 1.125rem 1.125rem; }
+.build-log-date { line-height: 1.35; letter-spacing: 0.01em; }
+.build-log-note { color: var(--ch-ink-soft); }
+
+/* ==========================================================================
+   4. CHAPTER 4 — "In Action" (#action-stage) (SPEC §3.8, §3.11)
+   ========================================================================== */
+
+/* High-contrast machined glass header aligned to --page-gutter over warm kitchen fire */
+.action-header {
+  position: absolute;
+  top: clamp(4.5rem, 5dvh + 2.25rem, 5rem);
+  left: var(--page-gutter);
+  z-index: 30;
+  max-width: min(33rem, calc(100vw - 2 * var(--page-gutter)));
+  align-items: flex-start;
+  gap: clamp(0.5625rem, 2.4dvh - 0.5rem, 0.75rem);
+  padding: clamp(0.9375rem, 2.5dvh - 0.25rem, 1.1875rem) clamp(1.1875rem, 4.8dvh - 1rem, 1.5rem);
+  pointer-events: none;
+  transition: transform 0.28s var(--ease-out-expo);
+}
+
+.action-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: color-mix(in srgb, var(--surface) 84%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
+  box-shadow:
+    var(--shadow-panel),
+    inset 0 1px 0 var(--hairline-top),
+    inset 0 -1px 0 color-mix(in srgb, var(--bg) 42%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  pointer-events: none;
+  transition: opacity 0.28s var(--ease-out-expo);
+}
+
+.action-stage.is-visible .action-header { pointer-events: auto; }
+
+/* 4-Beat Scroll-Triggered Kitchen Fire & 180° Arm Deployment Phase Stepper */
+.action-phase-stepper {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.action-phase-stepper::-webkit-scrollbar { display: none; }
+
+.action-phase-pill {
+  --phase-pip-color: color-mix(in srgb, var(--ink) 74%, transparent);
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.4375rem;
+  appearance: none;
+  padding: 0.3125rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  background-color: color-mix(in srgb, var(--ink) 3%, transparent);
+  color: var(--ink-muted);
+  font-size: var(--text-floor);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0.72;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.22s var(--ease-out-expo), opacity 0.22s var(--ease-out-expo);
+}
+
+button.action-phase-pill { cursor: pointer; }
+button.action-phase-pill:hover { opacity: 0.94; }
+button.action-phase-pill:active:not(:disabled) { transform: scale(0.98); }
+
+.action-phase-pill:not(:has(.action-phase-pip, .action-phase-dot))::before,
+.action-phase-pill :is(.action-phase-pip, .action-phase-dot) {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--phase-pip-color);
+  opacity: 0.24;
+  transform: scale(0.72);
+  transition: transform 0.24s var(--ease-out-expo), opacity 0.22s var(--ease-out-expo);
+}
+
+.action-phase-pill:is(.is-complete, .is-completed, .is-done, [data-state="complete"], [data-state="completed"]) {
+  color: color-mix(in srgb, var(--ink) 62%, var(--ink-muted));
+  border-color: color-mix(in srgb, var(--ink) 6%, transparent);
+  background-color: transparent;
+  opacity: 0.56;
+}
+
+.action-phase-pill:is(.is-complete, .is-completed, .is-done, [data-state="complete"], [data-state="completed"]):not(:has(.action-phase-pip, .action-phase-dot))::before,
+.action-phase-pill:is(.is-complete, .is-completed, .is-done, [data-state="complete"], [data-state="completed"]) :is(.action-phase-pip, .action-phase-dot) {
+  opacity: 0.42;
+  transform: scale(0.8);
+}
+
+.action-phase-pill:is(.is-active, [aria-current="step"], [aria-current="true"], [aria-pressed="true"], [data-state="active"]) {
+  color: color-mix(in srgb, var(--ink) 92%, var(--amber-ink));
+  border-color: color-mix(in srgb, var(--ink) 20%, transparent);
+  background-color: color-mix(in srgb, var(--ink) 9.5%, transparent);
+  box-shadow: inset 0 1px 0 var(--hairline-top);
+  opacity: 1;
+}
+
+.action-phase-pill:is(.is-active, [aria-current="step"], [aria-current="true"], [aria-pressed="true"], [data-state="active"]):not(:has(.action-phase-pip, .action-phase-dot))::before,
+.action-phase-pill:is(.is-active, [aria-current="step"], [aria-current="true"], [aria-pressed="true"], [data-state="active"]) :is(.action-phase-pip, .action-phase-dot) {
+  opacity: 1;
+  transform: scale(1);
+}
+
+:is(
+  .action-phase-pill:is(
+    [data-action-phase="fire"],
+    [data-action-phase="deploying"],
+    [data-phase="fire"],
+    [data-phase="deploying"],
+    [data-beat="fire"],
+    [data-beat="deploying"],
+    [data-action-beat="fire"],
+    [data-action-beat="deploying"],
+    .is-fire,
+    .is-deploying,
+    .action-phase-pill--fire,
+    .action-phase-pill--deploying
+  ),
+  .action-phase-stepper:is(
+    [data-action-phase="fire"],
+    [data-action-phase="deploying"],
+    [data-phase="fire"],
+    [data-phase="deploying"]
+  ) .action-phase-pill
+):is(.is-active, [aria-current="step"], [aria-current="true"], [aria-pressed="true"], [data-state="active"]) {
+  --phase-pip-color: var(--flame);
+  border-color: color-mix(in srgb, var(--flame) 32%, var(--line-strong));
+}
+
+:is(
+  .action-phase-pill:is(
+    [data-action-phase="smothered"],
+    [data-phase="smothered"],
+    [data-beat="smothered"],
+    [data-action-beat="smothered"],
+    .is-smothered,
+    .action-phase-pill--smothered
+  ),
+  .action-phase-stepper:is(
+    [data-action-phase="smothered"],
+    [data-phase="smothered"]
+  ) .action-phase-pill
+):is(.is-active, [aria-current="step"], [aria-current="true"], [aria-pressed="true"], [data-state="active"]) {
+  --phase-pip-color: var(--safe-ink);
+  border-color: color-mix(in srgb, var(--safe-ink) 32%, var(--line-strong));
+}
+
+/* Action film overlay, card, player, scrubber & film-active header transitions live in lazy src/styles/action-film.css */
+
+/* ==========================================================================
+   5. CHAPTER 5 — "Why Pyro" (#why-stage) — Pillars (SPEC §1.1, §3.9)
+   ========================================================================== */
+
+.why-header { gap: 0.625rem; }
+
+.why-pillar {
+  position: relative;
+  gap: 0.3125rem;
+  padding: clamp(0.8125rem, 2.5dvh - 0.3125rem, 1.0625rem) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.22s var(--ease-out-expo);
+}
+
+.why-pillar:last-child { border-bottom: 1px solid var(--line); }
+.why-pillar:is(:hover, .is-hovered, .is-active, [aria-pressed="true"]) { border-top-color: color-mix(in srgb, var(--ink) 42%, transparent); }
+.why-pillar-title { color: var(--ink); font-size: var(--text-body); letter-spacing: -0.015em; line-height: 1.3; }
+.why-pillar-copy { color: var(--ink-muted); max-width: 44ch; transition: color 0.22s var(--ease-out-expo); }
+.why-pillar:is(:hover, .is-hovered, .is-active, [aria-pressed="true"]) .why-pillar-copy { color: var(--ch-ink-soft); }
+
+/* ==========================================================================
+   6. Real Site Footer (SPEC §3.12)
+   ========================================================================== */
+
+.site-footer {
+  contain-intrinsic-size: auto 22rem;
+  padding: clamp(2.5rem, 4.5vw, 3.75rem) var(--page-gutter) clamp(2rem, 3.5vw, 3rem);
+}
+
+.site-footer-inner {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 2rem clamp(2.5rem, 5.5vw, 4.5rem);
+  align-items: start;
+}
+
+.footer-col { align-items: flex-start; gap: 0.875rem; min-width: 0; }
+.footer-safety-note { max-width: 68ch; font-size: var(--text-floor); line-height: 1.55; color: var(--ink-muted); }
+.footer-safety-note strong { font-weight: 600; }
+.footer-event, .footer-hardware { max-width: 56ch; line-height: 1.48; }
+.footer-event { letter-spacing: -0.01em; }
+.footer-hardware { font-size: var(--text-floor); color: var(--ink-muted); }
+
+.footer-credit-item {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.footer-credit-item:last-child { border-bottom: 1px solid var(--line); }
+.footer-credit-name { color: var(--ink); font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+.footer-credit-role { text-align: right; }
+
+.footer-links {
+  grid-column: 1 / -1;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--ch-panel-border);
+  gap: 0.75rem 2.25rem;
+}
+
+/* ==========================================================================
+   7. Responsive & Short-Viewport Tuning (Zero Inner Scroll at 1280x720)
+   ========================================================================== */
+
+@media (min-width: 961px) {
+  .stage-sticky.has-data-flow .build-bottom-dock { transform: translate3d(calc(-50% - clamp(8.5rem, 11vw, 11.5rem)), 0, 0); }
+  .stage-sticky.has-data-flow .part-rail { max-width: min(44rem, calc(100vw - 26rem)); }
+
+  #action-stage .action-mode-switcher {
+    border: 1px solid var(--ch-panel-border);
+    background: var(--ch-surface-elev);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transition: background-color 0.28s var(--ease-out-expo), border-color 0.28s var(--ease-out-expo);
+  }
+}
+
+/* Prevent bottom-center build toolbar from overlapping bottom-left camera presets at 961–1400px */
+@media (min-width: 961px) and (max-width: 1400px) {
+  .build-bottom-dock { left: auto; right: calc(var(--page-gutter) + 1.5rem); transform: none; align-items: flex-end; }
+  .stage-sticky.has-data-flow .build-bottom-dock { right: calc(var(--page-gutter) + min(22.75rem, 30vw) + 1.5rem); transform: none; }
+}
+
+@media (max-width: 1120px) {
+  .build-log-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 960px) {
+  :is(.what-stage, .why-stage) .cta-link, .footer-link, .hw-view-option, .part-chip, button.action-phase-pill { min-height: 44px; }
+  .build-log-grid, .site-footer-inner, .footer-credit-item { grid-template-columns: minmax(0, 1fr); }
+  .hw-tools-divider, .action-header::before { display: none; }
+  .footer-credit-role { text-align: left; }
+
+  .action-phase-stepper {
+    width: 100%;
+    padding: 0.25rem;
+    border: 1px solid var(--ch-panel-border);
+    border-radius: var(--radius-card);
+    background-color: var(--ch-panel-bg-strong);
+    box-shadow: var(--shadow-hud), inset 0 1px 0 var(--hairline-top);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    pointer-events: auto;
+  }
+}
+
+/* ==========================================================================
+   8. Reduced Motion, Forced Colors & Print Reveal (SPEC §4.4, §4.9)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  :is(#what-stage, #build-stage, #action-stage, #why-stage, #build-log, #site-footer),
+  :is(#what-stage, #build-stage, #action-stage, #why-stage, #build-log, #site-footer) *,
+  :is(#what-stage, #build-stage, #action-stage, #why-stage, #build-log, #site-footer) *::before,
+  :is(#what-stage, #build-stage, #action-stage, #why-stage, #build-log, #site-footer) *::after {
+    transition: opacity 0.2s ease;
+    animation: none;
+  }
+
+  :is(
+    #what-stage, #build-stage, #action-stage, #why-stage,
+    [data-sequential-part-label], .data-flow-card, .part-index-wrap,
+    .action-phase-pill::before, .action-phase-pill :is(.action-phase-pip, .action-phase-dot)
+  ) {
+    transform: none;
+  }
+
+  .build-log-entry:is(:hover, :focus-visible),
+  button.action-phase-pill:active:not(:disabled),
+  .hw-explode-scrubber::-webkit-slider-thumb:hover,
+  .hw-explode-scrubber::-webkit-slider-thumb:active {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .action-phase-pill:not(:has(.action-phase-pip, .action-phase-dot))::before,
+  .action-phase-pill :is(.action-phase-pip, .action-phase-dot) {
+    background-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .action-phase-pill:is(.is-active, [aria-current="step"], [aria-current="true"], [aria-pressed="true"], [data-state="active"]):not(:has(.action-phase-pip, .action-phase-dot))::before,
+  .action-phase-pill:is(.is-active, [aria-current="step"], [aria-current="true"], [aria-pressed="true"], [data-state="active"]) :is(.action-phase-pip, .action-phase-dot) {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+@media print {
+  .build-log,
+  .site-footer {
+    content-visibility: visible;
+    contain-intrinsic-size: auto none;
+  }
+}

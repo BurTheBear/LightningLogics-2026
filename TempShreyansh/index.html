@@ -1,0 +1,2697 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#050608" />
+    <meta name="color-scheme" content="dark" />
+    <title>Pyro — the fire-blanket rover for small kitchens</title>
+    <link
+      rel="preload"
+      href="./fonts/archivo-variable-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      fetchpriority="high"
+    />
+    <meta
+      name="description"
+      content="Pyro (PyroBot 4WD) is a prototype kitchen fire-response rover built on a Freenove 4WD chassis and Qualcomm Arduino UNO Q for local restaurants (small kitchen fires only). Detects pan flare-ups locally in about 18&nbsp;ms and autonomously swings its straight 180° pivoting arm—with a 14×14-inch woven fiberglass fire blanket already spread out and attached—straight down onto the fire above 80% confidence with no human permission required, zero water, no spill cleanup, and an instant Emergency Stop override."
+    />
+    <link rel="canonical" href="https://pyrobot-six.vercel.app/" />
+    <!-- Studio IBL (.rgbe) is prefetched responsively by src/main.ts in parallel with PyroBotExperience
+         to avoid Slow-4G LCP contention with CSS/font/entry JS, keep Hero preloads <= 4, prevent
+         unused-preload warnings in no-JS/fallback modes, and keep kitchen-ibl-pmrem.rgbe strictly lazy. -->
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pyrobot-six.vercel.app/" />
+    <meta property="og:site_name" content="Pyro by Team LightningLogics" />
+    <meta property="og:title" content="Pyro — the fire-blanket rover for small kitchens" />
+    <meta
+      property="og:description"
+      content="Interactive 3D showcase of Pyro (PyroBot 4WD) by Team LightningLogics for the Gaicom AI Hackathon — AI for Local Businesses. Freenove 4WD rover with on-device Qualcomm Arduino UNO Q fire vision, autonomous deployment above 80% confidence via a straight 180° pivoting arm carrying a spread-out 14×14″ fiberglass fire blanket, instant Emergency Stop override, and slow one-by-one 3D hardware disassembly."
+    />
+    <meta property="og:image" content="https://pyrobot-six.vercel.app/og-pyrobot.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="PyroBot 4WD fire-blanket rover prototype by Team LightningLogics in a dark studio, showing its Freenove 4WD chassis, Qualcomm Arduino UNO Q board, and straight 180° pivoting arm carrying a spread-out 14×14-inch fiberglass fire blanket"
+    />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Pyro — the fire-blanket rover for small kitchens" />
+    <meta
+      name="twitter:description"
+      content="Inspect Pyro (PyroBot 4WD) in slow one-by-one 3D disassembly: local pan-fire vision on Qualcomm Arduino UNO Q, autonomous 180° pivoting arm deployment of a spread-out 14×14″ fire blanket above 80% confidence, and instant Emergency Stop override."
+    />
+    <meta name="twitter:image" content="https://pyrobot-six.vercel.app/og-pyrobot.jpg" />
+    <meta
+      name="twitter:image:alt"
+      content="PyroBot 4WD fire-blanket rover prototype by Team LightningLogics in a dark studio, showing its Freenove 4WD chassis, Qualcomm Arduino UNO Q board, and straight 180° pivoting arm carrying a spread-out 14×14-inch fiberglass fire blanket"
+    />
+
+    <!-- Flame SVG Favicon on #050608 & 180x180 Apple Touch Icon -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23050608'/%3E%3Cpath d='M16 5.5C16 5.5 23 12.1 23 18.8C23 22.9 19.9 26.5 16 26.5C12.1 26.5 9 22.9 9 18.8C9 15 11.7 11.3 14 8.7C13.8 11.3 15.1 12.9 16 13.7C16 10.5 16 5.5 16 5.5Z' fill='%23F3F4F6'/%3E%3Cpath d='M16 16.4C16 16.4 18.9 19 18.9 21.4C18.9 23.1 17.6 24.4 16 24.4C14.4 24.4 13.1 23.1 13.1 21.4C13.1 19 16 16.4 16 16.4Z' fill='%23FF6A1A'/%3E%3C/svg%3E"
+    />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+
+    <!-- Structured Data (JSON-LD): Product + Organization + WebApplication -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://pyrobot-six.vercel.app/#organization",
+            "name": "Team LightningLogics",
+            "url": "https://pyrobot-six.vercel.app/",
+            "sameAs": [
+              "https://github.com/BurTheBear/LightningLogics-2026"
+            ],
+            "description": "Engineering team behind PyroBot 4WD for the Gaicom AI Hackathon — AI for Local Businesses."
+          },
+          {
+            "@type": "Product",
+            "@id": "https://pyrobot-six.vercel.app/#product",
+            "name": "PyroBot 4WD",
+            "alternateName": "Pyro",
+            "description": "Prototype kitchen fire-response rover built on a modified Freenove 4WD chassis and Qualcomm Arduino UNO Q for local restaurants (small kitchen fires only). Runs local on-device AI pan-fire vision with HC-SR04 ultrasonic standoff verification and autonomously swings a single straight 180° pivoting arm—carrying a 14×14-inch woven fiberglass fire blanket already spread out and attached—straight down onto the pan fire above 80% fire confidence with no human permission required, backed by an instant hardwired Emergency Stop override, zero water, and no spill cleanup.",
+            "image": [
+              "https://pyrobot-six.vercel.app/og-pyrobot.jpg",
+              "https://pyrobot-six.vercel.app/media/pyro-studio-hero.webp"
+            ],
+            "url": "https://pyrobot-six.vercel.app/",
+            "brand": {
+              "@type": "Brand",
+              "name": "LightningLogics"
+            },
+            "manufacturer": {
+              "@id": "https://pyrobot-six.vercel.app/#organization"
+            },
+            "category": "Kitchen Fire-Response Robotics",
+            "additionalProperty": [
+              {
+                "@type": "PropertyValue",
+                "name": "Compute & Chassis Platform",
+                "value": "Qualcomm Arduino UNO Q (Local On-Device AI) on modified Freenove 4WD chassis"
+              },
+              {
+                "@type": "PropertyValue",
+                "name": "Suppression Method",
+                "value": "Autonomous deployment above 80% fire confidence via a single straight 180° pivoting arm with a spread-out 14×14-inch woven fiberglass fire blanket attached (small kitchen fires only, zero water, no spill cleanup)"
+              },
+              {
+                "@type": "PropertyValue",
+                "name": "Safety Interlock",
+                "value": "Autonomous >80% fire-confidence deployment with instant hardwired Emergency Stop (NC loop) override at any moment"
+              },
+              {
+                "@type": "PropertyValue",
+                "name": "Hackathon Track",
+                "value": "Gaicom AI Hackathon — AI for Local Businesses"
+              }
+            ]
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://pyrobot-six.vercel.app/#webapp",
+            "name": "Pyro Interactive 3D Showcase & Safety Console",
+            "url": "https://pyrobot-six.vercel.app/",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Web",
+            "browserRequirements": "Requires WebGL and JavaScript for interactive 3D hardware inspection",
+            "description": "Dark-studio interactive 3D showcase, slow one-by-one hardware disassembly viewer, live 3D kitchen counter simulation, and Line Chef Emergency Stop console for PyroBot 4WD.",
+            "creator": {
+              "@id": "https://pyrobot-six.vercel.app/#organization"
+            },
+            "about": {
+              "@id": "https://pyrobot-six.vercel.app/#product"
+            }
+          }
+        ]
+      }
+    </script>
+
+    <!-- Ensure hero, chapter copy, build log, and footer remain readable when JavaScript is disabled -->
+    <noscript>
+      <style>
+        #boot-loader,
+        .preloader,
+        .scroll-spacer,
+        .canvas-mount,
+        .studio-aura-layer,
+        .chapter-dots,
+        .scroll-cue,
+        .camera-preset-bar,
+        .build-bottom-dock,
+        .action-mode-switcher,
+        .action-stage,
+        #command-panel,
+        .hover-pin,
+        .component-callout,
+        #btn-reset-view,
+        .tour-banner,
+        .hud-actions,
+        .chapter-nav,
+        .build-stepper,
+        .hero-ctas,
+        .hero-prototype-mark,
+        .what-actions,
+        .build-specs-link,
+        .why-actions,
+        .footer-link--btn,
+        .signal-legend-hint {
+          display: none !important;
+        }
+        #hud-top {
+          position: static !important;
+          opacity: 1 !important;
+          transform: none !important;
+        }
+        .scroll-track {
+          height: auto !important;
+          min-height: 0 !important;
+        }
+        .stage-sticky {
+          position: static !important;
+          inset: auto !important;
+          height: auto !important;
+          max-height: none !important;
+          overflow: visible !important;
+        }
+        .hero-stage,
+        .what-stage,
+        .build-stage,
+        .why-stage {
+          position: static !important;
+          inset: auto !important;
+          height: auto !important;
+          max-height: none !important;
+          opacity: 1 !important;
+          visibility: visible !important;
+          pointer-events: auto !important;
+          transform: none !important;
+          padding: 2.5rem clamp(1.25rem, 3.2vw, 3rem) !important;
+        }
+        .hero-backdrop-wordmark,
+        .hero-title-wrap,
+        .hero-intro-whisper,
+        .what-editorial,
+        .build-header,
+        .why-showcase {
+          position: static !important;
+          inset: auto !important;
+          opacity: 1 !important;
+          visibility: visible !important;
+          transform: none !important;
+          max-height: none !important;
+          overflow: visible !important;
+        }
+        .hero-backdrop-wordmark {
+          justify-content: flex-start !important;
+          font-size: clamp(3rem, 8vw, 5.5rem) !important;
+          padding: 2.5rem clamp(1.25rem, 3.2vw, 3rem) 0 !important;
+        }
+        .hero-stage {
+          padding-top: 1rem !important;
+        }
+        .hero-title-wrap,
+        .hero-intro-whisper {
+          align-items: flex-start !important;
+          text-align: left !important;
+          margin: 0 !important;
+          padding-bottom: 0 !important;
+        }
+        .what-editorial,
+        .why-showcase {
+          max-width: 44rem !important;
+        }
+        #data-flow-card {
+          display: block !important;
+          position: static !important;
+          width: 100% !important;
+          max-width: 44rem !important;
+          margin-top: 1.5rem !important;
+          opacity: 1 !important;
+          visibility: visible !important;
+        }
+        #build-log,
+        #site-footer {
+          position: static !important;
+          opacity: 1 !important;
+          visibility: visible !important;
+        }
+      </style>
+    </noscript>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <!-- Full-screen black preloader (flame mark + 1px progress line) -->
+    <div
+      class="preloader boot-loader"
+      id="boot-loader"
+      role="progressbar"
+      aria-label="Loading 3D PyroBot stage"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="0"
+      aria-valuetext="Loading 3D PyroBot stage"
+    >
+      <div class="preloader-inner">
+        <span class="preloader-mark boot-loader-logo" aria-hidden="true">
+          <svg width="28" height="32" viewBox="0 0 28 32" fill="none" aria-hidden="true" focusable="false">
+            <path
+              d="M14 2.5C14 2.5 22.8 10.8 22.8 19.2C22.8 24.3 18.9 28.8 14 28.8C9.1 28.8 5.2 24.3 5.2 19.2C5.2 14.4 8.5 9.8 11.4 6.5C11.1 9.8 12.8 11.7 14 12.7C14 8.8 14 2.5 14 2.5Z"
+              fill="currentColor"
+            />
+            <path
+              d="M14 16.2C14 16.2 17.5 19.4 17.5 22.2C17.5 24.2 15.9 25.8 14 25.8C12.1 25.8 10.5 24.2 10.5 22.2C10.5 19.4 14 16.2 14 16.2Z"
+              fill="#FF6A1A"
+            />
+          </svg>
+        </span>
+        <div class="preloader-track boot-loader-track" aria-hidden="true">
+          <div class="preloader-line preloader-bar" id="boot-loader-line" data-boot-bar="true"></div>
+        </div>
+        <span class="sr-only preloader-label" id="boot-loader-status" data-boot-label="true">Loading 3D PyroBot stage</span>
+      </div>
+    </div>
+
+    <!-- Minimal Top Navigation (top-level banner landmark outside <main>) -->
+    <header class="hud-top" id="hud-top" data-theme="dark" data-chapter="meet-pyro">
+      <a
+        href="#top"
+        class="brand-lockup"
+        id="brand-reset"
+        aria-label="Pyro, return to top"
+      >
+        <span class="brand-emblem" aria-hidden="true">
+          <svg width="18" height="21" viewBox="0 0 28 32" fill="none" aria-hidden="true" focusable="false">
+            <path
+              d="M14 2.5C14 2.5 22.8 10.8 22.8 19.2C22.8 24.3 18.9 28.8 14 28.8C9.1 28.8 5.2 24.3 5.2 19.2C5.2 14.4 8.5 9.8 11.4 6.5C11.1 9.8 12.8 11.7 14 12.7C14 8.8 14 2.5 14 2.5Z"
+              fill="currentColor"
+            />
+            <path
+              d="M14 16.2C14 16.2 17.5 19.4 17.5 22.2C17.5 24.2 15.9 25.8 14 25.8C12.1 25.8 10.5 24.2 10.5 22.2C10.5 19.4 14 16.2 14 16.2Z"
+              fill="#FF6A1A"
+            />
+          </svg>
+        </span>
+        <span class="brand-name" translate="no">Pyro</span>
+      </a>
+
+      <nav class="chapter-nav" aria-label="Showcase chapters">
+        <button
+          type="button"
+          class="nav-pill"
+          id="nav-what-is-pyro"
+          data-chapter="what-is-pyro"
+        >
+          What it is
+        </button>
+        <button
+          type="button"
+          class="nav-pill"
+          id="nav-how-built"
+          data-chapter="how-built"
+        >
+          How it’s built
+        </button>
+        <button
+          type="button"
+          class="nav-pill"
+          id="nav-in-action"
+          data-chapter="in-action"
+        >
+          In action
+        </button>
+        <button
+          type="button"
+          class="nav-pill"
+          id="nav-why-pyro"
+          data-chapter="why-pyro"
+        >
+          Why it matters
+        </button>
+        <a
+          href="./connect.html"
+          class="nav-pill nav-pill--connect"
+          id="nav-connect-pyro"
+        >
+          Connect your Pyro
+        </a>
+        <a
+          href="./talk.html"
+          class="nav-pill nav-pill--talk"
+          id="nav-talk-pyro"
+        >
+          Talk to Pyro
+        </a>
+      </nav>
+
+      <div class="hud-actions">
+        <button
+          type="button"
+          class="nav-btn nav-btn--primary cta-pill"
+          id="btn-toggle-command"
+          data-open-kitchen-demo="true"
+          aria-controls="command-panel"
+          aria-expanded="false"
+        >
+          Try the kitchen demo
+        </button>
+
+        <div class="hud-menu-wrap" id="hud-menu-wrap">
+          <button
+            type="button"
+            class="nav-btn nav-btn--ghost nav-btn--icon nav-more-btn"
+            id="btn-nav-more"
+            data-nav-more-toggle="true"
+            aria-label="More options: sound and keyboard shortcuts"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="nav-more-menu"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+              <circle cx="3.2" cy="8" r="1.25" fill="currentColor" />
+              <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+              <circle cx="12.8" cy="8" r="1.25" fill="currentColor" />
+            </svg>
+          </button>
+          <div
+            class="nav-more-menu nav-more-popover"
+            id="nav-more-menu"
+            data-nav-more-menu="true"
+            role="group"
+            aria-label="More options"
+            hidden
+          >
+            <button
+              type="button"
+              class="nav-popover-item"
+              id="btn-toggle-audio"
+              aria-pressed="false"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                <path
+                  d="M2.5 6.2H5.2L8.7 3.2V12.8L5.2 9.8H2.5V6.2Z"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M11.2 6L14 10M14 6L11.2 10"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <span>Sound effects</span>
+              <kbd class="nav-popover-kbd">M</kbd>
+            </button>
+            <button
+              type="button"
+              class="nav-popover-item"
+              id="btn-open-shortcuts"
+              aria-haspopup="dialog"
+              aria-controls="shortcuts-modal"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                <rect x="1.8" y="3.5" width="12.4" height="9" rx="1.8" stroke="currentColor" stroke-width="1.35" />
+                <path d="M4.5 6.5H5.8M7.4 6.5H8.7M10.3 6.5H11.5M5.2 9.5H10.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              </svg>
+              <span>Keyboard shortcuts</span>
+              <kbd class="nav-popover-kbd">?</kbd>
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="nav-btn nav-btn--ghost nav-btn--icon nav-mobile-menu-btn mobile-nav-btn"
+          id="btn-mobile-menu"
+          data-mobile-nav-toggle="true"
+          aria-label="Open navigation menu"
+          aria-expanded="false"
+          aria-controls="mobile-nav-sheet"
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true" focusable="false">
+            <path d="M3 5.5H15M3 12.5H15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Full-screen Mobile Navigation Sheet -->
+    <div
+      class="mobile-nav-sheet"
+      id="mobile-nav-sheet"
+      data-mobile-nav-sheet="true"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Site navigation"
+      aria-hidden="true"
+      hidden
+    >
+      <div class="mobile-nav-header mobile-nav-sheet-header">
+        <span class="mobile-nav-sheet-brand" translate="no">Pyro</span>
+        <button
+          type="button"
+          class="mobile-nav-close mobile-nav-sheet-close"
+          id="btn-mobile-nav-close"
+          data-mobile-nav-close="true"
+          aria-label="Close navigation menu"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+            <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <nav class="mobile-nav-links" aria-label="Mobile chapters">
+        <button type="button" class="mobile-nav-link" data-chapter="what-is-pyro" data-close-mobile-nav="true">
+          What it is
+        </button>
+        <button type="button" class="mobile-nav-link" data-chapter="how-built" data-close-mobile-nav="true">
+          How it’s built
+        </button>
+        <button type="button" class="mobile-nav-link" data-chapter="in-action" data-close-mobile-nav="true">
+          In action
+        </button>
+        <button type="button" class="mobile-nav-link" data-chapter="why-pyro" data-close-mobile-nav="true">
+          Why it matters
+        </button>
+        <a href="./connect.html" class="mobile-nav-link mobile-nav-link--connect" id="mobile-nav-connect-pyro">
+          Connect your Pyro
+        </a>
+        <a href="./talk.html" class="mobile-nav-link mobile-nav-link--talk mobile-nav-item mobile-nav-item--talk" id="mobile-nav-talk-pyro">
+          Talk to Pyro
+        </a>
+      </nav>
+      <div class="mobile-nav-footer mobile-nav-sheet-footer">
+        <button
+          type="button"
+          class="cta-btn cta-btn--primary cta-pill"
+          data-open-kitchen-demo="true"
+          data-close-mobile-nav="true"
+        >
+          Try the kitchen demo
+        </button>
+      </div>
+    </div>
+
+    <main class="scroll-track" id="main-content" tabindex="-1">
+      <div class="stage-sticky" id="stage-sticky" data-theme="dark">
+        <!-- Ambient dark studio depth layer & parallax grid veil -->
+        <div class="studio-aura-layer" aria-hidden="true">
+          <span class="aura-orb aura-orb--ice"></span>
+          <span class="aura-orb aura-orb--steel"></span>
+          <span class="aura-orb aura-orb--warm"></span>
+          <div class="parallax-grid-veil" id="parallax-grid-veil" aria-hidden="true"></div>
+        </div>
+
+        <!-- Hero display wordmark layered behind the transparent WebGL canvas -->
+        <div class="hero-backdrop-wordmark" id="hero-wordmark" aria-hidden="true">
+          <span class="hero-wordmark-word">Meet</span>
+          <span class="hero-wordmark-word" translate="no">Pyro</span>
+        </div>
+
+        <!-- Interactive WebGL 3D Canvas Mount -->
+        <div
+          class="canvas-mount"
+          id="canvas-mount"
+          role="img"
+          tabindex="0"
+          aria-label="Interactive 3D model of PyroBot 4WD"
+        ></div>
+
+        <!-- One-time orbit hint tooltip shown on first canvas press -->
+        <div class="canvas-orbit-hint" id="canvas-orbit-hint" role="status" aria-live="polite" hidden>
+          Drag to rotate
+        </div>
+
+        <!-- 5-Dot Vertical Scroll Progress Indicator -->
+        <nav class="chapter-dots" id="chapter-dots" aria-label="Scroll progress">
+          <button
+            type="button"
+            class="chapter-dot is-active"
+            data-chapter="meet-pyro"
+            aria-label="Meet Pyro"
+            aria-current="step"
+            data-shortcut="1"
+          ></button>
+          <button
+            type="button"
+            class="chapter-dot"
+            data-chapter="what-is-pyro"
+            aria-label="What it is"
+            data-shortcut="2"
+          ></button>
+          <button
+            type="button"
+            class="chapter-dot"
+            data-chapter="how-built"
+            aria-label="How it’s built"
+            data-shortcut="3"
+          ></button>
+          <button
+            type="button"
+            class="chapter-dot"
+            data-chapter="in-action"
+            aria-label="In action"
+            data-shortcut="4"
+          ></button>
+          <button
+            type="button"
+            class="chapter-dot"
+            data-chapter="why-pyro"
+            aria-label="Why it matters"
+            data-shortcut="5"
+          ></button>
+        </nav>
+
+        <!-- Subtle Reset View Button (Shown Only After Orbit Drag) -->
+        <button
+          type="button"
+          class="reset-view-pill"
+          id="btn-reset-view"
+          aria-label="Reset 3D camera view"
+          hidden
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+            <path
+              d="M13 8A5 5 0 1 1 11.54 4.46M13 2.5V5.2H10.3"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span>Reset view</span>
+        </button>
+
+        <!-- Studio Camera Preset Bar -->
+        <nav
+          class="camera-preset-bar"
+          id="camera-preset-bar"
+          aria-label="Studio camera angles"
+        >
+          <button
+            type="button"
+            class="camera-preset-btn is-active"
+            data-camera-preset="hero"
+            aria-pressed="true"
+          >
+            Hero
+          </button>
+          <button
+            type="button"
+            class="camera-preset-btn"
+            data-camera-preset="uno-q-macro"
+            aria-pressed="false"
+            translate="no"
+          >
+            UNO Q
+          </button>
+          <button
+            type="button"
+            class="camera-preset-btn"
+            data-camera-preset="blanket-arm"
+            aria-pressed="false"
+          >
+            Arm
+          </button>
+          <button
+            type="button"
+            class="camera-preset-btn"
+            data-camera-preset="undercarriage"
+            aria-pressed="false"
+          >
+            4WD
+          </button>
+          <button
+            type="button"
+            class="camera-preset-btn"
+            data-camera-preset="blueprint-top"
+            aria-pressed="false"
+          >
+            Top
+          </button>
+          <button
+            type="button"
+            class="camera-preset-btn"
+            data-camera-preset="skillet-smother"
+            aria-pressed="false"
+          >
+            Smother
+          </button>
+        </nav>
+
+        <!-- Chapter 1: Meet Pyro Hero -->
+        <section class="hero-stage" id="hero-stage" data-theme="dark" aria-labelledby="meet-pyro-heading">
+          <div class="hero-title-wrap" id="meet-pyro" tabindex="-1">
+            <h1 class="sr-only" id="meet-pyro-heading">Meet <span translate="no">Pyro</span></h1>
+
+            <div class="hero-intro-whisper">
+              <p class="hero-lead">
+                A small rover that spots pan fires locally and autonomously swings its straight 180° blanket arm down above 80% confidence—with instant Emergency Stop at any moment.
+              </p>
+              <div class="hero-ctas">
+                <button
+                  type="button"
+                  class="cta-btn cta-btn--primary cta-pill"
+                  id="btn-explore-hardware"
+                  data-open-kitchen-demo="true"
+                >
+                  Try the kitchen demo
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="hero-prototype-mark"
+            id="hero-prototype-mark"
+            aria-describedby="hero-prototype-tooltip"
+          >
+            <span class="hero-prototype-label">Prototype No.&nbsp;01</span>
+            <span class="hero-prototype-tooltip" id="hero-prototype-tooltip" role="tooltip">
+              <span translate="no">Gaicom</span> AI Hackathon — AI for Local Businesses
+            </span>
+          </button>
+
+          <div class="scroll-cue" id="scroll-cue" aria-hidden="true">
+            <span class="scroll-cue-line scroll-track-line">
+              <span class="scroll-cue-runner scroll-track-runner"></span>
+            </span>
+          </div>
+        </section>
+
+        <!-- Static WebGL Fallback (placed after #hero-stage so <h1> precedes <h2> in DOM order) -->
+        <div class="webgl-fallback" id="webgl-fallback" hidden>
+          <div class="webgl-fallback-card">
+            <picture>
+              <source srcset="./media/pyro-studio-hero.avif" type="image/avif" />
+              <source srcset="./media/pyro-studio-hero.webp" type="image/webp" />
+              <img
+                src="./media/pyro-studio-hero.webp"
+                alt="PyroBot 4WD fire-blanket rover prototype on a dark studio floor"
+                class="webgl-fallback-img"
+                width="1536"
+                height="1024"
+                loading="lazy"
+                decoding="async"
+                fetchpriority="low"
+              />
+            </picture>
+            <h2>3D isn’t available in this browser</h2>
+            <p>
+              You can still inspect the 14-part bill of materials, watch the kitchen demo film, and test the phone safety console.
+            </p>
+            <div class="webgl-fallback-links">
+              <a
+                href="https://pyrobot-six.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="cta-btn cta-btn--primary cta-pill"
+                data-product-link="webApp"
+              >
+                Companion web app
+              </a>
+              <a
+                href="https://github.com/BurTheBear/LightningLogics-2026"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="cta-btn cta-btn--outline"
+                data-product-link="repo"
+              >
+                GitHub repository
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chapter 2: What is Pyro? -->
+        <section class="what-stage" id="what-stage" data-theme="dark" aria-labelledby="what-heading">
+          <div class="what-editorial">
+            <h2 class="chapter-display-title" id="what-heading">What is <span translate="no">Pyro</span>?</h2>
+
+            <p class="what-body" id="what-body">
+              <span translate="no">Pyro</span> watches the line on its own board—no cloud, no waiting—and autonomously drops its spread-out fire blanket above 80% confidence, with instant Emergency Stop at any moment.
+            </p>
+
+            <dl class="what-highlights" id="what-highlights">
+              <div class="what-stat">
+                <dt class="what-stat-value tabular">~18&nbsp;ms</dt>
+                <dd class="what-stat-label">Local detection</dd>
+              </div>
+              <div class="what-stat">
+                <dt class="what-stat-value tabular">14×14″</dt>
+                <dd class="what-stat-label">Spread-out blanket</dd>
+              </div>
+              <div class="what-stat">
+                <dt class="what-stat-value tabular">Zero</dt>
+                <dd class="what-stat-label">Water used</dd>
+              </div>
+            </dl>
+
+            <ol class="what-steps" aria-label="How Pyro handles a pan fire">
+              <li><strong>Watches</strong> the burner with local on-device vision.</li>
+              <li><strong>Triggers</strong> autonomously above 80% fire confidence with no human permission required.</li>
+              <li><strong>Swings</strong> one straight 180° pivoting arm—carrying the 14×14″ fire blanket already spread out and attached—straight down onto the pan fire.</li>
+              <li><strong>Overrides</strong> instantly via Emergency Stop at any moment, with zero water or spill cleanup.</li>
+            </ol>
+
+            <p class="what-scope">Hackathon prototype for small, contained pan fires. Not a substitute for certified extinguishers or hood suppression.</p>
+
+            <div class="what-actions">
+              <button
+                type="button"
+                class="cta-link"
+                id="btn-jump-build"
+                data-chapter="how-built"
+              >
+                See how it’s built
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Chapter 3: How it's built (4 continuous sub-stages) -->
+        <section class="build-stage" id="build-stage" data-theme="dark" aria-labelledby="build-stage-title">
+          <div class="build-header">
+            <div
+              class="build-stepper"
+              id="build-stepper"
+              role="group"
+              aria-label="PyroBot build choreography stages"
+            >
+              <button
+                type="button"
+                class="build-step-pill is-active"
+                data-build-stage="assembled"
+                aria-pressed="true"
+                aria-current="step"
+              >
+                1 Assembled
+              </button>
+              <button
+                type="button"
+                class="build-step-pill"
+                data-build-stage="disassemble"
+                aria-pressed="false"
+              >
+                2 Disassemble
+              </button>
+              <button
+                type="button"
+                class="build-step-pill"
+                data-build-stage="data-flow"
+                aria-pressed="false"
+              >
+                3 Data flow
+              </button>
+              <button
+                type="button"
+                class="build-step-pill"
+                data-build-stage="reassemble"
+                aria-pressed="false"
+              >
+                4 Reassemble
+              </button>
+            </div>
+
+            <h2 class="build-stage-title" id="build-stage-title">How it’s built</h2>
+            <p class="build-stage-body" id="build-stage-body" aria-live="polite">
+              Fourteen modular parts on a modified <span translate="no">Freenove 4WD</span> rover with one straight 180° pivoting blanket arm—inspect every layer in slow, one-by-one interactive disassembly.
+            </p>
+            <div class="build-header-links">
+              <button
+                type="button"
+                class="cta-link build-specs-link"
+                id="btn-open-specs"
+                aria-controls="spec-drawer"
+                aria-expanded="false"
+              >
+                Full parts list
+              </button>
+              <a href="#build-log" class="cta-link build-log-link">Build log</a>
+            </div>
+          </div>
+
+          <!-- Stage 3 Floating "How information travels" Pipeline Card -->
+          <aside
+            class="data-flow-card"
+            id="data-flow-card"
+            aria-label="How information travels inside PyroBot"
+            data-lenis-prevent
+            hidden
+          >
+            <div class="data-flow-header">
+              <h3 class="data-flow-title">How information travels</h3>
+            </div>
+
+            <ol class="data-flow-steps" id="data-flow-steps">
+              <li class="data-flow-step-item">
+                <button
+                  type="button"
+                  class="data-flow-step"
+                  data-flow-id="camera-to-unoq"
+                  data-signal-bus="csi"
+                  data-signal-buses="csi,ultrasonic"
+                  aria-pressed="false"
+                >
+                  <span class="data-flow-num">1</span>
+                  <span class="data-flow-copy">
+                    <strong class="data-flow-title">Camera to <span translate="no">UNO Q</span> local AI</strong>
+                    <span class="data-flow-channel has-channel-dots"><span class="channel-dots" aria-hidden="true"><span class="channel-dot channel-dot--csi" data-signal-bus="csi"></span><span class="channel-dot channel-dot--ultrasonic" data-signal-bus="ultrasonic"></span></span>MIPI-CSI and <span translate="no">HC-SR04</span></span>
+                    <span class="data-flow-detail"><span translate="no">Dragonwing QRB2210</span> classifies pan flames locally in ~18&nbsp;ms with no cloud round-trip.</span>
+                  </span>
+                </button>
+              </li>
+              <li class="data-flow-step-item">
+                <button
+                  type="button"
+                  class="data-flow-step"
+                  data-flow-id="unoq-to-phone"
+                  data-signal-bus="wifi"
+                  data-signal-buses="wifi"
+                  aria-pressed="false"
+                >
+                  <span class="data-flow-num">2</span>
+                  <span class="data-flow-copy">
+                    <strong class="data-flow-title"><span translate="no">UNO Q</span> to live line alert</strong>
+                    <span class="data-flow-channel has-channel-dots"><span class="channel-dots" aria-hidden="true"><span class="channel-dot channel-dot--wifi" data-signal-bus="wifi"></span></span>Local Wi-Fi telemetry</span>
+                    <span class="data-flow-detail"><span translate="no">Pyro</span> streams a live frame, station, and fire confidence to the Line Chef console while acting autonomously above 80%.</span>
+                  </span>
+                </button>
+              </li>
+              <li class="data-flow-step-item">
+                <button
+                  type="button"
+                  class="data-flow-step"
+                  data-flow-id="phone-to-actuators"
+                  data-signal-bus="pwm"
+                  data-signal-buses="pwm"
+                  aria-pressed="false"
+                >
+                  <span class="data-flow-num">3</span>
+                  <span class="data-flow-copy">
+                    <strong class="data-flow-title">Autonomous >80% trigger to 180° arm</strong>
+                    <span class="data-flow-channel has-channel-dots"><span class="channel-dots" aria-hidden="true"><span class="channel-dot channel-dot--pwm" data-signal-bus="pwm"></span></span><span translate="no">STM32U585</span> PWM bus</span>
+                    <span class="data-flow-detail">Above 80% confidence, no human permission is required—the single straight 180° pivoting arm swings its spread-out 14×14″ blanket straight down onto the pan fire.</span>
+                  </span>
+                </button>
+              </li>
+              <li class="data-flow-step-item">
+                <button
+                  type="button"
+                  class="data-flow-step"
+                  data-flow-id="estop-power-loop"
+                  data-signal-bus="power"
+                  data-signal-buses="power,estop"
+                  aria-pressed="false"
+                >
+                  <span class="data-flow-num">4</span>
+                  <span class="data-flow-copy">
+                    <strong class="data-flow-title">7.4&nbsp;V rail and Emergency Stop</strong>
+                    <span class="data-flow-channel has-channel-dots"><span class="channel-dots" aria-hidden="true"><span class="channel-dot channel-dot--power" data-signal-bus="power"></span><span class="channel-dot channel-dot--estop" data-signal-bus="estop"></span></span>7.4&nbsp;V rail and NC kill interlock</span>
+                    <span class="data-flow-detail">Instant Emergency Stop override—in the Line Chef console or via the normally-closed mushroom switch—cuts drive and arm power at any moment.</span>
+                  </span>
+                </button>
+              </li>
+            </ol>
+
+            <div
+              class="signal-legend"
+              id="signal-legend"
+              role="group"
+              aria-label="Signal flow bus legend: hover or select to highlight"
+            >
+              <button
+                type="button"
+                class="signal-legend-item"
+                data-signal-bus="power"
+                aria-pressed="false"
+              >
+                <span class="signal-dot signal-dot--power" aria-hidden="true"></span>
+                7.4&nbsp;V power
+              </button>
+              <button
+                type="button"
+                class="signal-legend-item"
+                data-signal-bus="csi"
+                aria-pressed="false"
+              >
+                <span class="signal-dot signal-dot--csi" aria-hidden="true"></span>
+                CSI video
+              </button>
+              <button
+                type="button"
+                class="signal-legend-item"
+                data-signal-bus="pwm"
+                aria-pressed="false"
+              >
+                <span class="signal-dot signal-dot--pwm" aria-hidden="true"></span>
+                PWM servo
+              </button>
+              <button
+                type="button"
+                class="signal-legend-item"
+                data-signal-bus="ultrasonic"
+                aria-pressed="false"
+              >
+                <span class="signal-dot signal-dot--ultrasonic" aria-hidden="true"></span>
+                <span translate="no">HC-SR04</span>
+              </button>
+              <button
+                type="button"
+                class="signal-legend-item"
+                data-signal-bus="estop"
+                aria-pressed="false"
+              >
+                <span class="signal-dot signal-dot--estop" aria-hidden="true"></span>
+                NC E-stop
+              </button>
+              <button
+                type="button"
+                class="signal-legend-item"
+                data-signal-bus="wifi"
+                aria-pressed="false"
+              >
+                <span class="signal-dot signal-dot--wifi" aria-hidden="true"></span>
+                Local Wi-Fi
+              </button>
+              <p class="signal-legend-hint">Select any bus to isolate in 3D</p>
+            </div>
+          </aside>
+
+          <!-- Floating 3D Protocol Telemetry Chip Container -->
+          <div class="signal-telemetry-layer" id="signal-telemetry-layer" aria-hidden="true"></div>
+
+          <!-- Streamlined Bottom Hardware Inspection Toolbar -->
+          <div class="build-bottom-dock">
+            <div class="part-index-wrap" id="part-index-wrap">
+              <nav
+                class="part-rail"
+                id="part-rail"
+                aria-label="Inspect PyroBot 14 engineered components"
+                data-lenis-prevent
+                hidden
+              ></nav>
+            </div>
+
+            <div class="hw-tools-bar" role="toolbar" aria-label="Hardware inspection tools">
+              <label class="hw-scrubber-wrap" for="hw-explode-scrubber">
+                <span class="hw-scrubber-label">Explode</span>
+                <input
+                  type="range"
+                  class="hw-explode-scrubber"
+                  id="hw-explode-scrubber"
+                  name="explode-progress"
+                  autocomplete="off"
+                  min="0"
+                  max="100"
+                  value="0"
+                  aria-label="Manual explode scrubber"
+                  aria-valuetext="0%"
+                />
+                <span class="hw-explode-val tabular" id="hw-explode-val">0%</span>
+              </label>
+
+              <span class="hw-tools-divider" aria-hidden="true"></span>
+
+              <button
+                type="button"
+                class="hw-tool-pill part-index-toggle"
+                id="btn-toggle-part-rail"
+                aria-controls="part-rail"
+                aria-expanded="false"
+              >
+                Parts (14)
+              </button>
+
+              <div class="hw-view-menu-wrap" id="hw-view-menu-wrap">
+                <button
+                  type="button"
+                  class="hw-tool-pill"
+                  id="btn-view-menu"
+                  data-view-menu-toggle="true"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                  aria-controls="hw-view-menu"
+                >
+                  <span>View</span>
+                  <span class="hw-view-count tabular" data-view-active-count aria-hidden="true"></span>
+                </button>
+                <div class="hw-view-menu" id="hw-view-menu" data-view-menu="true" role="group" aria-label="3D view layers" hidden>
+                  <button
+                    type="button"
+                    class="hw-view-option hw-tool-pill"
+                    id="btn-toggle-xray"
+                    aria-pressed="false"
+                  >
+                    <span>X-Ray</span>
+                    <kbd>X</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    class="hw-view-option hw-tool-pill"
+                    id="btn-toggle-signals"
+                    aria-pressed="false"
+                  >
+                    <span>Signal flow</span>
+                    <kbd>F</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    class="hw-view-option hw-tool-pill"
+                    id="btn-toggle-guides"
+                    aria-pressed="false"
+                  >
+                    <span>CAD guides</span>
+                    <kbd>D</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    class="hw-view-option hw-tool-pill"
+                    id="btn-toggle-sensors"
+                    aria-pressed="false"
+                  >
+                    <span>Sensor cones</span>
+                    <kbd>S</kbd>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Chapter 4: In action (Live 3D kitchen, AI action film, and AI vision lens) -->
+        <section class="action-stage" id="action-stage" data-theme="kitchen" aria-labelledby="action-heading">
+          <div class="action-header" id="action-header">
+            <h2 class="action-heading" id="action-heading">See <span translate="no">Pyro</span> in action</h2>
+
+            <div
+              class="action-mode-switcher"
+              role="group"
+              aria-label="In action visualization mode"
+            >
+              <button
+                type="button"
+                class="action-mode-pill is-active"
+                id="action-mode-3d"
+                data-action-mode="3d"
+                aria-pressed="true"
+              >
+                Live 3D kitchen
+              </button>
+              <button
+                type="button"
+                class="action-mode-pill"
+                id="action-mode-film"
+                data-action-mode="film"
+                aria-pressed="false"
+              >
+                AI action film
+              </button>
+              <button
+                type="button"
+                class="action-mode-pill"
+                id="action-mode-vision"
+                data-action-mode="vision"
+                aria-pressed="false"
+              >
+                AI vision lens
+              </button>
+            </div>
+
+            <div
+              class="action-phase-stepper"
+              id="action-phase-stepper"
+              role="group"
+              aria-label="Kitchen fire response sequence"
+            >
+              <button type="button" class="action-phase-pill is-active" data-action-phase="approach">1. Approach</button>
+              <button type="button" class="action-phase-pill" data-action-phase="fire">2. Pan fire &gt;80%</button>
+              <button type="button" class="action-phase-pill" data-action-phase="deploying">3. 180° swing</button>
+              <button type="button" class="action-phase-pill" data-action-phase="smothered">4. Smothered</button>
+            </div>
+          </div>
+
+          <!-- AI Action Film Overlay -->
+          <div class="action-film-overlay" id="action-film-overlay" data-lazy-module="action-film" hidden>
+            <div class="action-film-card">
+              <div class="film-topbar">
+                <div class="film-topbar-left">
+                  <span class="film-topbar-eyebrow">AI action film, 1080p, 12&nbsp;s</span>
+                </div>
+                <div class="film-topbar-actions">
+                  <span class="film-timecode tabular" id="film-time-readout">00:00 / 00:12</span>
+                  <button
+                    type="button"
+                    class="film-topbar-btn film-bar-play-btn"
+                    id="btn-film-bar-play"
+                    aria-pressed="false"
+                    aria-label="Play or pause AI action film"
+                  >
+                    <svg class="film-icon-play" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                      <path d="M4.5 3.2L12.8 8L4.5 12.8V3.2Z" fill="currentColor" />
+                    </svg>
+                    <svg class="film-icon-pause" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                      <rect x="4" y="3.2" width="2.8" height="9.6" rx="0.8" fill="currentColor" />
+                      <rect x="9.2" y="3.2" width="2.8" height="9.6" rx="0.8" fill="currentColor" />
+                    </svg>
+                    <span class="film-play-label" data-play-label>Play</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="film-topbar-btn film-speed-btn tabular"
+                    id="btn-film-speed"
+                    data-speed="1"
+                    aria-pressed="false"
+                    aria-label="Playback speed 1×, switch to 1.25×"
+                  >
+                    1×
+                  </button>
+                  <button
+                    type="button"
+                    class="film-mute-btn is-muted"
+                    id="btn-film-mute"
+                    aria-pressed="true"
+                    aria-label="Unmute audio"
+                  >
+                    <svg class="film-icon-unmuted film-icon-sound" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                      <path d="M2.5 6.2H5.2L8.7 3.2V12.8L5.2 9.8H2.5V6.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                      <path d="M11 5.6C11.8 6.3 12.2 7.1 12.2 8C12.2 8.9 11.8 9.7 11 10.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                      <path d="M12.9 3.9C14.1 5 14.7 6.4 14.7 8C14.7 9.6 14.1 11 12.9 12.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                    </svg>
+                    <svg class="film-icon-muted" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                      <path d="M2.5 6.2H5.2L8.7 3.2V12.8L5.2 9.8H2.5V6.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                      <path d="M11.2 6L14 10M14 6L11.2 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                    </svg>
+                    <span class="film-mute-label" data-mute-label>Muted</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="film-topbar-btn film-fullscreen-btn"
+                    id="btn-film-fullscreen"
+                    aria-pressed="false"
+                    aria-label="Toggle fullscreen AI action film"
+                  >
+                    <svg class="film-icon-fullscreen" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                      <path d="M2.5 5.8V2.5H5.8M10.2 2.5H13.5V5.8M13.5 10.2V13.5H10.2M5.8 13.5H2.5V10.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span class="film-fullscreen-label" data-fullscreen-label>Fullscreen</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="film-close-btn"
+                    id="btn-film-close"
+                    data-close-action-film="true"
+                    aria-label="Close AI action film"
+                  >
+                    <svg class="film-icon-close" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                      <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="action-film-frame">
+                <video
+                  class="action-film-video"
+                  id="action-film-video"
+                  width="1280"
+                  height="720"
+                  poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23050608'/%3E%3Cg transform='translate(612 328)'%3E%3Cpath d='M28 5C28 5 45.6 21.6 45.6 38.4C45.6 48.6 37.8 57.6 28 57.6C18.2 57.6 10.4 48.6 10.4 38.4C10.4 28.8 17 19.6 22.8 13C22.2 19.6 25.6 23.4 28 25.4C28 17.6 28 5 28 5Z' fill='%23F3F4F6' opacity='0.28'/%3E%3Cpath d='M28 32.4C28 32.4 35 38.8 35 44.4C35 48.4 31.8 51.6 28 51.6C24.2 51.6 21 48.4 21 44.4C21 38.8 28 32.4 28 32.4Z' fill='%23FF6A1A' opacity='0.72'/%3E%3C/g%3E%3C/svg%3E"
+                  data-poster="./media/pyro-action-poster.webp"
+                  data-src="./pyro-action.mp4"
+                  aria-label="AI action film: Pyro detects a small pan flare-up above 80% confidence and autonomously swings its straight 180° pivoting arm—with the 14×14-inch fiberglass fire blanket already spread out and attached—straight down onto the pan fire"
+                  aria-describedby="action-film-transcript"
+                  muted
+                  playsinline
+                  loop
+                  preload="none"
+                >
+                  <source id="action-film-source-webm" data-src="./pyro-action.webm" type="video/webm" />
+                  <source id="action-film-source" data-src="./pyro-action.mp4" type="video/mp4" />
+                </video>
+                <button
+                  type="button"
+                  class="film-play-btn"
+                  id="btn-film-play"
+                  aria-label="Play or pause AI action film"
+                  aria-pressed="false"
+                >
+                  <svg class="film-icon-play" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+                    <path d="M8 5.5L19 12L8 18.5V5.5Z" fill="currentColor" />
+                  </svg>
+                  <svg class="film-icon-pause" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+                    <rect x="6.5" y="5.5" width="3.8" height="13" rx="1.2" fill="currentColor" />
+                    <rect x="13.7" y="5.5" width="3.8" height="13" rx="1.2" fill="currentColor" />
+                  </svg>
+                </button>
+              </div>
+
+              <div class="film-scrubber-wrap">
+                <div
+                  class="film-progress-track"
+                  id="film-progress-track"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Seek AI action film timeline"
+                  aria-valuemin="0"
+                  aria-valuemax="12"
+                  aria-valuenow="0"
+                  aria-valuetext="00:00 / 00:12"
+                >
+                  <div class="film-progress-fill" id="film-progress-fill"></div>
+                  <span class="film-beat-notch" data-beat-tick="1" aria-hidden="true"></span>
+                  <span class="film-beat-notch" data-beat-tick="2" aria-hidden="true"></span>
+                  <span class="film-beat-notch" data-beat-tick="3" aria-hidden="true"></span>
+                  <span class="film-progress-hover" aria-hidden="true"></span>
+                  <span class="film-progress-thumb" aria-hidden="true"></span>
+                  <div class="film-scrub-tooltip" id="film-scrub-tooltip" aria-hidden="true"></div>
+                </div>
+                <div class="film-beats" role="group" aria-label="Action film story beats">
+                  <button
+                    type="button"
+                    class="film-beat-btn is-active"
+                    id="film-beat-1"
+                    data-film-seek="0"
+                    aria-pressed="true"
+                  >
+                    <span>1 Detect</span>
+                    <span class="film-beat-time tabular">0:00</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="film-beat-btn"
+                    id="film-beat-2"
+                    data-film-seek="5.0"
+                    aria-pressed="false"
+                  >
+                    <span>2 Auto-deploy</span>
+                    <span class="film-beat-time tabular">0:05</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="film-beat-btn"
+                    id="film-beat-3"
+                    data-film-seek="9.0"
+                    aria-pressed="false"
+                  >
+                    <span>3 Smother</span>
+                    <span class="film-beat-time tabular">0:09</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="action-film-footer">
+                <p class="action-film-caption" id="action-film-transcript">
+                  <span translate="no">Pyro</span> spots a small contained pan flare-up above 80% confidence on a stainless counter and autonomously swings its straight 180° pivoting arm—with the 14×14″ fiberglass blanket already spread out and attached—straight down onto the fire, with instant Emergency Stop override at any moment.
+                  <span class="sr-only">Visual transcript for this 12&nbsp;s silent sequence: 0:00 Detect: Pyro identifies a contained pan flare-up locally above 80% confidence at 42&nbsp;cm standoff; 0:05 Auto-deploy: autonomous deployment engages with no human permission required while Emergency Stop stays live; 0:09 Smother: the single straight 180° pivoting arm swings the spread-out 14×14″ woven fiberglass fire blanket straight down onto the skillet with zero water.</span>
+                </p>
+                <button
+                  type="button"
+                  class="cta-btn cta-btn--primary cta-pill"
+                  id="btn-film-to-3d"
+                  data-close-action-film="true"
+                >
+                  Return to 3D kitchen
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- AI Vision Lens Overlay (Live 3D Robot-Eye PiP Card) -->
+          <div class="action-vision-overlay" id="action-vision-overlay" data-lazy-module="ai-vision" hidden>
+            <article class="vision-card" id="arch-vision-card" aria-label="Local AI vision lens">
+              <div class="vision-header">
+                <div class="vision-title-group">
+                  <span class="vision-live-dot" aria-hidden="true"></span>
+                  <h3 class="vision-heading">Local AI vision</h3>
+                </div>
+                <div class="vision-header-actions">
+                  <button
+                    type="button"
+                    class="vision-pov-btn"
+                    id="btn-toggle-rover-pov"
+                    aria-pressed="false"
+                  >
+                    Rover POV
+                  </button>
+                </div>
+              </div>
+
+              <div
+                class="vision-mode-tabs"
+                role="group"
+                aria-label="Camera visualization mode"
+              >
+                <button
+                  type="button"
+                  class="vision-mode-btn is-active"
+                  id="vision-mode-rgb"
+                  data-vision-mode="rgb"
+                  aria-pressed="true"
+                >
+                  RGB feed
+                </button>
+                <button
+                  type="button"
+                  class="vision-mode-btn"
+                  id="vision-mode-thermal"
+                  data-vision-mode="thermal"
+                  aria-pressed="false"
+                >
+                  Thermal
+                </button>
+                <button
+                  type="button"
+                  class="vision-mode-btn"
+                  id="vision-mode-bbox"
+                  data-vision-mode="bbox"
+                  aria-pressed="false"
+                >
+                  Detection
+                </button>
+              </div>
+
+              <div class="vision-viewport">
+                <canvas
+                  id="ai-vision-canvas"
+                  role="img"
+                  width="768"
+                  height="432"
+                  aria-label="Live simulated camera feed from PyroBot wide-angle optic"
+                ></canvas>
+              </div>
+
+              <div
+                class="vision-palette-row"
+                id="vision-palette-row"
+                role="group"
+                aria-label="FLIR thermal color palette"
+                hidden
+              >
+                <div class="vision-palette-pills">
+                  <button
+                    type="button"
+                    class="vision-palette-pill is-active"
+                    id="vision-palette-ironbow"
+                    data-thermal-palette="ironbow"
+                    aria-controls="ai-vision-canvas"
+                    aria-pressed="true"
+                  >
+                    Ironbow
+                  </button>
+                  <button
+                    type="button"
+                    class="vision-palette-pill"
+                    id="vision-palette-white-hot"
+                    data-thermal-palette="white_hot"
+                    aria-controls="ai-vision-canvas"
+                    aria-pressed="false"
+                  >
+                    White hot
+                  </button>
+                  <button
+                    type="button"
+                    class="vision-palette-pill"
+                    id="vision-palette-arctic"
+                    data-thermal-palette="arctic"
+                    aria-controls="ai-vision-canvas"
+                    aria-pressed="false"
+                  >
+                    Arctic
+                  </button>
+                </div>
+                <span class="vision-probe-hint">Select feed to pin</span>
+                <button
+                  type="button"
+                  class="vision-palette-pill vision-clear-pins-btn"
+                  id="btn-clear-thermal-pins"
+                  aria-controls="ai-vision-canvas"
+                  aria-label="Clear pinned thermal spot probes"
+                  hidden
+                >
+                  Clear pins
+                </button>
+              </div>
+
+              <div
+                class="vision-scenario-row"
+                role="group"
+                aria-label="AI vision test scenarios"
+              >
+                <button
+                  type="button"
+                  class="vision-scenario-pill is-active"
+                  id="vision-scen-fire"
+                  data-vision-scenario="fire"
+                  aria-controls="ai-vision-canvas"
+                  aria-pressed="true"
+                >
+                  Pan fire
+                </button>
+                <button
+                  type="button"
+                  class="vision-scenario-pill"
+                  id="vision-scen-clear"
+                  data-vision-scenario="clear"
+                  aria-controls="ai-vision-canvas"
+                  aria-pressed="false"
+                >
+                  Patrol
+                </button>
+                <button
+                  type="button"
+                  class="vision-scenario-pill"
+                  id="vision-scen-decoy"
+                  data-vision-scenario="decoy_plate"
+                  aria-controls="ai-vision-canvas"
+                  aria-pressed="false"
+                >
+                  Decoy plate
+                </button>
+                <button
+                  type="button"
+                  class="vision-scenario-pill"
+                  id="vision-scen-steam"
+                  data-vision-scenario="steam_plume"
+                  aria-controls="ai-vision-canvas"
+                  aria-pressed="false"
+                >
+                  Steam
+                </button>
+              </div>
+
+              <div class="vision-status" aria-live="polite">
+                <div class="vision-status-row">
+                  <span class="vision-class-label" id="vision-class-label">
+                    Small pan flare-up, grease risk
+                  </span>
+                  <strong class="vision-conf-value tabular" id="vision-conf-value">96.4%</strong>
+                </div>
+                <div class="vision-conf-track" aria-hidden="true">
+                  <div
+                    class="vision-conf-fill is-fire"
+                    id="vision-conf-fill"
+                    data-state="fire"
+                  ></div>
+                </div>
+              </div>
+
+              <ul class="vision-telemetry" aria-label="On-device inference telemetry">
+                <li class="telemetry-pill">
+                  <span class="telemetry-label">Latency</span>
+                  <strong class="tabular" id="vision-inference-ms">~18&nbsp;ms</strong>
+                </li>
+                <li class="telemetry-pill">
+                  <span class="telemetry-label">Peak</span>
+                  <strong class="tabular" id="vision-peak-temp">482°C</strong>
+                </li>
+                <li class="telemetry-pill">
+                  <span class="telemetry-label">Standoff</span>
+                  <strong class="tabular" id="vision-standoff-cm">42&nbsp;cm</strong>
+                </li>
+                <li class="telemetry-pill">
+                  <span class="telemetry-label">Suppression</span>
+                  <strong id="vision-suppression-state">14×14″ blanket</strong>
+                </li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- Floating Smartphone Kitchen Safety Console -->
+        <aside
+          class="command-panel"
+          id="command-panel"
+          aria-label="Pyro kitchen safety phone console"
+          data-lazy-module="phone-console"
+          data-lenis-prevent
+        >
+          <div class="phone-bezel">
+            <button
+              type="button"
+              class="mobile-sheet-toggle"
+              id="btn-mobile-sheet-toggle"
+              aria-expanded="false"
+              aria-label="Expand or collapse phone console"
+            >
+              <span class="mobile-sheet-grip" aria-hidden="true"></span>
+              <span class="mobile-sheet-label">Expand kitchen console</span>
+            </button>
+
+            <!-- Phone Status Bar -->
+            <div class="phone-status-bar">
+              <span class="phone-clock tabular" id="phone-clock">11:40</span>
+              <span class="phone-dynamic-island" aria-hidden="true"></span>
+              <div class="phone-status-icons">
+                <svg
+                  class="phone-signal-svg"
+                  width="14"
+                  height="10"
+                  viewBox="0 0 18 12"
+                  fill="none"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <rect x="0.5" y="7.5" width="2.5" height="4" rx="0.8" fill="currentColor" />
+                  <rect x="4.5" y="5.5" width="2.5" height="6" rx="0.8" fill="currentColor" />
+                  <rect x="8.5" y="3" width="2.5" height="8.5" rx="0.8" fill="currentColor" />
+                  <rect x="12.5" y="0.5" width="2.5" height="11" rx="0.8" fill="currentColor" />
+                </svg>
+                <span class="phone-battery tabular" id="phone-battery">86%</span>
+              </div>
+            </div>
+
+            <!-- Mobile App Screen (Line Chef Demo Only: Autonomous >80% deploy, Is fire extinguished?, Emergency Stop) -->
+            <div class="phone-screen">
+              <!-- App Top Bar: Pyro Emblem, Line Chef Role Label & Close -->
+              <div class="cmd-header">
+                <span class="cmd-app-emblem" aria-hidden="true">
+                  <svg width="16" height="18" viewBox="0 0 28 32" fill="none" aria-hidden="true" focusable="false">
+                    <path
+                      d="M14 2.5C14 2.5 22.8 10.8 22.8 19.2C22.8 24.3 18.9 28.8 14 28.8C9.1 28.8 5.2 24.3 5.2 19.2C5.2 14.4 8.5 9.8 11.4 6.5C11.1 9.8 12.8 11.7 14 12.7C14 8.8 14 2.5 14 2.5Z"
+                      fill="currentColor"
+                    />
+                  </svg>
+                </span>
+
+                <span class="cmd-role-badge" id="cmd-role-badge">Line chef</span>
+
+                <button
+                  type="button"
+                  class="cmd-close"
+                  id="command-close"
+                  aria-label="Close kitchen safety phone console"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                    <path
+                      d="M4 4L12 12M12 4L4 12"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+
+              <!-- Status Row (Line Chef Only, No Station Switcher) -->
+              <div class="cmd-status-row">
+                <div
+                  class="cmd-status-group is-alert"
+                  data-status="fire_detected"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  <span
+                    class="cmd-status-dot is-alert"
+                    id="cmd-status-dot"
+                    data-status="fire_detected"
+                    aria-hidden="true"
+                  ></span>
+                  <span
+                    class="cmd-status-text is-alert"
+                    id="cmd-status-text"
+                    data-status="fire_detected"
+                  >
+                    Pan fire detected (&gt;80%)
+                  </span>
+                </div>
+              </div>
+
+              <!-- Streamlined Main-Page Demo Body -->
+              <div class="phone-console-body phone-console-body--minimal" id="phone-console-body">
+                <!-- 1. Deploy Blanket Action -->
+                <div class="push-alert-card push-alert-card--minimal" id="push-alert-card" aria-live="polite">
+                  <div class="push-alert-top">
+                    <div class="push-alert-thumb">
+                      <canvas
+                        id="push-alert-canvas"
+                        role="img"
+                        width="128"
+                        height="88"
+                        aria-label="Live alert detection frame"
+                      ></canvas>
+                    </div>
+                    <div class="push-alert-copy">
+                      <strong class="push-alert-title" id="push-alert-title">
+                        Scroll to watch Pyro's straight 180° arm swing down
+                      </strong>
+                    </div>
+                  </div>
+                  <div class="push-alert-actions push-alert-actions--single">
+                    <button
+                      type="button"
+                      class="alert-btn alert-btn--confirm"
+                      id="btn-confirm-deploy"
+                    >
+                      Deploy blanket
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Live 4-Step Deployment Progress Strip (Shown While Deploying) -->
+                <div
+                  class="deploy-progress-card"
+                  id="deploy-progress-card"
+                  role="status"
+                  aria-live="polite"
+                  hidden
+                >
+                  <div class="deploy-progress-header">
+                    <span class="deploy-progress-title">Deploying…</span>
+                    <span class="deploy-progress-pct tabular" id="deploy-progress-pct">0%</span>
+                  </div>
+                  <div class="deploy-progress-track" aria-hidden="true">
+                    <div class="deploy-progress-fill" id="deploy-progress-fill"></div>
+                  </div>
+                  <ol class="deploy-progress-steps" aria-label="Blanket deployment steps">
+                    <li class="deploy-step is-active" data-deploy-step="approach" aria-current="step">Approach</li>
+                    <li class="deploy-step" data-deploy-step="arm">180° Arm</li>
+                    <li class="deploy-step" data-deploy-step="seal">Seal</li>
+                    <li class="deploy-step" data-deploy-step="clear">Clear</li>
+                  </ol>
+                </div>
+
+                <!-- 2. Is the Fire Extinguished? Confirmation Card -->
+                <div class="extinguished-check-card" id="extinguished-check-card" role="group" aria-labelledby="extinguished-check-title">
+                  <div class="extinguished-check-copy">
+                    <strong class="extinguished-check-title" id="extinguished-check-title">
+                      Is the fire extinguished?
+                    </strong>
+                    <span class="extinguished-check-status" id="extinguished-check-status" aria-live="polite">
+                      Verify after the spread-out 14×14″ fiberglass blanket swings down onto the pan.
+                    </span>
+                  </div>
+                  <div class="extinguished-check-actions">
+                    <button
+                      type="button"
+                      class="alert-btn alert-btn--extinguished-yes"
+                      id="btn-demo-extinguished-yes"
+                      aria-pressed="false"
+                    >
+                      Yes, fire is out
+                    </button>
+                    <button
+                      type="button"
+                      class="alert-btn alert-btn--dismiss"
+                      id="btn-demo-extinguished-no"
+                      aria-pressed="false"
+                    >
+                      No, still active
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="cmd-tool-btn cmd-tool-btn--reset demo-reset-btn"
+                    id="btn-demo-reset"
+                    hidden
+                  >
+                    Reset demo
+                  </button>
+                </div>
+
+                <!-- Post-Deployment Replay Scrubber (Compact, Hidden Until Deployed) -->
+                <div class="deploy-scrubber-bar" id="deploy-scrubber-bar" hidden>
+                  <div class="deploy-scrubber-row">
+                    <button
+                      type="button"
+                      class="deploy-slowmo-btn tabular"
+                      id="btn-slow-mo"
+                      aria-pressed="false"
+                      aria-label="Toggle 0.25× slow-motion blanket replay"
+                    >
+                      0.25×
+                    </button>
+                    <button
+                      type="button"
+                      class="deploy-replay-btn"
+                      id="btn-replay-deploy"
+                      aria-pressed="false"
+                    >
+                      Replay
+                    </button>
+                    <input
+                      type="range"
+                      class="deploy-scrubber"
+                      id="deploy-scrubber"
+                      name="deploy-scrubber"
+                      autocomplete="off"
+                      min="0"
+                      max="100"
+                      value="0"
+                      aria-label="Replay blanket deployment timeline"
+                      aria-valuetext="0%, ready to deploy"
+                    />
+                    <span class="deploy-scrubber-val tabular" id="deploy-scrubber-val">0%</span>
+                  </div>
+                </div>
+
+                <!-- 3. Always-Visible Red Instant Emergency Stop -->
+                <div class="cmd-estop-dock">
+                  <button
+                    type="button"
+                    class="cmd-estop-btn cmd-estop-btn--full"
+                    id="cmd-estop-btn"
+                    aria-pressed="false"
+                  >
+                    Emergency Stop
+                  </button>
+                </div>
+              </div>
+
+              <div class="phone-home-indicator" aria-hidden="true"></div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Chapter 5: Why Pyro -->
+        <section class="why-stage" id="why-stage" data-theme="dark" aria-labelledby="why-heading">
+          <div class="why-showcase">
+            <div class="why-header">
+              <h2 class="chapter-display-title" id="why-heading">Why <span translate="no">Pyro</span></h2>
+              <p class="why-subtitle" id="why-subtitle">
+                Made for small restaurant kitchens, where a pan fire is the most likely fire.
+              </p>
+            </div>
+
+            <!-- 3 Focused Points (No Numbered Labels, No Pill Tags) -->
+            <div class="why-pillars" id="why-pillars">
+              <article class="why-pillar">
+                <h3 class="why-pillar-title">Catches pan fires locally, no cloud</h3>
+                <p class="why-pillar-copy">
+                  Spots small pan flare-ups directly on the rover in ~18&nbsp;ms with zero cloud delay or monthly fees.
+                </p>
+              </article>
+              <article class="why-pillar">
+                <h3 class="why-pillar-title">180° pivoting arm, spread-out dry blanket</h3>
+                <p class="why-pillar-copy">
+                  One straight 180° arm carries the 14×14″ woven fiberglass blanket already spread out and attached, swinging straight down onto pan flames with zero water.
+                </p>
+              </article>
+              <article class="why-pillar">
+                <h3 class="why-pillar-title">Autonomous above 80%, instant Emergency Stop</h3>
+                <p class="why-pillar-copy">
+                  <span translate="no">Pyro</span> deploys automatically above 80% fire confidence with no human permission required, while keeping an instant Emergency Stop override ready at any moment.
+                </p>
+              </article>
+            </div>
+
+            <div class="why-actions">
+              <button type="button" class="cta-link" id="btn-open-media">
+                Watch the demo
+              </button>
+              <a href="./talk.html" class="cta-link" id="why-talk-pyro">
+                Talk to Pyro
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <!-- Hover Anchor Pin & 1-Part Component Callout Card -->
+        <div class="hover-pin" id="hover-pin" aria-hidden="true"></div>
+
+        <div
+          class="component-callout"
+          id="component-callout"
+          role="status"
+          aria-live="polite"
+          aria-hidden="true"
+        >
+          <div class="callout-header">
+            <span class="callout-subsystem" id="callout-subsystem"></span>
+            <span class="callout-spec" id="callout-spec"></span>
+          </div>
+          <h3 class="callout-name" id="callout-name"></h3>
+          <p class="callout-desc" id="callout-desc"></p>
+          <button type="button" class="callout-spec-btn" id="callout-spec-btn">
+            View specification
+          </button>
+          <button
+            type="button"
+            class="callout-mobile-close"
+            id="callout-mobile-close"
+            aria-label="Dismiss component callout"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+              <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Guided Tour Banner (Retained Hidden for Legacy Hook Compatibility) -->
+        <div
+          class="tour-banner"
+          id="tour-banner"
+          role="status"
+          aria-live="polite"
+          hidden
+        >
+          <span class="tour-dot" aria-hidden="true"></span>
+          <div class="tour-copy">
+            <span class="tour-step-label" id="tour-step-label">Guided tour</span>
+            <div class="tour-progress-track" aria-hidden="true">
+              <div class="tour-progress-fill" id="tour-progress-fill"></div>
+            </div>
+          </div>
+          <div class="tour-controls">
+            <button
+              type="button"
+              class="tour-ctrl-btn"
+              id="btn-tour-pause"
+              aria-pressed="false"
+            >
+              Pause
+            </button>
+            <button type="button" class="tour-ctrl-btn" id="btn-tour-next">
+              Next
+            </button>
+            <button type="button" class="tour-stop-btn" id="btn-stop-tour">
+              Stop
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scroll spacer driving the 5-chapter 3D stage -->
+      <div class="scroll-spacer" aria-hidden="true"></div>
+
+      <!-- Build Log Technical Blueprint Placeholders (Team to Populate with 3–5 Real Build Photos) -->
+      <section class="build-log" id="build-log" data-theme="dark" aria-labelledby="build-log-heading">
+        <div class="build-log-inner">
+          <div class="build-log-header">
+            <h2 class="build-log-title" id="build-log-heading">Build log</h2>
+            <p class="build-log-subtitle">
+              Bench milestones for Prototype No.&nbsp;01. Engineering blueprint plates reserved for <span translate="no">Team LightningLogics</span>’ real build photos.
+            </p>
+          </div>
+
+          <!-- Team LightningLogics: replace each .build-log-placeholder div with a <picture> of the real build photo -->
+          <ol class="build-log-grid" aria-label="Prototype No.&nbsp;01 build log entries">
+            <li
+              class="build-log-entry"
+              data-build-log-slot="1"
+              data-placeholder="true"
+              tabindex="0"
+              aria-labelledby="build-log-plate-1-label"
+              aria-describedby="build-log-plate-1-meta"
+            >
+              <div class="build-log-media build-log-photo build-log-placeholder">
+                <svg
+                  class="build-log-blueprint"
+                  viewBox="0 0 320 148"
+                  width="320"
+                  height="148"
+                  fill="none"
+                  role="img"
+                  aria-label="Engineering blueprint plate 01: PyroBot 4WD chassis top view, four geared motors, brass standoffs, and 18650 battery bay"
+                  focusable="false"
+                >
+                  <!-- Drafting sheet corner registration fiducials & scale ticks -->
+                  <path d="M10 18V8H20M300 8H310V18M10 130V140H20M300 140H310V130" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+                  <path d="M148 8H172M148 140H172M10 66V82M310 66V82" stroke="rgba(255,255,255,0.12)" stroke-width="0.9" />
+                  <!-- Center datum axes & orthographic dimension lines -->
+                  <path d="M22 74H298M160 12V136" stroke="rgba(255,255,255,0.08)" stroke-width="0.9" stroke-dasharray="3 4" />
+                  <path d="M64 13H256M64 9V17M256 9V17M61 16L67 10M253 16L259 10" stroke="rgba(154,163,174,0.38)" stroke-width="0.85" />
+                  <path d="M282 20V128M278 20H286M278 128H286M279 23L285 17M279 131L285 125" stroke="rgba(154,163,174,0.38)" stroke-width="0.85" />
+                  <!-- 4WD treaded wheels (FL, FR, RL, RR) -->
+                  <rect x="64" y="20" width="42" height="17" rx="3.5" stroke="rgba(243,244,246,0.78)" stroke-width="1.25" />
+                  <path d="M72 20V37M80 20V37M88 20V37M96 20V37" stroke="rgba(154,163,174,0.4)" stroke-width="0.85" />
+                  <rect x="214" y="20" width="42" height="17" rx="3.5" stroke="rgba(243,244,246,0.78)" stroke-width="1.25" />
+                  <path d="M222 20V37M230 20V37M238 20V37M246 20V37" stroke="rgba(154,163,174,0.4)" stroke-width="0.85" />
+                  <rect x="64" y="111" width="42" height="17" rx="3.5" stroke="rgba(243,244,246,0.78)" stroke-width="1.25" />
+                  <path d="M72 111V128M80 111V128M88 111V128M96 111V128" stroke="rgba(154,163,174,0.4)" stroke-width="0.85" />
+                  <rect x="214" y="111" width="42" height="17" rx="3.5" stroke="rgba(243,244,246,0.78)" stroke-width="1.25" />
+                  <path d="M222 111V128M230 111V128M238 111V128M246 111V128" stroke="rgba(154,163,174,0.4)" stroke-width="0.85" />
+                  <!-- Axle shafts & 4 geared motor housings -->
+                  <path d="M85 37V48M235 37V48M85 100V111M235 100V111" stroke="rgba(243,244,246,0.58)" stroke-width="1.2" />
+                  <rect x="74" y="48" width="22" height="12" rx="2" stroke="rgba(154,163,174,0.62)" stroke-width="1" />
+                  <rect x="224" y="48" width="22" height="12" rx="2" stroke="rgba(154,163,174,0.62)" stroke-width="1" />
+                  <rect x="74" y="88" width="22" height="12" rx="2" stroke="rgba(154,163,174,0.62)" stroke-width="1" />
+                  <rect x="224" y="88" width="22" height="12" rx="2" stroke="rgba(154,163,174,0.62)" stroke-width="1" />
+                  <!-- Modified Freenove 4WD chamfered chassis deck -->
+                  <path d="M68 42H246L258 54V94L246 106H68L58 94V54L68 42Z" stroke="rgba(243,244,246,0.84)" stroke-width="1.35" />
+                  <!-- 4 corner brass standoff mounts -->
+                  <circle cx="70" cy="53" r="3" stroke="rgba(243,244,246,0.72)" stroke-width="1.1" />
+                  <circle cx="246" cy="53" r="3" stroke="rgba(243,244,246,0.72)" stroke-width="1.1" />
+                  <circle cx="70" cy="95" r="3" stroke="rgba(243,244,246,0.72)" stroke-width="1.1" />
+                  <circle cx="246" cy="95" r="3" stroke="rgba(243,244,246,0.72)" stroke-width="1.1" />
+                  <!-- Center 2× 18650 battery bay -->
+                  <rect x="116" y="52" width="88" height="44" rx="4" stroke="rgba(154,163,174,0.68)" stroke-width="1.1" />
+                  <rect x="124" y="58" width="72" height="13" rx="6.5" stroke="rgba(243,244,246,0.62)" stroke-width="1" />
+                  <rect x="124" y="77" width="72" height="13" rx="6.5" stroke="rgba(243,244,246,0.62)" stroke-width="1" />
+                  <path d="M188 64.5H192M190 62.5V66.5M128 83.5H132" stroke="rgba(243,244,246,0.68)" stroke-width="1" />
+                </svg>
+                <span class="build-log-placeholder-label" id="build-log-plate-1-label">Plate 01: bench photo reserved</span>
+              </div>
+              <div class="build-log-meta" id="build-log-plate-1-meta">
+                <time class="build-log-date" datetime="2026-11-25">Nov 25, 2026</time>
+                <p class="build-log-note">Assembled the <span translate="no">Freenove 4WD</span> decks, four drive motors, and 18650 battery bay.</p>
+              </div>
+            </li>
+
+            <li
+              class="build-log-entry"
+              data-build-log-slot="2"
+              data-placeholder="true"
+              tabindex="0"
+              aria-labelledby="build-log-plate-2-label"
+              aria-describedby="build-log-plate-2-meta"
+            >
+              <div class="build-log-media build-log-photo build-log-placeholder">
+                <svg
+                  class="build-log-blueprint"
+                  viewBox="0 0 320 148"
+                  width="320"
+                  height="148"
+                  fill="none"
+                  role="img"
+                  aria-label="Engineering blueprint plate 02: Qualcomm Arduino UNO Q board, front MIPI-CSI camera, and HC-SR04 standoff sensor"
+                  focusable="false"
+                >
+                  <!-- Drafting sheet corner registration fiducials & scale ticks -->
+                  <path d="M10 18V8H20M300 8H310V18M10 130V140H20M300 140H310V130" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+                  <path d="M148 8H172M148 140H172M10 66V82M310 66V82" stroke="rgba(255,255,255,0.12)" stroke-width="0.9" />
+                  <!-- Horizontal datum -->
+                  <path d="M22 74H298" stroke="rgba(255,255,255,0.08)" stroke-width="0.9" stroke-dasharray="3 4" />
+                  <!-- Qualcomm Arduino UNO Q board silhouette -->
+                  <rect x="34" y="24" width="122" height="100" rx="6" stroke="rgba(243,244,246,0.84)" stroke-width="1.35" />
+                  <!-- Mounting hole fiducials -->
+                  <circle cx="42" cy="32" r="2.2" stroke="rgba(154,163,174,0.55)" stroke-width="0.9" />
+                  <circle cx="148" cy="32" r="2.2" stroke="rgba(154,163,174,0.55)" stroke-width="0.9" />
+                  <circle cx="42" cy="116" r="2.2" stroke="rgba(154,163,174,0.55)" stroke-width="0.9" />
+                  <circle cx="148" cy="116" r="2.2" stroke="rgba(154,163,174,0.55)" stroke-width="0.9" />
+                  <!-- USB-C edge port -->
+                  <rect x="26" y="62" width="12" height="24" rx="3" stroke="rgba(243,244,246,0.75)" stroke-width="1.15" />
+                  <!-- Dual GPIO pin header rows -->
+                  <rect x="52" y="31" width="84" height="7" rx="1.5" stroke="rgba(154,163,174,0.56)" stroke-width="0.95" />
+                  <rect x="52" y="110" width="84" height="7" rx="1.5" stroke="rgba(154,163,174,0.56)" stroke-width="0.95" />
+                  <!-- Dragonwing QRB2210 SoC & STM32U585 MCU -->
+                  <rect x="64" y="52" width="38" height="38" rx="3" stroke="rgba(243,244,246,0.78)" stroke-width="1.2" />
+                  <rect x="72" y="60" width="22" height="22" rx="1.5" stroke="rgba(154,163,174,0.52)" stroke-width="0.9" />
+                  <rect x="114" y="60" width="22" height="22" rx="2" stroke="rgba(154,163,174,0.72)" stroke-width="1.05" />
+                  <!-- MIPI-CSI ribbon cable to top-right camera module -->
+                  <path d="M156 46H202M156 51H202" stroke="rgba(243,244,246,0.56)" stroke-width="1" />
+                  <rect x="202" y="24" width="46" height="44" rx="5" stroke="rgba(243,244,246,0.8)" stroke-width="1.25" />
+                  <circle cx="225" cy="46" r="13" stroke="rgba(243,244,246,0.76)" stroke-width="1.2" />
+                  <circle cx="225" cy="46" r="6" stroke="rgba(154,163,174,0.68)" stroke-width="1" />
+                  <path d="M248 39L288 28M248 53L288 64" stroke="rgba(154,163,174,0.38)" stroke-width="0.9" stroke-dasharray="3 3" />
+                  <!-- GPIO trigger/echo lines to bottom-right HC-SR04 module -->
+                  <path d="M156 98H202M156 105H202" stroke="rgba(154,163,174,0.6)" stroke-width="1" stroke-dasharray="2 2" />
+                  <rect x="202" y="82" width="52" height="40" rx="5" stroke="rgba(243,244,246,0.8)" stroke-width="1.25" />
+                  <circle cx="218" cy="102" r="9.5" stroke="rgba(243,244,246,0.72)" stroke-width="1.1" />
+                  <circle cx="239" cy="102" r="9.5" stroke="rgba(243,244,246,0.72)" stroke-width="1.1" />
+                  <!-- Concentric ultrasonic standoff arcs -->
+                  <path d="M264 92A18 18 0 0 1 264 112" stroke="rgba(243,244,246,0.48)" stroke-width="1" stroke-linecap="round" />
+                  <path d="M274 85A28 28 0 0 1 274 119" stroke="rgba(154,163,174,0.42)" stroke-width="0.95" stroke-dasharray="3 3" stroke-linecap="round" />
+                  <path d="M284 78A38 38 0 0 1 284 126" stroke="rgba(154,163,174,0.28)" stroke-width="0.9" stroke-dasharray="2 4" stroke-linecap="round" />
+                </svg>
+                <span class="build-log-placeholder-label" id="build-log-plate-2-label">Plate 02: bench photo reserved</span>
+              </div>
+              <div class="build-log-meta" id="build-log-plate-2-meta">
+                <time class="build-log-date" datetime="2026-11-26">Nov 26, 2026</time>
+                <p class="build-log-note">Mounted the <span translate="no">Qualcomm Arduino UNO Q</span>, CSI camera, and <span translate="no">HC-SR04</span> standoff sensor.</p>
+              </div>
+            </li>
+
+            <li
+              class="build-log-entry"
+              data-build-log-slot="3"
+              data-placeholder="true"
+              tabindex="0"
+              aria-labelledby="build-log-plate-3-label"
+              aria-describedby="build-log-plate-3-meta"
+            >
+              <div class="build-log-media build-log-photo build-log-placeholder">
+                <svg
+                  class="build-log-blueprint"
+                  viewBox="0 0 320 148"
+                  width="320"
+                  height="148"
+                  fill="none"
+                  role="img"
+                  aria-label="Engineering blueprint plate 03: single straight 180° pivoting arm with spread-out 14×14″ fiberglass fire blanket attached and hardwired NC Emergency Stop kill loop"
+                  focusable="false"
+                >
+                  <!-- Drafting sheet corner registration fiducials & scale ticks -->
+                  <path d="M10 18V8H20M300 8H310V18M10 130V140H20M300 140H310V130" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+                  <path d="M148 8H172M148 140H172M10 66V82M310 66V82" stroke="rgba(255,255,255,0.12)" stroke-width="0.9" />
+                  <!-- Deck datum -->
+                  <path d="M24 110H296" stroke="rgba(255,255,255,0.12)" stroke-width="0.9" stroke-dasharray="3 4" />
+                  <!-- Upper chassis deck profile -->
+                  <rect x="44" y="94" width="166" height="16" rx="3" stroke="rgba(243,244,246,0.78)" stroke-width="1.25" />
+                  <!-- Rear mushroom Emergency Stop switch -->
+                  <path d="M62 94V80H78V94" stroke="rgba(243,244,246,0.72)" stroke-width="1.15" />
+                  <path d="M54 80C54 69 86 69 86 80Z" stroke="#dc2626" stroke-width="1.4" />
+                  <!-- Hardwired normally-closed (NC) kill loop schematic -->
+                  <path d="M70 110V132H118M146 132H186V110" stroke="rgba(154,163,174,0.6)" stroke-width="1.05" stroke-dasharray="3 3" />
+                  <circle cx="118" cy="132" r="2.5" stroke="#dc2626" stroke-width="1.2" />
+                  <circle cx="146" cy="132" r="2.5" stroke="#dc2626" stroke-width="1.2" />
+                  <path d="M120 130L144 125M132 120V127" stroke="#dc2626" stroke-width="1.25" stroke-linecap="round" />
+                  <!-- Single 180° pivot servo hub & straight arm -->
+                  <rect x="172" y="74" width="28" height="20" rx="3" stroke="rgba(243,244,246,0.78)" stroke-width="1.2" />
+                  <circle cx="186" cy="84" r="6" stroke="rgba(243,244,246,0.82)" stroke-width="1.2" />
+                  <circle cx="186" cy="84" r="2" fill="rgba(243,244,246,0.82)" />
+                  <path d="M186 78V26" stroke="rgba(243,244,246,0.86)" stroke-width="2.2" stroke-linecap="round" />
+                  <!-- Spread-out 14×14″ woven fiberglass blanket attached flat to the straight arm -->
+                  <rect x="150" y="20" width="72" height="10" rx="2" stroke="rgba(243,244,246,0.82)" stroke-width="1.2" />
+                  <path d="M162 20V30M174 20V30M186 20V30M198 20V30M210 20V30" stroke="rgba(154,163,174,0.42)" stroke-width="0.85" />
+                  <!-- Flame-orange 180° straight swing-down arc onto pan fire -->
+                  <path d="M186 18A74 74 0 0 1 280 98" stroke="#FF6A1A" stroke-width="1.4" stroke-dasharray="4 3" stroke-linecap="round" />
+                  <path d="M275 92L280 99L285 92" stroke="#FF6A1A" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="build-log-placeholder-label" id="build-log-plate-3-label">Plate 03: bench photo reserved</span>
+              </div>
+              <div class="build-log-meta" id="build-log-plate-3-meta">
+                <time class="build-log-date" datetime="2026-11-27">Nov 27, 2026</time>
+                <p class="build-log-note">Built the straight 180° pivoting arm with the spread-out 14×14″ fire blanket attached and wired the instant NC Emergency Stop kill loop.</p>
+              </div>
+            </li>
+
+            <li
+              class="build-log-entry"
+              data-build-log-slot="4"
+              data-placeholder="true"
+              tabindex="0"
+              aria-labelledby="build-log-plate-4-label"
+              aria-describedby="build-log-plate-4-meta"
+            >
+              <div class="build-log-media build-log-photo build-log-placeholder">
+                <svg
+                  class="build-log-blueprint"
+                  viewBox="0 0 320 148"
+                  width="320"
+                  height="148"
+                  fill="none"
+                  role="img"
+                  aria-label="Engineering blueprint plate 04: PyroBot 4WD autonomous pan-fire test bench on a stainless kitchen counter"
+                  focusable="false"
+                >
+                  <!-- Drafting sheet corner registration fiducials & scale ticks -->
+                  <path d="M10 18V8H20M300 8H310V18M10 130V140H20M300 140H310V130" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+                  <path d="M148 8H172M148 140H172M10 66V82M310 66V82" stroke="rgba(255,255,255,0.12)" stroke-width="0.9" />
+                  <!-- Stainless counter datum -->
+                  <path d="M22 118H298" stroke="rgba(243,244,246,0.62)" stroke-width="1.25" />
+                  <path d="M34 124H286" stroke="rgba(255,255,255,0.12)" stroke-width="0.9" />
+                  <!-- PyroBot 4WD rover side silhouette at safe standoff -->
+                  <rect x="40" y="82" width="66" height="20" rx="3" stroke="rgba(243,244,246,0.84)" stroke-width="1.25" />
+                  <rect x="50" y="68" width="44" height="14" rx="2.5" stroke="rgba(243,244,246,0.72)" stroke-width="1.1" />
+                  <circle cx="56" cy="108" r="10" stroke="rgba(243,244,246,0.84)" stroke-width="1.25" />
+                  <circle cx="56" cy="108" r="3.5" stroke="rgba(154,163,174,0.58)" stroke-width="0.95" />
+                  <circle cx="90" cy="108" r="10" stroke="rgba(243,244,246,0.84)" stroke-width="1.25" />
+                  <circle cx="90" cy="108" r="3.5" stroke="rgba(154,163,174,0.58)" stroke-width="0.95" />
+                  <!-- Front camera FOV cone toward pan fire -->
+                  <path d="M106 76L208 42M106 82L208 102" stroke="rgba(154,163,174,0.38)" stroke-width="0.9" stroke-dasharray="3 3" />
+                  <!-- Standoff distance witness bracket -->
+                  <path d="M108 134H188M108 130V138M188 130V138M105 137L111 131M185 137L191 131" stroke="rgba(154,163,174,0.52)" stroke-width="0.95" />
+                  <!-- Induction burner & cast-iron skillet -->
+                  <rect x="190" y="110" width="76" height="8" rx="2" stroke="rgba(154,163,174,0.65)" stroke-width="1.05" />
+                  <path d="M196 98H260L254 110H202L196 98Z" stroke="rgba(243,244,246,0.84)" stroke-width="1.25" stroke-linejoin="round" />
+                  <path d="M260 101L288 95" stroke="rgba(243,244,246,0.76)" stroke-width="1.4" stroke-linecap="round" />
+                  <!-- Contained pan flare-up silhouette & thermal target reticle -->
+                  <path d="M228 52C228 52 242 66 242 79C242 87 236 94 228 94C220 94 214 87 214 79C214 71 220 63 224 58C223.5 63 226.2 66.5 228 68.5C228 62 228 52 228 52Z" stroke="#FF6A1A" stroke-width="1.35" stroke-linejoin="round" />
+                  <path d="M228 74C228 74 233 79 233 83.5C233 86.5 230.8 89 228 89C225.2 89 223 86.5 223 83.5C223 79 228 74 228 74Z" fill="#FF6A1A" opacity="0.65" />
+                  <!-- Detection bounding brackets -->
+                  <path d="M206 54V46H214M242 46H250V54M206 88V96H214M242 96H250V88" stroke="#FF6A1A" stroke-width="1" opacity="0.78" />
+                  <!-- Dry blanket smother arc -->
+                  <path d="M98 68C136 20 196 18 238 42" stroke="rgba(243,244,246,0.36)" stroke-width="1" stroke-dasharray="3 3" stroke-linecap="round" />
+                </svg>
+                <span class="build-log-placeholder-label" id="build-log-plate-4-label">Plate 04: bench photo reserved</span>
+              </div>
+              <div class="build-log-meta" id="build-log-plate-4-meta">
+                <time class="build-log-date" datetime="2026-11-28">Nov 28, 2026</time>
+                <p class="build-log-note">Tested local pan-fire detection above 80% confidence, autonomous 180° arm smothering, and instant Emergency Stop override on a counter.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <!-- Site Footer: Quiet Safety Scope & Signed Team Credits -->
+    <footer class="site-footer" id="site-footer" data-theme="dark">
+      <div class="site-footer-inner">
+        <div class="footer-col footer-col--scope">
+          <p class="footer-safety-note" id="why-safety-note">
+            Prototype scope: built for small, contained kitchen fires only, with zero water, no spill cleanup, autonomous deployment above 80% fire confidence via a single straight 180° pivoting arm carrying a spread-out 14×14″ fiberglass blanket (no human permission required), and an instant hardwired Emergency Stop override at any moment. Not a substitute for UL-listed extinguishers, commercial hood suppression systems, or emergency evacuation.
+          </p>
+          <p class="footer-event" id="why-team-credits">
+            Built by <span translate="no">Team LightningLogics</span> for the <span translate="no">Gaicom</span> AI Hackathon — AI for Local Businesses.
+          </p>
+          <p class="footer-hardware">
+            Hardware platform: <span translate="no">Qualcomm Arduino UNO Q</span> on a modified <span translate="no">Freenove 4WD</span> chassis.
+          </p>
+        </div>
+
+        <div class="footer-col footer-col--credits">
+          <ul class="footer-credits-list" aria-label="Team LightningLogics signed credits">
+            <li class="footer-credit-item">
+              <span class="footer-credit-name"><span translate="no">Vivan</span><span class="sr-only">: </span></span>
+              <span class="footer-credit-role">Hardware</span>
+            </li>
+            <li class="footer-credit-item">
+              <span class="footer-credit-name"><span translate="no">Shreyansh</span><span class="sr-only">: </span></span>
+              <span class="footer-credit-role">Hardware</span>
+            </li>
+            <li class="footer-credit-item">
+              <span class="footer-credit-name"><span translate="no">Atharv</span><span class="sr-only">: </span></span>
+              <span class="footer-credit-role">AI vision</span>
+            </li>
+            <li class="footer-credit-item">
+              <span class="footer-credit-name"><span translate="no">Pranav</span><span class="sr-only">: </span></span>
+              <span class="footer-credit-role">Web app</span>
+            </li>
+            <li class="footer-credit-item">
+              <span class="footer-credit-name"><span translate="no">Abhi</span><span class="sr-only">: </span></span>
+              <span class="footer-credit-role">Presentation and the in-app assistant</span>
+            </li>
+          </ul>
+        </div>
+
+        <nav class="footer-links" aria-label="PyroBot resources">
+          <a href="./talk.html" class="footer-link">Talk to Pyro</a>
+          <a
+            href="https://pyrobot-six.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="footer-link"
+            data-product-link="webApp"
+          >
+            pyrobot-six.vercel.app
+          </a>
+          <a
+            href="https://github.com/BurTheBear/LightningLogics-2026"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="footer-link"
+            data-product-link="repo"
+          >
+            GitHub repository
+          </a>
+          <button
+            type="button"
+            class="footer-link footer-link--btn"
+            id="btn-open-specs-why"
+            aria-controls="spec-drawer"
+            aria-expanded="false"
+          >
+            Full parts list
+          </button>
+        </nav>
+      </div>
+    </footer>
+
+    <!-- Engineering Specs & 14-Part BOM Drawer -->
+    <div
+      class="spec-drawer"
+      id="spec-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="spec-drawer-title"
+      aria-hidden="true"
+      data-lazy-module="spec-drawer"
+      data-lenis-prevent
+      hidden
+    >
+      <div class="spec-drawer-backdrop" data-close-specs="true"></div>
+      <div class="spec-drawer-panel">
+        <div class="spec-drawer-header">
+          <div>
+            <h2 class="spec-drawer-title" id="spec-drawer-title">
+              Full parts list and specifications
+            </h2>
+          </div>
+          <div class="spec-drawer-actions">
+            <button type="button" class="spec-export-btn" id="btn-export-csv">
+              Export CSV
+            </button>
+            <button type="button" class="spec-export-btn" id="btn-export-glb">
+              Export GLB
+            </button>
+            <button
+              type="button"
+              class="spec-drawer-close"
+              id="spec-drawer-close"
+              aria-label="Close specifications drawer"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 4L12 12M12 4L4 12"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="spec-drawer-body">
+          <figure class="spec-hero-banner">
+            <picture>
+              <source srcset="./media/pyro-studio-hero.avif" type="image/avif" />
+              <source srcset="./media/pyro-studio-hero.webp" type="image/webp" />
+              <img
+                src="./media/pyro-studio-hero.webp"
+                alt="PyroBot 4WD fire-blanket rover prototype in a dark studio showing the Qualcomm Arduino UNO Q and straight 180° pivoting arm carrying the spread-out 14×14-inch fiberglass blanket"
+                width="1536"
+                height="1024"
+                loading="lazy"
+                decoding="async"
+                fetchpriority="low"
+              />
+            </picture>
+            <figcaption>
+              <strong><span translate="no">PyroBot 4WD</span> Prototype No.&nbsp;01</strong>
+              <span class="tabular">296×242×305&nbsp;mm, 1,134&nbsp;g assembled, 14 modular subsystems</span>
+            </figcaption>
+          </figure>
+
+          <div
+            class="spec-overview-grid"
+            id="spec-overview-grid"
+            role="group"
+            aria-label="Core PyroBot specifications"
+          ></div>
+
+          <section class="spec-bom-section" aria-labelledby="spec-bom-heading">
+            <h3 class="spec-bom-heading" id="spec-bom-heading">14-component bill of materials</h3>
+            <div class="spec-table-wrap">
+              <table class="spec-bom-table">
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">Component</th>
+                    <th scope="col">Subsystem</th>
+                    <th scope="col">Specification</th>
+                    <th scope="col">Mass</th>
+                  </tr>
+                </thead>
+                <tbody id="spec-bom-body"></tbody>
+                <tfoot id="spec-bom-foot">
+                  <tr class="spec-bom-total">
+                    <td colspan="3">Total assembled prototype, 296×242×305&nbsp;mm</td>
+                    <td>14 subsystems</td>
+                    <td class="spec-bom-mass tabular">1,134&nbsp;g</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Film & Kitchen Sequence Media Modal -->
+    <div
+      class="media-modal"
+      id="media-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="media-modal-title"
+      aria-hidden="true"
+      data-lazy-module="site-modals"
+      data-lenis-prevent
+      hidden
+    >
+      <div class="media-modal-backdrop" data-close-media="true"></div>
+      <div class="media-modal-card">
+        <div class="media-modal-header">
+          <div>
+            <h2 class="media-modal-title" id="media-modal-title">
+              Kitchen demo film
+            </h2>
+          </div>
+          <button
+            type="button"
+            class="media-modal-close"
+            id="media-modal-close"
+            aria-label="Close kitchen demo modal"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+              <path
+                d="M4 4L12 12M12 4L4 12"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div class="media-modal-body">
+          <!-- AI Action Film Showcase -->
+          <div class="media-video-section">
+            <div class="media-video-frame">
+              <video
+                class="media-video-el"
+                id="pyro-demo-video"
+                width="1280"
+                height="720"
+                poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23050608'/%3E%3Cg transform='translate(612 328)'%3E%3Cpath d='M28 5C28 5 45.6 21.6 45.6 38.4C45.6 48.6 37.8 57.6 28 57.6C18.2 57.6 10.4 48.6 10.4 38.4C10.4 28.8 17 19.6 22.8 13C22.2 19.6 25.6 23.4 28 25.4C28 17.6 28 5 28 5Z' fill='%23F3F4F6' opacity='0.28'/%3E%3Cpath d='M28 32.4C28 32.4 35 38.8 35 44.4C35 48.4 31.8 51.6 28 51.6C24.2 51.6 21 48.4 21 44.4C21 38.8 28 32.4 28 32.4Z' fill='%23FF6A1A' opacity='0.72'/%3E%3C/g%3E%3C/svg%3E"
+                data-poster="./media/pyro-action-poster.webp"
+                data-src="./pyro-action.mp4"
+                aria-label="PyroBot 4WD kitchen fire-response demonstration film"
+                aria-describedby="media-video-transcript"
+                controls
+                preload="none"
+                playsinline
+                loop
+              >
+                <source id="pyro-demo-source-webm" data-src="./pyro-action.webm" type="video/webm" />
+                <source id="pyro-demo-source" data-src="./pyro-action.mp4" type="video/mp4" />
+              </video>
+              <div class="media-video-fallback" id="media-video-fallback" hidden>
+                <h3><span translate="no">PyroBot 4WD</span> kitchen fire-safety test run</h3>
+                <p>
+                  Watch <span translate="no">Pyro</span> spot a small pan flare-up locally above 80% confidence and autonomously swing its straight 180° pivoting arm—with the 14×14″ fiberglass fire blanket already spread out and attached—straight down onto the pan fire, with instant Emergency Stop override at any moment.
+                </p>
+                <button
+                  type="button"
+                  class="cta-btn cta-btn--primary cta-pill"
+                  id="btn-media-preview-3d"
+                  data-action="preview-3d-demo"
+                >
+                  Try the kitchen demo
+                </button>
+              </div>
+            </div>
+          </div>
+          <p class="media-video-summary action-film-caption" id="media-video-transcript">
+            Visual summary (silent 12&nbsp;s sequence): 0:00 <span translate="no">Pyro</span> detects a small pan flare-up locally above 80% confidence at 42&nbsp;cm standoff; 0:05 autonomous deployment engages with no human permission required while Emergency Stop stays live; 0:09 the single straight 180° pivoting arm swings its spread-out 14×14″ fiberglass blanket straight down onto the skillet with zero water.
+          </p>
+
+          <!-- 3-Frame Kitchen Sequence Stills -->
+          <div class="media-gallery" role="group" aria-label="PyroBot 3-frame kitchen sequence stills">
+            <button
+              type="button"
+              class="media-photo-card"
+              data-inspect-part="ai-camera"
+            >
+              <figure>
+                <div class="media-photo-placeholder">
+                  <picture>
+                    <source
+                      srcset="./media/pyro-kitchen-1-detect-360.avif 360w, ./media/pyro-kitchen-1-detect.avif 1536w"
+                      sizes="(max-width: 720px) 92vw, 320px"
+                      type="image/avif"
+                    />
+                    <source
+                      srcset="./media/pyro-kitchen-1-detect-360.webp 360w, ./media/pyro-kitchen-1-detect.webp 1536w"
+                      sizes="(max-width: 720px) 92vw, 320px"
+                      type="image/webp"
+                    />
+                    <img
+                      class="media-photo-img"
+                      src="./media/pyro-kitchen-1-detect.webp"
+                      alt="PyroBot 4WD in a dim stainless kitchen detecting a small pan flare-up from safe standoff"
+                      width="1536"
+                      height="1024"
+                      loading="lazy"
+                      decoding="async"
+                      fetchpriority="low"
+                    />
+                  </picture>
+                  <span class="photo-tag">1 Detect</span>
+                </div>
+                <figcaption>
+                  <strong>Local fire detection</strong>
+                  <span>Front CSI camera and <span translate="no">HC-SR04</span> spot a small pan flare-up above 80% confidence from safe standoff.</span>
+                  <span class="media-inspect-hint">Inspect camera in 3D</span>
+                </figcaption>
+              </figure>
+            </button>
+
+            <button
+              type="button"
+              class="media-photo-card"
+              data-inspect-part="fire-blanket"
+            >
+              <figure>
+                <div class="media-photo-placeholder">
+                  <picture>
+                    <source
+                      srcset="./media/pyro-kitchen-2-deploy-360.avif 360w, ./media/pyro-kitchen-2-deploy.avif 1536w"
+                      sizes="(max-width: 720px) 92vw, 320px"
+                      type="image/avif"
+                    />
+                    <source
+                      srcset="./media/pyro-kitchen-2-deploy-360.webp 360w, ./media/pyro-kitchen-2-deploy.webp 1536w"
+                      sizes="(max-width: 720px) 92vw, 320px"
+                      type="image/webp"
+                    />
+                    <img
+                      class="media-photo-img"
+                      src="./media/pyro-kitchen-2-deploy.webp"
+                      alt="PyroBot 4WD on a dark commercial counter autonomously swinging its straight 180° pivoting arm and spread-out 14×14-inch fiberglass fire blanket down onto a pan fire"
+                      width="1536"
+                      height="1024"
+                      loading="lazy"
+                      decoding="async"
+                      fetchpriority="low"
+                    />
+                  </picture>
+                  <span class="photo-tag">2 Deploy</span>
+                </div>
+                <figcaption>
+                  <strong>Autonomous 180° arm deploy</strong>
+                  <span>Above 80% confidence, one straight 180° pivoting arm swings the spread-out 14×14″ blanket straight down—no human permission required.</span>
+                  <span class="media-inspect-hint">Inspect blanket arm in 3D</span>
+                </figcaption>
+              </figure>
+            </button>
+
+            <button
+              type="button"
+              class="media-photo-card"
+              data-inspect-part="upper-deck"
+            >
+              <figure>
+                <div class="media-photo-placeholder">
+                  <picture>
+                    <source
+                      srcset="./media/pyro-kitchen-3-smothered-360.avif 360w, ./media/pyro-kitchen-3-smothered.avif 1536w"
+                      sizes="(max-width: 720px) 92vw, 320px"
+                      type="image/avif"
+                    />
+                    <source
+                      srcset="./media/pyro-kitchen-3-smothered-360.webp 360w, ./media/pyro-kitchen-3-smothered.webp 1536w"
+                      sizes="(max-width: 720px) 92vw, 320px"
+                      type="image/webp"
+                    />
+                    <img
+                      class="media-photo-img"
+                      src="./media/pyro-kitchen-3-smothered.webp"
+                      alt="Dry 14×14-inch woven fiberglass fire blanket resting over the extinguished pan on a dark stainless steel cooktop"
+                      width="1536"
+                      height="1024"
+                      loading="lazy"
+                      decoding="async"
+                      fetchpriority="low"
+                    />
+                  </picture>
+                  <span class="photo-tag">3 Smothered</span>
+                </div>
+                <figcaption>
+                  <strong>Dry smothering</strong>
+                  <span>Spread-out woven fiberglass cuts oxygen cleanly, with zero water, no spill cleanup, and instant Emergency Stop override.</span>
+                  <span class="media-inspect-hint">Inspect chassis in 3D</span>
+                </figcaption>
+              </figure>
+            </button>
+          </div>
+        </div>
+
+        <div class="media-modal-footer">
+          <a
+            href="https://github.com/BurTheBear/LightningLogics-2026"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="cta-btn cta-btn--outline"
+            data-product-link="repo"
+          >
+            GitHub repository
+          </a>
+          <a
+            href="https://pyrobot-six.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="cta-btn cta-btn--primary cta-pill"
+            data-product-link="webApp"
+          >
+            Open companion web app
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Help Modal -->
+    <div
+      class="shortcuts-modal"
+      id="shortcuts-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="shortcuts-modal-title"
+      aria-hidden="true"
+      data-lazy-module="site-modals"
+      data-lenis-prevent
+      hidden
+    >
+      <div class="shortcuts-modal-backdrop" data-close-shortcuts="true"></div>
+      <div class="shortcuts-modal-card">
+        <div class="shortcuts-modal-header">
+          <div>
+            <h2 class="shortcuts-modal-title" id="shortcuts-modal-title">
+              Keyboard shortcuts
+            </h2>
+          </div>
+          <button
+            type="button"
+            class="shortcuts-modal-close"
+            id="shortcuts-close"
+            aria-label="Close keyboard shortcuts"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+              <path
+                d="M4 4L12 12M12 4L4 12"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <dl class="shortcuts-list">
+          <div class="shortcut-row">
+            <dt><kbd>1</kbd>–<kbd>5</kbd></dt>
+            <dd>Switch chapters</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>Arrows</kbd></dt>
+            <dd>Orbit 3D model when focused</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>R</kbd></dt>
+            <dd>Reset camera view</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>V</kbd></dt>
+            <dd>Toggle rover POV camera</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>[</kbd> / <kbd>]</kbd></dt>
+            <dd>Cycle studio camera presets</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>S</kbd></dt>
+            <dd>Toggle 3D sensor cones</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>D</kbd></dt>
+            <dd>Toggle CAD dimension guides</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>F</kbd></dt>
+            <dd>Toggle signal flow</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>X</kbd></dt>
+            <dd>Toggle X-Ray view</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>M</kbd></dt>
+            <dd>Toggle sound effects</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>B</kbd></dt>
+            <dd>Toggle full parts list and specs</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>E</kbd></dt>
+            <dd>Trigger instant Emergency Stop</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>?</kbd></dt>
+            <dd>Toggle keyboard shortcuts</dd>
+          </div>
+          <div class="shortcut-row">
+            <dt><kbd>Esc</kbd></dt>
+            <dd>Close active overlay or callout</dd>
+          </div>
+        </dl>
+
+        <section
+          class="shortcuts-subgroup"
+          id="shortcuts-film-group"
+          aria-labelledby="shortcuts-film-heading"
+        >
+          <div class="shortcuts-modal-header shortcuts-subgroup-header">
+            <h3
+              class="shortcuts-subgroup-title"
+              id="shortcuts-film-heading"
+            >
+              AI action film
+            </h3>
+          </div>
+          <dl class="shortcuts-list shortcuts-list--film">
+            <div class="shortcut-row">
+              <dt><kbd>Space</kbd> / <kbd>K</kbd></dt>
+              <dd>Play or pause film</dd>
+            </div>
+            <div class="shortcut-row">
+              <dt><kbd>←</kbd> / <kbd>→</kbd></dt>
+              <dd>Seek ±2&nbsp;s</dd>
+            </div>
+            <div class="shortcut-row">
+              <dt><kbd>1</kbd>–<kbd>3</kbd></dt>
+              <dd>Jump to story beat</dd>
+            </div>
+            <div class="shortcut-row">
+              <dt><kbd>S</kbd></dt>
+              <dd>Cycle speed (0.5×–1.5×)</dd>
+            </div>
+            <div class="shortcut-row">
+              <dt><kbd>M</kbd></dt>
+              <dd>Mute or unmute film</dd>
+            </div>
+            <div class="shortcut-row">
+              <dt><kbd>F</kbd></dt>
+              <dd>Toggle fullscreen</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+    </div>
+
+    <noscript>
+      <section class="noscript-summary" aria-label="PyroBot 4WD summary">
+        <h2><span translate="no">Pyro</span> — the fire-blanket rover for small kitchens</h2>
+        <p>
+          Built by <span translate="no">Team LightningLogics</span> for the <span translate="no">Gaicom</span> AI Hackathon — AI for Local Businesses, <span translate="no">PyroBot 4WD</span> pairs a modified <span translate="no">Freenove 4WD</span> chassis with <span translate="no">Qualcomm Arduino UNO Q</span> for small kitchen fires only. It spots pan flare-ups locally in about 18&nbsp;ms and autonomously swings one straight 180° pivoting arm—carrying a spread-out 14×14″ woven fiberglass fire blanket—straight down onto the pan fire above 80% confidence with no human permission required, backed by an instant hardwired Emergency Stop override at any moment.
+        </p>
+        <p>
+          Enable JavaScript to inspect the slow, one-by-one interactive 3D hardware disassembly, local AI vision feed, and Line Chef Emergency Stop console, or visit the
+          <a href="https://github.com/BurTheBear/LightningLogics-2026"><span translate="no">LightningLogics</span> GitHub repository</a>.
+        </p>
+      </section>
+    </noscript>
+
+    <script type="module" src="/src/main.ts" fetchpriority="high"></script>
+  </body>
+</html>
