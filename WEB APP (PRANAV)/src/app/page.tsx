@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Camera, MessagesSquare, Bot, Hand, ClipboardList } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Hand, ClipboardList } from "lucide-react";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import { EnterOnLoad } from "@/components/enter";
 import { DeviceHero } from "@/components/landing/device-hero";
@@ -9,6 +9,7 @@ import { SafetyMoment } from "@/components/landing/safety-moment";
 import { PhotoSlot } from "@/components/photo-slot";
 import { VideoSlot } from "@/components/video-slot";
 import { RobotBreakdown } from "@/components/landing/robot-breakdown";
+import { DemoSteps } from "@/components/landing/demo-steps";
 import { Logo } from "@/components/brand/logo";
 
 const card = "relative overflow-hidden rounded-[28px]";
@@ -67,28 +68,11 @@ export default function Home() {
             <div className="grid gap-8 lg:grid-cols-2 lg:items-end">
               <h2 className={`${h2} max-w-[12ch] text-[clamp(2.2rem,4.4vw,3.8rem)]`}>See it, check it, handle it.</h2>
               <p className="max-w-[50ch] text-[17px] leading-[1.6] text-ink-2 lg:justify-self-end">
-                A camera spots trouble, the assistant decides what to do and asks a person when it matters, and the robot
-                drives over to deal with it.
+                Straight from our demo run: the camera spots the fire, Pyro asks a person, and the arm smothers it with a
+                fire blanket.
               </p>
             </div>
-            <ol className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-3">
-              {[
-                { icon: Camera, title: "Camera and AI vision", body: "Watches each station and flags fire, smoke or a spill, with where it is and how sure it is." },
-                { icon: MessagesSquare, title: "Pyro assistant", body: "Spills get mopped straight away. Fire waits for a supervisor or chef to tap confirm." },
-                { icon: Bot, title: "The robot", body: "Drives to the spot, lays a fire blanket with its arm or mops, then reports back and docks." },
-              ].map((s, i) => (
-                <li key={s.title} className="relative bg-surface p-7">
-                  <s.icon className="size-6 text-ink" strokeWidth={1.5} />
-                  <h3 className="mt-10 text-[18px] font-semibold tracking-[-0.02em]">{s.title}</h3>
-                  <p className="mt-2 text-[15px] leading-[1.6] text-ink-2">{s.body}</p>
-                  {i < 2 && (
-                    <span aria-hidden className="absolute right-0 top-10 hidden h-px w-full translate-x-1/2 overflow-hidden md:block">
-                      <span className="lane-pulse-x absolute top-0 block h-px w-16 bg-gradient-to-r from-transparent via-ember to-transparent" style={{ animationDelay: `${i * 1.6}s` }} />
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ol>
+            <DemoSteps />
           </div>
         </section>
 
@@ -109,9 +93,9 @@ export default function Home() {
         <section id="roles" className={`${card} bg-paper`}>
           <div className={`${inner} grid gap-12 py-20 md:py-28 lg:grid-cols-2 lg:items-center`}>
             <PhotoSlot
-              file="supervisor-chef.png"
-              alt="A kitchen supervisor and a line chef checking a tablet together at the pass"
-              className="aspect-[4/4.4] rounded-3xl"
+              file="demo-app.jpg"
+              alt="The PyroBot companion app from the demo: the assistant confirms the grill is clear, next to Supervisor and Line Chef roles"
+              className="aspect-video rounded-3xl ring-1 ring-line"
             />
             <div>
               <h2 className={`${h2} max-w-[14ch] text-[clamp(2.2rem,4.4vw,3.8rem)]`}>Built for the supervisor and the line.</h2>

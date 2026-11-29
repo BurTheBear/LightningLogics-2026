@@ -255,3 +255,15 @@ html {
     100% { left: 100%; opacity: 0; }
   }
 }
+
+/* Hero breakdown: parts start hidden only when anime.js will animate them in */
+@media (prefers-reduced-motion: no-preference) {
+  .js [data-hero-anim] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js [data-step-anim] {
+    opacity: 0;
+  }
+}
