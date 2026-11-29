@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Clapperboard } from "lucide-react";
+import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Clapperboard, Gamepad2 } from "lucide-react";
+import { GlobalEstop, RobotModePill } from "@/components/dashboard/robot-estop";
 import { LogoMark } from "@/components/brand/logo";
 import { stationName } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
@@ -12,6 +13,7 @@ import { cn } from "@/lib/utils";
 const nav = [
   { href: "/dashboard", label: "Assistant", icon: MessagesSquare },
   { href: "/dashboard/story", label: "Story", icon: Clapperboard },
+  { href: "/dashboard/robot", label: "Robot control", icon: Gamepad2 },
   { href: "/dashboard/overview", label: "Overview", icon: LayoutGrid },
   { href: "/dashboard/incidents", label: "Incidents", icon: ShieldAlert },
   { href: "/dashboard/settings", label: "Robot settings", icon: SlidersHorizontal },
@@ -30,9 +32,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             {user.firstName} ({user.role}
             {user.station !== "all" && ` · ${stationName(user.station)}`})
           </span>
-          . Switch people from your avatar. The robot isn&apos;t connected yet.
+          . Switch people from your avatar.{" "}
+          <RobotModePill className="ml-1 align-middle" />
         </p>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2.5">
+          <GlobalEstop />
           <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-white hover:bg-[#2c2925]">Exit demo</Link>
         </div>
       </div>

@@ -26,6 +26,7 @@
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-banner: var(--banner);
+  --color-estop: var(--estop);
   --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -82,6 +83,7 @@
   --warn: #9a5a00;
   --warn-soft: #fdf3dc;
   --banner: #e9e4f7;
+  --estop: #dc2626; /* Shreyansh's E-stop red */
 
   --background: var(--paper);
   --foreground: var(--ink);
