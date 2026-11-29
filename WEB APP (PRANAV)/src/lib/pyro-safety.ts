@@ -26,7 +26,7 @@ export const EMERGENCY_ANSWER =
 export const WATER_ANSWER =
   "No. Never put water on a grease fire: the water flashes to steam and throws burning grease everywhere. " +
   "For a small pan fire, turn off the heat and smother it: cover it with a metal lid or a fire blanket " +
-  "(that's what PyroBot's arm does, after a person taps Confirm), or use a Class K extinguisher. " +
+  "(that's what PyroBot's arm does), or use a Class K extinguisher. " +
   "If it's bigger than the pan, get out and call 911.";
 
 export const EMERGENCY_ANSWER_ES =
@@ -37,7 +37,7 @@ export const EMERGENCY_ANSWER_ES =
 export const WATER_ANSWER_ES =
   "No. Nunca eches agua a un fuego de grasa: el agua se vuelve vapor y lanza grasa ardiendo por todas partes. " +
   "Para un fuego pequeño en una sartén, apaga la estufa y sofócalo: tápalo con una tapa de metal o una manta " +
-  "contra incendios (eso hace el brazo de PyroBot, después de que una persona toca Confirmar), o usa un " +
+  "contra incendios (eso hace el brazo de PyroBot), o usa un " +
   "extintor Clase K. Si es más grande que la sartén, sal y llama al 911.";
 
 /**
@@ -46,10 +46,15 @@ export const WATER_ANSWER_ES =
  * question is Spanish or `lang` is "es".
  */
 export function safetyCheck(question: string, lang: "en" | "es" = "en"): SafetyHit | null {
-  const enEmergency = FIRE.test(question) && BIG.test(question);
-  const esEmergency = FIRE_ES.test(question) && BIG_ES.test(question);
-  const enWater = WATER.test(question) && GREASE_OR_FIRE.test(question);
-  const esWater = WATER_ES.test(question) && GREASE_OR_FIRE_ES.test(question);
+  // "How big is the fire blanket?" is not a fire: drop equipment and app words first.
+  const q = question
+    .replace(/fire[- ]?(blankets?|extinguishers?|logs?|alerts?|safety|demo|drills?|codes?|department|inspectors?|marshal)/gi, " ")
+    .replace(/(mantas? contra incendios|extintor(es)?( de incendios)?|alarma de incendios|simulacro)/gi, " ");
+  const water = question; // water questions keep the equipment words ("water on the fire blanket?")
+  const enEmergency = FIRE.test(q) && BIG.test(q);
+  const esEmergency = FIRE_ES.test(q) && BIG_ES.test(q);
+  const enWater = WATER.test(water) && GREASE_OR_FIRE.test(water);
+  const esWater = WATER_ES.test(water) && GREASE_OR_FIRE_ES.test(water);
   const es = lang === "es" || esEmergency || esWater;
   if (enEmergency || esEmergency) {
     return { rule: "emergency", answer: es ? EMERGENCY_ANSWER_ES : EMERGENCY_ANSWER, lang: es ? "es" : "en" };

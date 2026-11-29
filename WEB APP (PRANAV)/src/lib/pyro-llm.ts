@@ -7,6 +7,7 @@
 
 import type { ChatCompletionMessageParam, MLCEngine } from "@mlc-ai/web-llm";
 import { PYRO_SYSTEM_PROMPT } from "@/lib/pyro-knowledge";
+import { pickDocs } from "@/lib/pyro-docs";
 import { safetyCheck, type SafetyRule } from "@/lib/pyro-safety";
 
 // q4f16 needs the GPU's "shader-f16" feature; q4f32 works everywhere WebGPU does.
@@ -105,8 +106,14 @@ async function askModel(
   lang: "en" | "es",
 ): Promise<string> {
   const engine = await loadPyroModel(progress);
+  // Project notes that match this question (from the repo's README, AGENTS.md, parts list...)
+  const question = history[history.length - 1]?.content ?? "";
+  const notes = pickDocs(question).map((d) => `- ${d.title}: ${d.text}`).join("\n");
   const messages: ChatCompletionMessageParam[] = [
-    { role: "system", content: `${PYRO_SYSTEM_PROMPT}\n\n${kitchen}\n\nLANGUAGE: ${LANGUAGE_RULE[lang]}` },
+    {
+      role: "system",
+      content: `${PYRO_SYSTEM_PROMPT}\n\nPROJECT NOTES FOR THIS QUESTION\n${notes}\n\n${kitchen}\n\nLANGUAGE: ${LANGUAGE_RULE[lang]}`,
+    },
     ...history.slice(-6), // short memory: the model only fits about 4,000 tokens
   ];
   const stream = await engine.chat.completions.create({
