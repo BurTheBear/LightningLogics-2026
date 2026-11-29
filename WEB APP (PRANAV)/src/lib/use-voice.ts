@@ -6,6 +6,7 @@
 // to their own speech service); other browsers just don't show the mic.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { pyroSpeak, pyroStop } from "@/lib/pyro-voice";
 
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type SpeechEvent = { results: { length: number; [i: number]: SpeechResult } };
@@ -89,19 +90,11 @@ export function useVoiceInput(onHeard: (text: string) => void, onDone: (text: st
   return { supported, state, start, stop };
 }
 
-/** Read text aloud in `lang` (e.g. "en-US", "es-US"). Replaces anything already being read. */
+/** Read text aloud in Pyro's chosen voice (see pyro-voice.ts). Replaces anything being said. */
 export function speak(text: string, lang = "en-US") {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang;
-  const base = lang.slice(0, 2);
-  const voice = window.speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-").startsWith(base));
-  if (voice) u.voice = voice;
-  u.rate = 1.05;
-  window.speechSynthesis.speak(u);
+  pyroSpeak(text, lang);
 }
 
 export function stopSpeaking() {
-  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  pyroStop();
 }
