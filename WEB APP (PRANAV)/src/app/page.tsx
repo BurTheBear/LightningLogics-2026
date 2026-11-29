@@ -40,10 +40,10 @@ export default function Home() {
               <h2 className={`${h2} text-[clamp(2.2rem,4.4vw,3.8rem)]`}>See Pyro put out a pan fire.</h2>
               <p className="mt-5 max-w-[42ch] text-[17px] leading-[1.6] text-white/70">
                 Our working prototype spots the flame, waits for a chef to tap confirm, then lays its fire blanket over the
-                pan and mops up after.
+                pan to cut off the air.
               </p>
             </div>
-            <VideoSlot file="pyro-demo.mp4" label="Prototype demo video" className="aspect-video rounded-2xl ring-1 ring-white/10" />
+            <VideoSlot file="pyro-demo.mp4" poster="/images/pyro-demo-poster.jpg" label="PyroBot prototype demo video" className="aspect-video rounded-2xl ring-1 ring-white/10" />
           </div>
         </section>
 
@@ -70,18 +70,18 @@ export default function Home() {
         {/* Problem */}
         <section className={`${card} isolate flex min-h-[90svh] items-end`}>
           <PhotoSlot
-            file="spill-floor.png"
-            alt="Cooking oil spreading across a kitchen's tile floor next to a dropped pan"
+            file="pan-fire.jpg"
+            alt="A small grease fire flaring up in a steel pan on a kitchen counter"
             className="absolute inset-0 -z-10"
             sizes="100vw"
           />
           <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#0b0a09]/90 via-[#0b0a09]/40 to-transparent" />
           <div className={`${inner} pb-16 pt-40`}>
-            <h2 className={`${h2} max-w-[15ch] text-[clamp(2.4rem,5vw,4.6rem)] text-white`}>A busy line has no time to watch the floor.</h2>
+            <h2 className={`${h2} max-w-[15ch] text-[clamp(2.4rem,5vw,4.6rem)] text-white`}>Small pan fires escalate fast.</h2>
             <p className="mt-6 max-w-[52ch] text-[17px] leading-[1.6] text-white/80">
-              Oil, water and grease hit the tiles every service. Slips and burns are among the most common injuries in
-              restaurant kitchens, and one flare-up can close a room for the night. A small team can&apos;t spare someone
-              to stand and watch.
+              Hot oil can go from smoking to flames in seconds, and grease and spills hit the floor every service. Burns
+              and slips are among the most common injuries in restaurant kitchens, and one flare-up can close a room for
+              the night. A small team can&apos;t spare someone to stand and watch.
             </p>
           </div>
         </section>

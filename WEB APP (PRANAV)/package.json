@@ -3,12 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-demo-video.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "preview": "npx serve out",
-    "deploy": "next build && wrangler pages deploy out --project-name pyrobot"
+    "deploy": "next build && wrangler pages deploy out --project-name pyrobot",
+    "prebuild": "node scripts/copy-demo-video.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

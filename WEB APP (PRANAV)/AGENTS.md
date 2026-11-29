@@ -29,8 +29,8 @@ The site is a **static export** (`output: "export"` in `next.config.ts`): `npm r
 - `/dashboard/overview`, `/incidents`, `/map`, `/team`, `/settings` (Supervisor and Chef tabs)
 - Demo data: `src/lib/demo-data.ts`. Brand colours/fonts: `src/app/globals.css`.
 - **3D robot:** `src/components/device/pyro-scene.tsx` models PyroBot in code (three.js / React Three Fiber). Change shapes and colours there to match the real prototype. The robot is a **car-style four-wheel rover**. `src/components/device/story-stage.tsx` is the scroll story (drive in → spot fire → confirm → lay blanket → back off); its timing lives in `steps` and in the `story` branch of `pyro-scene.tsx`.
-- **Demo video:** put Shreyansh's video at `public/videos/pyro-demo.mp4` and it plays in the Demo section automatically.
-- Photos go in `public/images/` (`robot-kitchen.png`, `robot-detail.png`, `supervisor-chef.png`, `spill-floor.png`); until they exist the page shows a placeholder.
+- **Demo video:** the real file lives in `PRESENTATION (ABHI)/demo-video/PyroBot_Demo_2026.mp4`. `npm run dev` / `npm run build` copy it to `public/videos/pyro-demo.mp4` (git-ignored) via `scripts/copy-demo-video.mjs`, and it plays in the Demo section. Poster: `public/images/pyro-demo-poster.jpg`.
+- Photos go in `public/images/`. `pan-fire.jpg` and `pyro-demo-poster.jpg` are real frames from the demo video. `supervisor-chef.png` is still missing, so the Roles section shows a placeholder until it's added.
 
 ## Agent tools in this folder
 - **Playwright MCP** — lets the agent open the site in a real browser, click around, and screenshot. Config: `.mcp.json` (Claude Code) and `.vscode/mcp.json` (Copilot in VS Code). Open this `WEB APP (PRANAV)` folder as the project for them to load.
