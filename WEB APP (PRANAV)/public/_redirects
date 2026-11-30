@@ -3,3 +3,4 @@
 /sign-up   /dashboard  302
 /dashboard/map   /dashboard/overview  302
 /dashboard/team  /dashboard  302
+/dashboard/story  /dashboard  302

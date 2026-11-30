@@ -1,20 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, OctagonX, Pause, Lightbulb, LightbulbOff, Flame, RotateCcw, Plug, Unplug, Search, Play, BatteryMedium, Radio, Info } from "lucide-react";
+import { useEffect, useState } from "react";
+import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Play, Radio, Hand } from "lucide-react";
 import { useRobot, statusLabel, type RobotAlert } from "@/lib/robot";
 import { useDemoUser } from "@/lib/demo-user";
+import { stationName } from "@/lib/demo-data";
 import { cn } from "@/lib/utils";
 
-/** Robot control: live camera, E-stop, simple commands, status, alerts and the connection. */
+/**
+ * Robot control, kept to what staff actually do:
+ * everyone: see the camera, E-stop, pause Pyro, lay the fire blanket (with a confirm).
+ * Dana (supervisor): clear an E-stop and connect the real robot.
+ * Priya (chef): keep Pyro away from her station during a rush.
+ */
 export function RobotControl() {
   const robot = useRobot();
-  const { user } = useDemoUser();
-  const isSupervisor = user.role === "Supervisor";
+  const { user, isSupervisor } = useDemoUser();
   const [note, setNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
+  const [awayUntil, setAwayUntil] = useState<number | null>(null);
   const t = robot.telemetry;
-  const live = robot.mode === "live";
+  const station = stationName(user.station);
+  const blanketLaid = t.blanketLoaded === false;
 
   async function run(label: string, fn: () => Promise<{ ok: boolean; error?: string }>) {
     const r = await fn();
@@ -27,82 +34,87 @@ export function RobotControl() {
     return () => window.clearTimeout(id);
   }, [note]);
 
+  const battery = t.batteryPct != null ? `${Math.round(t.batteryPct)}% battery` : null;
+  const blanket = blanketLaid ? "blanket used, reload it" : t.blanketLoaded ? "blanket loaded" : null;
+
   return (
-    <div className="mx-auto grid max-w-[1200px] gap-5 p-5 md:p-6 xl:grid-cols-[1.6fr_1fr]">
-      {/* Camera */}
-      <section aria-labelledby="cam" className="flex flex-col gap-3">
+    <div className="mx-auto grid max-w-[1100px] gap-5 p-5 md:p-6 lg:grid-cols-[1.5fr_1fr]">
+      <section aria-label="Camera and activity" className="flex flex-col gap-4">
+        {/* One plain sentence: what Pyro is doing */}
+        <p className={cn("rounded-2xl border px-5 py-4 text-[16px] font-medium", t.fireActive ? "border-ember/40 bg-ember-soft text-ink" : "border-line bg-surface text-ink")}>
+          {t.fireActive ? "🔥 Pyro sees a fire. " : ""}
+          {statusLabel(t.status, robot.manualStop)}
+          <span className="font-normal text-ink-2">{[battery, blanket].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+        </p>
         <CameraPanel />
         <AlertsPanel alerts={robot.alerts} />
       </section>
 
-      {/* Controls */}
-      <section aria-labelledby="controls" className="flex flex-col gap-4">
-        <h2 id="controls" className="sr-only">Controls</h2>
+      <section aria-label="Controls" className="flex flex-col gap-3">
+        {/* E-stop: anyone */}
+        {robot.manualStop ? (
+          <div className="rounded-2xl border border-estop/40 bg-alert-soft p-5">
+            <p className="flex items-center gap-2 text-[16px] font-semibold text-alert">
+              <OctagonX className="size-5" /> Pyro is stopped
+            </p>
+            <p className="mt-1 text-[14px] text-ink-2">Wheels and arm are locked until a supervisor clears it.</p>
+            {isSupervisor ? (
+              <button onClick={() => run("Pyro can move again", robot.clearEstop)} className="press mt-3 h-11 w-full rounded-xl border border-line bg-surface text-[15px] font-semibold text-ink hover:bg-ink/[0.05]">
+                Clear the stop
+              </button>
+            ) : (
+              <p className="mt-3 text-[13.5px] font-medium text-ink">Ask Dana (supervisor) to clear it.</p>
+            )}
+          </div>
+        ) : (
+          <button
+            onClick={() => run("Pyro is stopped", robot.estop)}
+            className="press flex h-24 w-full items-center justify-center gap-3 rounded-2xl bg-estop text-[22px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_10px_30px_-10px_rgba(220,38,38,0.7),inset_0_-4px_0_rgba(0,0,0,0.2)] hover:brightness-110"
+          >
+            <OctagonX className="size-8" strokeWidth={2.2} /> Stop Pyro
+          </button>
+        )}
 
-        {/* E-stop */}
-        <div className={cn("rounded-2xl border p-5", robot.manualStop ? "border-estop/40 bg-alert-soft" : "border-line bg-surface")}>
-          {robot.manualStop ? (
-            <div className="flex flex-col gap-3">
-              <p className="flex items-center gap-2 text-[15px] font-semibold text-alert">
-                <OctagonX className="size-5" /> E-stop is on
-              </p>
-              <p className="text-[14px] text-ink-2">Motors and the arm are locked. {robot.manualStopReason ? `(${robot.manualStopReason})` : ""}</p>
-              {isSupervisor ? (
-                <button onClick={() => run("E-stop cleared", robot.clearEstop)} className="press h-11 rounded-xl border border-line bg-surface text-[15px] font-semibold text-ink hover:bg-ink/[0.05]">
-                  Clear E-stop
-                </button>
-              ) : (
-                <p className="text-[13.5px] text-ink-2">Only a supervisor can clear it. Switch to Dana from your avatar to try it.</p>
-              )}
-            </div>
+        {/* Fire blanket: always behind a confirm */}
+        {!confirmDeploy ? (
+          blanketLaid ? (
+            <ActionButton icon={RotateCcw} label="Reload the fire blanket" sub="Do this after a fire, once the arm is back" onClick={() => run("Blanket reloaded", robot.reloadBlanket)} disabled={robot.manualStop} />
           ) : (
-            <button
-              onClick={() => run("E-stop on. Pyro is locked.", robot.estop)}
-              className="press group flex h-24 w-full items-center justify-center gap-3 rounded-2xl bg-estop text-[22px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_10px_30px_-10px_rgba(220,38,38,0.7),inset_0_-4px_0_rgba(0,0,0,0.2)] hover:brightness-110"
-            >
-              <OctagonX className="size-8" strokeWidth={2.2} /> E-stop
-            </button>
-          )}
-          <p className="mt-3 text-center text-[12.5px] text-ink-3">Anyone can stop Pyro. The red button on the robot does the same.</p>
-        </div>
-
-        {/* Simple controls */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <ControlButton icon={Pause} label="Stop motors" onClick={() => run("Motors stopped", robot.stopMotors)} />
-          <ControlButton
-            icon={t.ledBarOn ? LightbulbOff : Lightbulb}
-            label={t.ledBarOn ? "Light bar off" : "Light bar on"}
-            onClick={() => run(t.ledBarOn ? "Light bar off" : "Light bar on", () => robot.setLedBar(!t.ledBarOn))}
-            disabled={robot.manualStop}
-          />
-          <ControlButton
-            icon={Flame}
-            label="Lay fire blanket"
-            tone="ember"
-            onClick={() => setConfirmDeploy(true)}
-            disabled={robot.manualStop || t.deploying || t.blanketLoaded === false}
-          />
-          <ControlButton icon={RotateCcw} label="Reload blanket" onClick={() => run("Blanket reloaded", robot.reloadBlanket)} disabled={robot.manualStop || t.blanketLoaded !== false} />
-        </div>
-
-        {confirmDeploy && (
+            <ActionButton icon={Flame} label="Lay the fire blanket" sub="Small pan fires only. You'll confirm first." tone="ember" onClick={() => setConfirmDeploy(true)} disabled={robot.manualStop || t.deploying} />
+          )
+        ) : (
           <div role="alertdialog" aria-label="Confirm fire blanket" className="msg-in rounded-2xl border border-ember/40 bg-ember-soft p-4">
             <p className="text-[15px] font-semibold text-ink">Lay the fire blanket now?</p>
-            <p className="mt-1 text-[13.5px] text-ink-2">Only for a small pan fire. Make sure nobody&apos;s hands are near the pan.</p>
+            <p className="mt-1 text-[13.5px] text-ink-2">Only for a small pan fire. Hands away from the pan.</p>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <button onClick={() => setConfirmDeploy(false)} className="press h-10 rounded-lg border border-line bg-surface text-[14px] font-medium">Cancel</button>
+              <button onClick={() => setConfirmDeploy(false)} className="press h-11 rounded-lg border border-line bg-surface text-[14px] font-medium">Cancel</button>
               <button
                 onClick={() => {
                   setConfirmDeploy(false);
                   run("Laying the fire blanket", robot.deployBlanket);
                 }}
-                className="press h-10 rounded-lg bg-ember text-[14px] font-semibold text-white"
+                className="press h-11 rounded-lg bg-ember text-[14px] font-semibold text-white"
               >
-                Confirm
+                Yes, lay it
               </button>
             </div>
           </div>
         )}
+        {t.deploying && (
+          <div className="h-1.5 overflow-hidden rounded-full bg-line">
+            <div className="h-full rounded-full bg-ember transition-[width] duration-300" style={{ width: `${t.deployProgress ?? 0}%` }} />
+          </div>
+        )}
+
+        <ActionButton icon={Pause} label="Pause Pyro" sub="Stops the wheels. Pyro waits where it is." onClick={() => run("Pyro paused", robot.stopMotors)} disabled={robot.manualStop} />
+
+        {/* Chef only: keep Pyro out of the way at your station */}
+        {!isSupervisor &&
+          (awayUntil ? (
+            <ActionButton icon={Play} label={`Let Pyro back to the ${station.toLowerCase()}`} sub="Pyro is staying away from your station for 20 minutes" onClick={() => { setAwayUntil(null); setNote({ tone: "ok", text: `Pyro can visit the ${station.toLowerCase()} again` }); }} />
+          ) : (
+            <ActionButton icon={Hand} label={`Keep Pyro away from the ${station.toLowerCase()}`} sub="For a rush. Pyro comes back on its own in 20 minutes." onClick={() => { setAwayUntil(Date.now() + 20 * 60_000); setNote({ tone: "ok", text: `Pyro will stay away from the ${station.toLowerCase()} for 20 minutes` }); }} />
+          ))}
 
         {note && (
           <p role="status" className={cn("msg-in rounded-lg px-3 py-2 text-[13.5px]", note.tone === "ok" ? "bg-ok-soft text-ok" : "bg-alert-soft text-alert")}>
@@ -110,41 +122,25 @@ export function RobotControl() {
           </p>
         )}
 
-        {/* Status */}
-        <div className="rounded-2xl border border-line bg-surface p-5">
-          <h2 className="text-[15px] font-semibold">Status</h2>
-          <dl className="mt-3 divide-y divide-line text-[14px]">
-            <Row label="State" value={statusLabel(t.status, robot.manualStop)} />
-            <Row label="Battery" value={t.batteryPct != null ? `${Math.round(t.batteryPct)}%` : "—"} icon={BatteryMedium} />
-            <Row label="Fire blanket" value={t.blanketLoaded === false ? "Laid (needs reload)" : t.blanketLoaded ? "Loaded" : "—"} />
-            <Row label="Arm" value={t.armAngleDeg != null ? `${Math.round(t.armAngleDeg)}°` : "—"} />
-            {t.fireActive && <Row label="Fire confidence" value={t.confidence != null ? `${Math.round(t.confidence * (t.confidence <= 1 ? 100 : 1))}%` : "Detected"} />}
-          </dl>
-          {t.deploying && (
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
-              <div className="h-full rounded-full bg-ember transition-[width] duration-300" style={{ width: `${t.deployProgress ?? 0}%` }} />
+        {/* Supervisor only: hook up the real robot */}
+        {isSupervisor && (
+          <details className="group mt-2 rounded-2xl border border-line bg-surface">
+            <summary className="flex cursor-pointer select-none items-center justify-between px-5 py-4 text-[14.5px] font-semibold">
+              <span className="flex items-center gap-2"><Radio className="size-4" /> Connect the real robot</span>
+              <span className="text-[12.5px] font-normal text-ink-2">{robot.mode === "live" ? "Connected" : "Using the demo robot"}</span>
+            </summary>
+            <div className="-mt-2">
+              <ConnectionPanel key={`${robot.serverUrl}|${robot.pairingCode}`} />
             </div>
-          )}
-        </div>
-
-        <ConnectionPanel key={`${robot.serverUrl}|${robot.pairingCode}`} />
+          </details>
+        )}
       </section>
-
-      {!live && (
-        <p className="flex items-start gap-2 text-[13px] text-ink-3 xl:col-span-2">
-          <Info className="mt-0.5 size-4 shrink-0" />
-          You&apos;re controlling the demo robot in this browser. Connect to the Pyro server below to control the real PyroBot (or its simulator).
-        </p>
-      )}
     </div>
   );
 }
 
 function CameraPanel() {
   const robot = useRobot();
-  const video = useRef<HTMLVideoElement>(null);
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  const [camError, setCamError] = useState<string | null>(null);
   const live = robot.mode === "live";
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -152,73 +148,27 @@ function CameraPanel() {
     return () => window.clearInterval(id);
   }, []);
   const fresh = Boolean(robot.camera.at && (now === 0 || now - robot.camera.at < 6000));
-
-  useEffect(() => {
-    if (video.current) video.current.srcObject = stream;
-  }, [stream]);
-  useEffect(() => () => stream?.getTracks().forEach((tr) => tr.stop()), [stream]);
-
-  async function startDeviceCamera() {
-    setCamError(null);
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
-      setStream(s);
-    } catch {
-      setCamError("Camera blocked. Allow camera access in your browser to use this device's camera.");
-    }
-  }
-  function stopDeviceCamera() {
-    stream?.getTracks().forEach((tr) => tr.stop());
-    setStream(null);
-  }
-
-  const source = live && robot.camera.src ? "robot" : stream ? "device" : null;
+  const showFeed = live && robot.camera.src;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-[#07080a]">
       <div className="relative aspect-video">
-        {source === "robot" && (
+        {showFeed ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={robot.camera.src!} alt="Live view from PyroBot's on-board camera" className="absolute inset-0 size-full object-cover" />
+          <img src={robot.camera.src!} alt="Live view from PyroBot's camera" className="absolute inset-0 size-full object-cover" />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src="/images/demo-detect.jpg" alt="Sample view from PyroBot's camera" className="absolute inset-0 size-full object-cover opacity-80" />
         )}
-        {source === "device" && <video ref={video} autoPlay playsInline muted aria-label="This device's camera" className="absolute inset-0 size-full object-cover" />}
-        {!source && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center text-white/70">
-            <Camera className="size-7" strokeWidth={1.5} />
-            <p className="text-[15px] text-white">{live ? "Waiting for Pyro's camera…" : "No camera yet"}</p>
-            <p className="max-w-[44ch] text-[13px] text-white/55">
-              {live ? "The rover streams here once it's online. Start the simulated rover if no robot is attached." : "Connect the robot to see its on-board camera, or try this device's camera."}
-            </p>
-            {camError && <p className="text-[13px] text-[#fca5a5]">{camError}</p>}
-          </div>
-        )}
-
-        {/* Overlay chips */}
         <div className="absolute left-3 top-3 flex flex-wrap gap-2">
-          {source && (
-            <span className="flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[12px] font-medium text-white backdrop-blur">
-              <span className={cn("size-2 rounded-full", source === "robot" && !fresh ? "bg-warn" : "bg-[#ef4444] animate-pulse")} />
-              {source === "robot" ? `Pyro camera${robot.camera.fps ? ` · ${Math.round(robot.camera.fps)} fps` : ""}` : "This device's camera"}
-            </span>
-          )}
-          {robot.manualStop && <span className="rounded-full bg-estop px-2.5 py-1 text-[12px] font-semibold text-white">E-STOP</span>}
-          {robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-white">Fire detected</span>}
+          <span className="flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[12px] font-medium text-white backdrop-blur">
+            <span className={cn("size-2 rounded-full", showFeed && fresh ? "animate-pulse bg-[#ef4444]" : "bg-white/60")} />
+            {showFeed ? "Pyro's camera · live" : "Pyro's camera · sample"}
+          </span>
+          {robot.manualStop && <span className="rounded-full bg-estop px-2.5 py-1 text-[12px] font-semibold text-white">STOPPED</span>}
+          {robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-white">Fire</span>}
         </div>
       </div>
-      {!live && (
-        <div className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-2.5">
-          <p className="text-[12.5px] text-white/55">Camera</p>
-          {stream ? (
-            <button onClick={stopDeviceCamera} className="press flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1 text-[12.5px] font-medium text-white hover:bg-white/10">
-              <CameraOff className="size-3.5" /> Turn off
-            </button>
-          ) : (
-            <button onClick={startDeviceCamera} className="press flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[12.5px] font-medium text-[#07080a] hover:bg-white/90">
-              <Camera className="size-3.5" /> Use this device&apos;s camera
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -232,11 +182,8 @@ function ConnectionPanel() {
   const live = robot.mode === "live";
 
   return (
-    <div className="rounded-2xl border border-line bg-surface p-5">
-      <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 text-[15px] font-semibold">
-          <Radio className="size-4" /> Robot connection
-        </h2>
+    <div className="p-5">
+      <div className="flex items-center justify-end">
         <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", live ? "bg-ok-soft text-ok" : "bg-line/60 text-ink-2")}>
           {live ? (robot.roverConnected ? (robot.simulationRunning ? "Live · simulator" : "Live · PyroBot") : "Server only · rover offline") : robot.link === "connecting" ? "Connecting…" : "Demo robot"}
         </span>
@@ -331,7 +278,7 @@ function AlertsPanel({ alerts }: { alerts: RobotAlert[] }) {
   };
   return (
     <div className="rounded-2xl border border-line bg-surface p-5">
-      <h2 className="text-[15px] font-semibold">Robot alerts</h2>
+      <h2 className="text-[15px] font-semibold">What Pyro did</h2>
       {alerts.length === 0 ? (
         <p className="mt-2 text-[13.5px] text-ink-3">Nothing yet. Alerts from Pyro show up here as they happen.</p>
       ) : (
@@ -351,15 +298,17 @@ function AlertsPanel({ alerts }: { alerts: RobotAlert[] }) {
   );
 }
 
-function ControlButton({
+function ActionButton({
   icon: Icon,
   label,
+  sub,
   onClick,
   disabled,
   tone,
 }: {
   icon: React.ElementType;
   label: string;
+  sub?: string;
   onClick: () => void;
   disabled?: boolean;
   tone?: "ember";
@@ -369,23 +318,15 @@ function ControlButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "press flex h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border text-[13.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-        tone === "ember" ? "border-ember/40 bg-ember-soft text-ember hover:bg-ember/15" : "border-line bg-surface text-ink hover:bg-ink/[0.05]",
+        "press flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl border px-4 py-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        tone === "ember" ? "border-ember/40 bg-ember-soft hover:bg-ember/15" : "border-line bg-surface hover:bg-ink/[0.05]",
       )}
     >
-      <Icon className="size-5" strokeWidth={1.8} />
-      {label}
+      <Icon className={cn("size-5 shrink-0", tone === "ember" ? "text-ember" : "text-ink")} strokeWidth={1.9} />
+      <span>
+        <span className="block text-[15px] font-semibold text-ink">{label}</span>
+        {sub && <span className="block text-[13px] text-ink-2">{sub}</span>}
+      </span>
     </button>
-  );
-}
-
-function Row({ label, value, icon: Icon }: { label: string; value: string; icon?: React.ElementType }) {
-  return (
-    <div className="flex items-center justify-between py-2">
-      <dt className="flex items-center gap-2 text-ink-2">
-        {Icon && <Icon className="size-4" />} {label}
-      </dt>
-      <dd className="tabular font-medium text-ink">{value}</dd>
-    </div>
   );
 }

@@ -75,7 +75,7 @@ export const PYRO_DOCS: PyroDoc[] = [
     id: "webapp",
     title: "The web app",
     keywords: ["app", "website", "web", "dashboard", "supervisor", "chef", "roles", "tabs", "pages", "settings", "incidents", "overview", "story", "aplicacion", "pagina", "sitio", "panel"],
-    text: "The PyroBot web app has a landing page and a dashboard with tabs: Assistant (chat with Pyro), Story (PyroBot's story and a live demo), Overview (kitchen map and robot status), Incidents (the fire log) and Robot settings. Supervisors see every station and change settings; line chefs see their own station and its alerts. Demo users: Dana (Supervisor), Marco (Grill), Leo (Fryers) and Priya (Prep).",
+    text: "The PyroBot web app has a landing page and a dashboard with tabs: Assistant (chat with Pyro), Robot control, Overview (kitchen map and robot status), Incidents (the fire log) and Robot settings. Supervisors see every station and change settings; line chefs see their own station and its alerts. Demo users: Dana (Supervisor, whole kitchen) and Priya (Chef, Grill).",
   },
   {
     id: "assistant",
