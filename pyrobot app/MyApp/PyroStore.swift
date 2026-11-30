@@ -357,7 +357,13 @@ final class PyroStore {
             }
         case "command_ack":
             if msg["ok"] as? Bool == false {
-                show(Toast(title: "Pyro didn't do that", detail: msg["error"] as? String))
+                let error = msg["error"] as? String ?? ""
+                if error.hasPrefix("Unknown command") {
+                    show(Toast(title: "Pyro can't do that yet",
+                               detail: "The rover doesn't support this command yet. Drive it with the arrows."))
+                } else {
+                    show(Toast(title: "Pyro didn't do that", detail: error.isEmpty ? nil : error))
+                }
             }
         default:
             break
