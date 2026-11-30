@@ -21,6 +21,7 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 - Landing page passed taste-skill fixes (contrast, heading scale, buttons, tap size, no-JS labels). ~68 checker FAILs left, mostly by-design scroll stories.
 
 ## Recent changes
+- 2026-11-30 – Deleted TempShreyansh; hero-site/ inside WEB APP (PRANAV) is now the only copy of Shreyansh's site (incl. robot server + tests). Vercel builds only WEB APP (PRANAV)/ (6686ee9)
 - 2026-11-29 – Dashboard simplified: removed Team, Map page, Help, chat history/share/attach, fake export, extra settings (b16d2ba)
 - 2026-11-29 – Dashboard recoloured white/light blue instead of cream (49d6ec1)
 - 2026-11-29 – Demo users + avatar switcher; role-aware views; removed sign-in pages
