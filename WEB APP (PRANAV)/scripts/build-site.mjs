@@ -28,7 +28,7 @@ const stampFile = path.join(distDir, ".stamp");
 
 if (!fs.existsSync(path.join(siteDir, "index.html"))) {
   console.warn("[site] ./hero-site not found.");
-  usePublishedCopy();
+  publishSavedCopy();
 } else {
   try {
     buildSite();
@@ -36,12 +36,12 @@ if (!fs.existsSync(path.join(siteDir, "index.html"))) {
   } catch (err) {
     console.warn("[site] !!! Couldn't build Shreyansh's site on this machine:");
     console.warn(String(err && err.stack ? err.stack : err));
-    usePublishedCopy();
+    publishSavedCopy();
   }
 }
 
 /** Publish the saved good build (./hero-built); only if that's missing, the stand-in page. */
-function usePublishedCopy() {
+function publishSavedCopy() {
   if (fs.existsSync(path.join(snapshotDir, "index.html"))) {
     copyDir(snapshotDir, publicDir);
     console.warn("[site] Using the saved copy in ./hero-built. Homepage ready: / , /connect.html , /talk.html");
