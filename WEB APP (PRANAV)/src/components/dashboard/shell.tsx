@@ -46,7 +46,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             <LogoMark className="size-8" />
           </Link>
           {nav.map((item) => {
-            const active = item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href);
+            const path = pathname.replace(/\/+$/, "") || "/"; // static export URLs end in "/"
+            const active = item.href === "/dashboard" ? path === "/dashboard" : path.startsWith(item.href);
             return (
               <RailLink key={item.href} href={item.href} label={item.label} active={active}>
                 <item.icon className="size-[18px]" strokeWidth={active ? 2.1 : 1.8} />
@@ -74,9 +75,10 @@ function RailLink({ href, label, active, children }: { href: string; label: stri
       aria-current={active ? "page" : undefined}
       className={cn(
         "press group relative grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink",
-        active && "bg-surface text-ink shadow-[0_1px_2px_rgba(27,25,22,0.08)] hover:bg-surface",
+        active && "bg-ink text-on-ink shadow-[0_2px_6px_rgba(27,25,22,0.18)] hover:bg-ink hover:text-on-ink",
       )}
     >
+      {active && <span aria-hidden className="absolute -left-2 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-ember" />}
       {children}
       <span className="pointer-events-none absolute left-full z-50 ml-2 origin-left scale-95 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-on-ink opacity-0 transition-[opacity,transform] delay-0 duration-150 ease-[var(--ease-out-quint)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-300">
         {label}
