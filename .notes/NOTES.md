@@ -1,5 +1,5 @@
 # Project Notes
-_Last updated: 2026-11-29_
+_Last updated: 2026-11-30_
 
 ## What this project is
 PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogics). Pranav owns `WEB APP (PRANAV)/` (Next.js landing page + supervisor/chef dashboard). Read root `AGENTS.md` and `WEB APP (PRANAV)/AGENTS.md` first.
@@ -12,15 +12,17 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 ## Important files
 - `src/lib/demo-data.ts` – demo users (Dana=Supervisor, Marco/Leo/Priya=Chefs), zones, incidents
 - `src/lib/demo-user.tsx` – DemoUserProvider/useDemoUser (localStorage + useSyncExternalStore)
-- `src/components/dashboard/user-switcher.tsx`, `role-gate.tsx` – avatar menu, SupervisorOnly
-- `public/_redirects` – /sign-in, /sign-up → /dashboard
+- `src/components/dashboard/user-switcher.tsx` – avatar menu to switch demo user
+- `public/_redirects` – /sign-in, /sign-up, /dashboard/team → /dashboard; /dashboard/map → /dashboard/overview
 - `src/components/landing/*` – landing sections (hero, robot-breakdown, demo-steps)
 
 ## Current status
-- No sign-in anywhere; all CTAs go to /dashboard. Role-aware dashboard works (settings, map highlight, incidents filter, Team supervisor-only).
+- No sign-in anywhere; all CTAs go to /dashboard. Dashboard simplified to Assistant, Overview (map+robot+tonight), Incidents, Settings (essentials). Role-aware: chef settings, map highlight, incidents filter. Dashboard colours are white/light blue (`.app-cool` in globals.css), not cream; a teammate added auto dark mode (Shreyansh's palette).
 - Landing page passed taste-skill fixes (contrast, heading scale, buttons, tap size, no-JS labels). ~68 checker FAILs left, mostly by-design scroll stories.
 
 ## Recent changes
+- 2026-11-29 – Dashboard simplified: removed Team, Map page, Help, chat history/share/attach, fake export, extra settings (b16d2ba)
+- 2026-11-29 – Dashboard recoloured white/light blue instead of cream (49d6ec1)
 - 2026-11-29 – Demo users + avatar switcher; role-aware views; removed sign-in pages
 - 2026-11-29 – Landing fixes from taste-skill review (commit 08a198b)
 
@@ -37,4 +39,7 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 - Don't touch `AI ASSISTANT (ABHI)/`.
 
 ## User preferences
+- Keep the web app minimal: if staff wouldn't use it, delete it.
+- Dashboard must not be cream (white / light blue).
+- No PRs: everything goes straight to main.
 - Ask short clarifying questions for vague/big tasks; plain simple explanations; commit+push small changes to main.
