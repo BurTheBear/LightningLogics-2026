@@ -1,235 +1,50 @@
 import SwiftUI
 
-// MARK: - Events (like an inbox of everything Pyro saw)
+// MARK: - Events
 
 struct EventsView: View {
     @Environment(PyroStore.self) private var store
-    @State private var filter = "All"
+    @State private var filter: Incident.Kind? = nil
 
     private var shown: [Incident] {
-        store.incidents.filter { filter == "All" || $0.kind.rawValue == filter }
+        store.incidents.filter { filter == nil || $0.kind == filter }
     }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Picker("Show", selection: $filter) {
-                    Text("All").tag("All")
-                    Text("Fire").tag("Fire")
-                    Text("Smoke").tag("Smoke")
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-
-                if shown.isEmpty {
-                    ContentUnavailableView("No events", systemImage: "tray",
-                                           description: Text("Pyro hasn't seen any \(filter == "All" ? "" : filter.lowercased() + " ")events."))
-                } else {
-                    ForEach(shown) { incident in
-                        IncidentRow(incident: incident).padding(.vertical, 4)
-                    }
-                }
-            }
-            .navigationTitle("Events")
-        }
-    }
-}
-
-// MARK: - Menu (full list of places, like a side menu)
-
-struct MenuView: View {
-    @Environment(PyroStore.self) private var store
-    @Binding var tab: AppTab
-    @State private var open: Set<String> = []
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    MenuRow(title: "Home", icon: "house") { tab = .home }
-                    MenuRow(title: "Events", icon: "tray") { tab = .events }
-                    MenuRow(title: "Robot control", icon: "gamecontroller") { tab = .control }
+                VStack(alignment: .leading, spacing: 12) {
+                    StepPicker(options: [("All", nil), ("Fire", .fire), ("Smoke", .smoke), ("Stops", .stop)],
+                               selection: $filter)
 
-                    expandable("Stations", icon: "map") {
-                        ForEach(Zone.allCases) { zone in
-                            SubRow(title: zone.rawValue, detail: store.zone == zone ? "Pyro is here" : nil) {
-                                store.go(to: zone)
-                                tab = .control
-                            }
-                        }
-                    }
-                    expandable("Staff", icon: "person.2") {
-                        ForEach(StaffRole.allCases) { role in
-                            SubRow(title: role.rawValue, detail: store.role == role ? "You" : nil) {
-                                store.role = role
-                            }
-                        }
-                    }
-                    expandable("Fire blanket", icon: "flame") {
-                        SubRow(title: store.armDeployed ? "Blanket is down" : "Arm is ready", detail: nil) { tab = .control }
-                        SubRow(title: "Always needs a person to confirm", detail: nil) {}
-                    }
-                    MenuRow(title: "Search", icon: "magnifyingglass") { tab = .search }
-
-                    SectionHeader(title: "Robot")
-                    MenuRow(title: "Start patrol", icon: "figure.walk") { store.startPatrol() }
-                    MenuRow(title: "Return to dock", icon: "bolt") { store.dock() }
-                    MenuRow(title: "Battery \(Int(store.battery * 100))%", icon: "battery.75percent") {}
-                    MenuRow(title: "Camera (coming soon)", icon: "video") {}
-
-                    SectionHeader(title: "Help")
-                    expandable("Fire safety", icon: "shield") {
-                        Text("PyroBot is only for small, contained fires like a pan fire. Never use water on a grease fire. For anything bigger, use the extinguisher, get everyone out and call 911.")
+                    if shown.isEmpty {
+                        Text("No events here yet.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 56)
-                            .padding(.trailing, 16)
-                            .padding(.vertical, 6)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-            }
-            .hideNavBar()
-        }
-    }
-
-    @ViewBuilder
-    private func expandable<C: View>(_ title: String, icon: String, @ViewBuilder content: () -> C) -> some View {
-        let isOpen = open.contains(title)
-        MenuRow(title: title, icon: icon, trailing: isOpen ? "chevron.up" : "chevron.down") {
-            withAnimation(.snappy) {
-                if isOpen { open.remove(title) } else { open.insert(title) }
-            }
-        }
-        if isOpen {
-            content()
-        }
-    }
-}
-
-private struct MenuRow: View {
-    var title: String
-    var icon: String
-    var trailing: String? = nil
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 18) {
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-                    .frame(width: 28)
-                Text(title)
-                    .font(.title3)
-                Spacer()
-                if let trailing {
-                    Image(systemName: trailing)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct SubRow: View {
-    var title: String
-    var detail: String?
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack {
-                Text(title).font(.body)
-                Spacer()
-                if let detail {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.leading, 62)
-            .padding(.trailing, 16)
-            .padding(.vertical, 10)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct SectionHeader: View {
-    var title: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(title).font(.headline)
-            Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 28)
-        .padding(.bottom, 8)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-// MARK: - Search
-
-struct SearchView: View {
-    @Environment(PyroStore.self) private var store
-    @Binding var tab: AppTab
-    @State private var query = ""
-    @State private var searching = true
-
-    private func matches(_ text: String) -> Bool {
-        query.isEmpty || text.localizedCaseInsensitiveContains(query)
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                let zones = Zone.allCases.filter { matches($0.rawValue) }
-                if !zones.isEmpty {
-                    Section("Stations") {
-                        ForEach(zones) { zone in
-                            Button { store.go(to: zone); tab = .control } label: {
-                                Label("Send Pyro to \(zone.rawValue)", systemImage: zone.symbol)
+                            .foregroundStyle(Color.ink3)
+                            .frame(maxWidth: .infinity, minHeight: 120)
+                    } else {
+                        Panel(padding: 0) {
+                            VStack(spacing: 0) {
+                                ForEach(shown) { incident in
+                                    IncidentRow(incident: incident).padding(16)
+                                    if incident.id != shown.last?.id {
+                                        Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 36)
+                                    }
+                                }
                             }
                         }
                     }
-                }
 
-                let actions: [(String, String, () -> Void)] = [
-                    ("Start patrol", "figure.walk", store.startPatrol),
-                    ("Return to dock", "bolt", store.dock),
-                    ("Emergency stop", "stop.circle", store.emergencyStop),
-                    ("Test a smoke alert", "smoke", store.simulateSmokeAlert),
-                ].filter { matches($0.0) }
-                if !actions.isEmpty {
-                    Section("Actions") {
-                        ForEach(actions, id: \.0) { item in
-                            Button(item.0, systemImage: item.1) { item.2() }
-                        }
+                    if store.incidents.contains(where: \.isSample) {
+                        Text("Sample events. Real ones appear once Pyro is connected.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.ink3)
                     }
                 }
-
-                let events = store.incidents.filter { matches($0.kind.rawValue + " " + $0.zone.rawValue + " " + $0.note) }
-                if !events.isEmpty {
-                    Section("Events") {
-                        ForEach(events) { IncidentRow(incident: $0) }
-                    }
-                }
-
-                if zones.isEmpty && actions.isEmpty && events.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .tint(.primary)
-            .navigationTitle("Search")
-            .searchable(text: $query, isPresented: $searching, prompt: "Stations, events, actions")
+            .pyroScreen("Events")
         }
     }
 }
@@ -239,51 +54,162 @@ struct SearchView: View {
 struct SettingsView: View {
     @Environment(PyroStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Binding var showPairing: Bool
 
     var body: some View {
         @Bindable var store = store
 
         NavigationStack {
-            Form {
-                Section("You") {
-                    Picker("Role", selection: $store.role) {
-                        ForEach(StaffRole.allCases) { Text($0.rawValue).tag($0) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Panel(title: "You are") {
+                        StepPicker(options: StaffRole.allCases.map { ($0.rawValue, $0) }, selection: $store.role)
+                        Text(store.role == .supervisor
+                             ? "Supervisors can clear the stop after an emergency."
+                             : "Chefs can drive Pyro and stop it. A supervisor clears the stop.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.ink3)
                     }
-                }
-                Section {
-                    Toggle("Alerts on this phone", isOn: $store.notificationsOn)
-                    VStack(alignment: .leading) {
-                        Text("Detection sensitivity")
-                        Slider(value: $store.alertSensitivity, in: 0...1) {
-                            Text("Detection sensitivity")
-                        } minimumValueLabel: {
-                            Image(systemName: "tortoise")
-                        } maximumValueLabel: {
-                            Image(systemName: "hare")
+
+                    Panel(title: "Alerts") {
+                        Toggle("Alerts on this phone", isOn: $store.notificationsOn)
+                            .tint(Color.pyroBlue)
+                            .foregroundStyle(Color.ink)
+                        Text("How easily Pyro calls something a fire")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.ink)
+                            .padding(.top, 4)
+                        StepPicker(options: Sensitivity.allCases.map { ($0.rawValue, $0) }, selection: $store.sensitivity)
+                        Text("High catches fires sooner but gives more false alarms.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.ink3)
+                    }
+
+                    Panel(title: "Robot") {
+                        StatusLine()
+                        if let pairing = store.pairing {
+                            Text(pairing.host)
+                                .font(.system(.subheadline, design: .monospaced))
+                                .foregroundStyle(Color.ink2)
+                        }
+                        Button(store.pairing == nil ? "Pair the robot" : "Pair a different robot") {
+                            dismiss()
+                            showPairing = true
+                        }
+                        .buttonStyle(.pyro(.primary))
+                        if store.pairing != nil {
+                            Button("Forget this robot") { store.forgetRobot() }
+                                .buttonStyle(.pyro(.quiet))
                         }
                     }
-                } header: {
-                    Text("Alerts")
-                } footer: {
-                    Text("Higher sensitivity catches smoke sooner but may give more false alarms.")
                 }
-                Section {
-                    LabeledContent("Status", value: store.isConnected ? "Connected" : "Demo mode")
-                    TextField("Robot address", text: $store.robotAddress)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Robot")
-                } footer: {
-                    Text("The robot's Wi-Fi address. Used once the real robot is ready.")
-                }
+                .padding(16)
             }
-            .navigationTitle("Settings")
+            .pyroScreen("Settings")
             .inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .tint(Color.pyroBlue)
                 }
             }
+        }
+        .presentationBackground(Color.night)
+    }
+}
+
+// MARK: - Pairing (quick connect for the team)
+
+struct PairingView: View {
+    @Environment(PyroStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var host = ""
+    @State private var code = ""
+
+    private var canConnect: Bool {
+        !host.trimmingCharacters(in: .whitespaces).isEmpty && code.trimmingCharacters(in: .whitespaces).count >= 4
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Panel(title: "Fastest way") {
+                        step(1, "On the team laptop, in WEB APP (PRANAV)/hero-site, run:")
+                        Text("npm run pair")
+                            .font(.system(.body, design: .monospaced))
+                            .foregroundStyle(Color.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.night, in: .rect(cornerRadius: Radius.control))
+                            .textSelection(.enabled)
+                        step(2, "Point this iPhone's Camera at the QR code it prints.")
+                        step(3, "Tap the PyroBot link. The app opens already paired.")
+                        Text("The phone and laptop must be on the same Wi-Fi.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.ink3)
+                    }
+
+                    Panel(title: "Or type it in") {
+                        field("Laptop address", text: $host, prompt: "192.168.1.20:8787")
+                        field("Pairing code", text: $code, prompt: "A1B2C3")
+                        Button("Connect") {
+                            store.pair(Pairing(host: host, code: code))
+                            dismiss()
+                        }
+                        .buttonStyle(.pyro(.primary))
+                        .disabled(!canConnect)
+                        .opacity(canConnect ? 1 : 0.5)
+                    }
+                }
+                .padding(16)
+            }
+            .pyroScreen("Pair the robot")
+            .inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .tint(Color.ink2)
+                }
+            }
+            .onAppear {
+                host = store.pairing?.host ?? ""
+                code = store.pairing?.code ?? ""
+            }
+        }
+        .presentationBackground(Color.night)
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(n)")
+                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                .foregroundStyle(Color.pyroBlue)
+                .frame(width: 16, alignment: .leading)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Color.ink)
+        }
+    }
+
+    private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(Color.ink2)
+            TextField(label, text: text, prompt: Text(prompt).foregroundStyle(Color.ink3))
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(Color.ink)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+                #endif
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color.night, in: .rect(cornerRadius: Radius.control))
+                .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.line))
         }
     }
 }

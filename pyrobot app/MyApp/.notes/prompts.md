@@ -1,0 +1,1 @@
+- 2026-11-30 18:08 | fix anything in the web app stuff as you can. add to AGENTS.md that the thing actually getting recognized by vercel is the WEB APP Pranav folder. then delete the temp shreyansh folders. 

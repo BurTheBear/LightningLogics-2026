@@ -1,28 +1,21 @@
 import SwiftUI
 
 enum AppTab: Hashable, CaseIterable {
-    case home, events, control, menu, search
-
-    /// Tabs shown inside the floating pill (search sits on its own on the left).
-    static let pill: [AppTab] = [.home, .events, .control, .menu]
+    case home, control, events
 
     var title: String {
         switch self {
         case .home: "Home"
-        case .events: "Events"
         case .control: "Control"
-        case .menu: "Menu"
-        case .search: "Search"
+        case .events: "Events"
         }
     }
 
     var symbol: String {
         switch self {
         case .home: "house"
-        case .events: "tray"
-        case .control: "gamecontroller"
-        case .menu: "line.3.horizontal"
-        case .search: "magnifyingglass"
+        case .control: "dpad"
+        case .events: "list.bullet"
         }
     }
 }
@@ -30,146 +23,112 @@ enum AppTab: Hashable, CaseIterable {
 struct ContentView: View {
     @State private var store = PyroStore()
     @State private var tab: AppTab = .home
-    @State private var lastTab: AppTab = .home
     @State private var showPyro = false
     @State private var showSettings = false
+    @State private var showPairing = false
 
     var body: some View {
         Group {
             switch tab {
-            case .home: HomeView(tab: $tab, showSettings: $showSettings)
+            case .home: HomeView(tab: $tab, showSettings: $showSettings, showPairing: $showPairing)
+            case .control: ControlView(showPairing: $showPairing)
             case .events: EventsView()
-            case .control: ControlView()
-            case .menu: MenuView(tab: $tab)
-            case .search: SearchView(tab: $tab)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Group {
-                if tab == .menu {
-                    MenuBar(
-                        onSettings: { showSettings = true },
-                        onPyro: { showPyro = true },
-                        onClose: { tab = lastTab }
-                    )
-                } else {
-                    BottomBar(tab: $tab, onPyro: { showPyro = true })
-                }
+            BottomBar(tab: $tab, onPyro: { showPyro = true })
+                .padding(.horizontal, 16)
+                .padding(.bottom, 4)
+        }
+        .overlay(alignment: .top) {
+            if let toast = store.toast {
+                ToastView(toast: toast)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { store.toast = nil }
+                    .id(toast.id)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
         }
-        .onChange(of: tab) { old, _ in
-            if old != .menu { lastTab = old }
-        }
+        .animation(.easeOut(duration: 0.2), value: store.toast)
         .sheet(isPresented: $showPyro) {
             ChatView()
                 .presentationDragIndicator(.visible)
+                .overlay(alignment: .top) {
+                    // Toasts must show over the chat sheet too.
+                    if let toast = store.toast {
+                        ToastView(toast: toast).padding(16).id(toast.id)
+                    }
+                }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsView()
+            SettingsView(showPairing: $showPairing)
+        }
+        .sheet(isPresented: $showPairing) {
+            PairingView()
+        }
+        .onOpenURL { url in
+            // pyrobot://pair?host=192.168.1.20:8787&code=A1B2C3 (from the `npm run pair` QR code)
+            if let pairing = Pairing(url: url) {
+                showPairing = false
+                store.pair(pairing)
+                tab = .control
+            }
         }
         .sensoryFeedback(.selection, trigger: tab)
+        .tint(Color.pyroBlue)
+        .preferredColorScheme(.dark)
         .environment(store)
     }
 }
 
-// MARK: - Floating bottom bar
+// MARK: - Bottom bar
 
 private struct BottomBar: View {
     @Binding var tab: AppTab
     var onPyro: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            CircleButton(label: "Search", isOn: tab == .search) {
-                tab = .search
-            } content: {
-                Image(systemName: "magnifyingglass")
-            }
-
-            HStack(spacing: 2) {
-                ForEach(AppTab.pill, id: \.self) { item in
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                ForEach(AppTab.allCases, id: \.self) { item in
+                    let on = tab == item
                     Button {
                         tab = item
                     } label: {
-                        Image(systemName: item.symbol)
-                            .symbolVariant(tab == item ? .fill : .none)
-                            .font(.system(size: 20, weight: .medium))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background {
-                                if tab == item {
-                                    Capsule().fill(.primary.opacity(0.08))
-                                }
-                            }
-                            .contentShape(.capsule)
+                        VStack(spacing: 2) {
+                            Image(systemName: item.symbol)
+                                .font(.system(size: 18, weight: .medium))
+                                .frame(height: 22)
+                            Text(item.title)
+                                .font(.caption2.weight(on ? .semibold : .regular))
+                        }
+                        .foregroundStyle(on ? Color.pyroBlue : Color.ink3)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(on ? Color.panelHigh : Color.clear, in: .rect(cornerRadius: 12))
+                        .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(item.title)
-                    .accessibilityAddTraits(tab == item ? .isSelected : [])
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            .padding(5)
-            .pyroGlass(in: .capsule)
-            .animation(.snappy, value: tab)
+            .padding(4)
+            .background(Color.panel, in: .rect(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.line))
+            .animation(.easeOut(duration: 0.15), value: tab)
 
-            CircleButton(label: "Ask Pyro", isOn: false, action: onPyro) {
+            Button(action: onPyro) {
                 PyroFace()
                     .frame(width: 26, height: 26)
-            }
-        }
-    }
-}
-
-/// The three buttons under the menu: settings · Ask Pyro · close.
-private struct MenuBar: View {
-    var onSettings: () -> Void
-    var onPyro: () -> Void
-    var onClose: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            CircleButton(label: "Settings", isOn: false, action: onSettings) {
-                Image(systemName: "gearshape.fill")
-            }
-            Button(action: onPyro) {
-                HStack(spacing: 10) {
-                    PyroFace().frame(width: 24, height: 24)
-                    Text("Ask Pyro").font(.headline)
-                }
-                .padding(.horizontal, 22)
-                .frame(height: 54)
-                .contentShape(.capsule)
+                    .frame(width: 56, height: 56)
+                    .background(Color.panel, in: .rect(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.line))
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .pyroGlass(in: .capsule)
-
-            CircleButton(label: "Close menu", isOn: false, action: onClose) {
-                Image(systemName: "xmark")
-            }
+            .accessibilityLabel("Ask Pyro")
         }
-    }
-}
-
-private struct CircleButton<Content: View>: View {
-    var label: String
-    var isOn: Bool
-    var action: () -> Void
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        Button(action: action) {
-            content
-                .font(.system(size: 20, weight: .medium))
-                .frame(width: 54, height: 54)
-                .background {
-                    if isOn { Circle().fill(.primary.opacity(0.08)) }
-                }
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .pyroGlass(in: .circle)
-        .accessibilityLabel(label)
     }
 }
 
@@ -179,24 +138,11 @@ struct PyroFace: View {
         Image("PyroLogo")
             .resizable()
             .scaledToFit()
-            .foregroundStyle(.primary)
             .accessibilityHidden(true)
     }
 }
 
-// MARK: - Shared helpers
-
 extension View {
-    /// Liquid Glass where the platform has it, a normal material elsewhere.
-    @ViewBuilder
-    func pyroGlass<S: Shape>(in shape: S) -> some View {
-        #if os(visionOS)
-        self.background(.regularMaterial, in: shape)
-        #else
-        self.glassEffect(.regular.interactive(), in: shape)
-        #endif
-    }
-
     @ViewBuilder
     func inlineTitle() -> some View {
         #if os(iOS)
@@ -205,19 +151,6 @@ extension View {
         self
         #endif
     }
-
-    @ViewBuilder
-    func hideNavBar() -> some View {
-        #if os(iOS)
-        self.toolbar(.hidden, for: .navigationBar)
-        #else
-        self
-        #endif
-    }
-}
-
-extension Color {
-    static let pyroSheet = Color("SheetBackground")
 }
 
 #Preview {

@@ -1,228 +1,198 @@
 import SwiftUI
 
-/// Direct robot controls. Right now it runs in demo mode;
-/// once the robot is on Wi-Fi, PyroStore switches to HTTPRobotLink.
+/// Direct robot controls. Every button goes through PyroStore, which shows a
+/// "Can't control Pyro right now" toast until the robot is paired and online.
 struct ControlView: View {
     @Environment(PyroStore.self) private var store
+    @Binding var showPairing: Bool
     @State private var confirmBlanket = false
     @State private var stopTaps = 0
 
     var body: some View {
+        @Bindable var store = store
+
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    connectionBanner
-                    cameraPanel
-                    drivePad
-                    speedPanel
-                    stationsPanel
-                    blanketPanel
-                    activityPanel
+            VStack(spacing: 0) {
+                // Always on screen: what Pyro is doing + the one stop button.
+                VStack(spacing: 12) {
+                    StatusLine()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        stopTaps += 1
+                        store.emergencyStop()
+                    } label: {
+                        Label("Stop Pyro", systemImage: "stop.fill")
+                            .font(.headline)
+                    }
+                    .buttonStyle(.pyro(.danger))
+                    .sensoryFeedback(.warning, trigger: stopTaps)
                 }
-                .padding()
-            }
-            .navigationTitle("Control")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Stop", systemImage: "stop.fill", role: .destructive) { stop() }
-                        .tint(.red)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+
+                ScrollView {
+                    VStack(spacing: 12) {
+                        if !store.canControl { notReadyPanel }
+                        if store.manualStop && store.canControl { stopIsOnPanel }
+                        cameraPanel
+                        drivePanel
+                        blanketPanel
+                        stationsPanel
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                Button(action: stop) {
-                    Label("Emergency stop", systemImage: "stop.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 34)
+            .pyroScreen("Control")
+            .sheet(isPresented: $confirmBlanket) {
+                BlanketConfirmSheet(place: "the fire Pyro is facing") {
+                    confirmBlanket = false
+                    store.deployBlanket()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .controlSize(.large)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-                .sensoryFeedback(.warning, trigger: stopTaps)
-            }
-            .confirmationDialog(
-                "Lay the fire blanket at the \(store.zone.rawValue)?",
-                isPresented: $confirmBlanket,
-                titleVisibility: .visible
-            ) {
-                Button("Yes, lay the blanket", role: .destructive) { store.deployBlanket() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Only for a small, contained fire like a pan fire. Make sure nobody's hands are in the way. For a bigger fire, use the extinguisher and call 911.")
+                .presentationDetents([.height(340)])
             }
         }
     }
 
-    private func stop() {
-        stopTaps += 1
-        store.emergencyStop()
-    }
+    // MARK: Panels
 
-    // MARK: Sections
-
-    private var connectionBanner: some View {
-        HStack(spacing: 12) {
-            Image(systemName: store.isConnected ? "wifi" : "wifi.slash")
-                .font(.title3)
-                .foregroundStyle(store.isConnected ? .green : .orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.isConnected ? "Connected to PyroBot" : "Demo mode")
+    private var notReadyPanel: some View {
+        Panel {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pyro isn't ready")
                     .font(.headline)
-                Text(store.isConnected
-                     ? store.robotAddress
-                     : "The robot isn't connected yet. Buttons show what will happen.")
+                    .foregroundStyle(Color.ink)
+                Text(store.notReadyReason)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.ink2)
+                if case .failed(let why) = store.link {
+                    Text(why)
+                        .font(.footnote)
+                        .foregroundStyle(Color.ink3)
+                }
             }
-            Spacer(minLength: 0)
+            switch store.link {
+            case .notPaired:
+                Button("Pair the robot") { showPairing = true }
+                    .buttonStyle(.pyro(.primary))
+            case .failed:
+                HStack(spacing: 8) {
+                    Button("Try again") { store.connect() }
+                        .buttonStyle(.pyro(.primary))
+                    Button("Pair again") { showPairing = true }
+                        .buttonStyle(.pyro(.quiet))
+                }
+            case .connecting, .connected:
+                EmptyView()
+            }
         }
-        .padding()
-        .background(.background.secondary, in: .rect(cornerRadius: 20))
-        .accessibilityElement(children: .combine)
+    }
+
+    private var stopIsOnPanel: some View {
+        Panel {
+            Text("Stop is on. Pyro won't move until it's cleared.")
+                .font(.subheadline)
+                .foregroundStyle(Color.ink)
+            Button(store.role == .supervisor ? "Clear the stop" : "Only a supervisor can clear the stop") {
+                store.clearStop()
+            }
+            .buttonStyle(.pyro(.quiet))
+        }
     }
 
     private var cameraPanel: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(.black.gradient)
-            ContentUnavailableView {
-                Label("Camera coming soon", systemImage: "video.slash")
-            } description: {
-                Text("Pyro's live view will show here.")
+        ZStack {
+            Color.panel
+            if let frame = store.cameraFrame, let image = Image(jpeg: frame) {
+                image
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                VStack(spacing: 6) {
+                    Image(systemName: "video.slash")
+                        .font(.system(size: 18))
+                    Text(store.canControl ? "Waiting for the camera" : "No camera feed")
+                        .font(.footnote)
+                }
+                .foregroundStyle(Color.ink3)
             }
-            .foregroundStyle(.white)
-
-            Label(store.mode.rawValue, systemImage: store.mode.symbol)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .pyroGlass(in: .capsule)
-                .padding(12)
         }
         .aspectRatio(16 / 9, contentMode: .fit)
-        .accessibilityElement(children: .combine)
+        .clipShape(.rect(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.line))
+        .accessibilityLabel(store.cameraFrame == nil ? "No camera feed" : "Live camera from Pyro")
     }
 
-    private var drivePad: some View {
-        Panel(title: "Drive") {
-            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+    private var drivePanel: some View {
+        @Bindable var store = store
+        return Panel(title: "Drive · hold an arrow") {
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 GridRow {
-                    Color.clear.frame(width: 1, height: 1)
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                     DriveButton(direction: .forward)
-                    Color.clear.frame(width: 1, height: 1)
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 }
                 GridRow {
                     DriveButton(direction: .left)
-                    Button(action: stop) {
-                        Image(systemName: "stop.fill")
-                            .font(.title2)
-                            .frame(width: 64, height: 64)
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.circle)
-                    .tint(.red)
-                    .accessibilityLabel("Stop")
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                     DriveButton(direction: .right)
                 }
                 GridRow {
-                    Color.clear.frame(width: 1, height: 1)
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                     DriveButton(direction: .back)
-                    Color.clear.frame(width: 1, height: 1)
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 }
             }
             .frame(maxWidth: .infinity)
+
+            StepPicker(options: DriveSpeed.allCases.map { ($0.rawValue, $0) }, selection: $store.speed)
+                .accessibilityLabel("Speed")
         }
     }
 
-    private var speedPanel: some View {
-        @Bindable var store = store
-        return Panel(title: "Speed") {
-            HStack {
-                Image(systemName: "tortoise").foregroundStyle(.secondary)
-                Slider(value: $store.speed, in: 0.1...1.0)
-                    .accessibilityLabel("Speed")
-                    .accessibilityValue("\(Int(store.speed * 100)) percent")
-                Image(systemName: "hare").foregroundStyle(.secondary)
+    @ViewBuilder
+    private var blanketPanel: some View {
+        let laid = store.blanketLoaded == false
+        Panel(title: "Fire blanket") {
+            Text(laid
+                 ? "The blanket is down. Is the fire out?"
+                 : "Only for a small, contained fire like a pan fire. A person confirms every time.")
+                .font(.subheadline)
+                .foregroundStyle(Color.ink2)
+
+            if laid {
+                HStack(spacing: 8) {
+                    Button("Yes, it's out") { store.confirmFireOut(true) }
+                        .buttonStyle(.pyro(.primary))
+                    Button("Not yet") { store.confirmFireOut(false) }
+                        .buttonStyle(.pyro(.quiet))
+                }
+            } else {
+                Button {
+                    if store.canControl { confirmBlanket = true } else { store.deployBlanket() }
+                } label: {
+                    Label("Lay the fire blanket", systemImage: "flame")
+                }
+                .buttonStyle(.pyro(.accent))
             }
-            Text("Keep it slow in a busy kitchen.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 
     private var stationsPanel: some View {
-        Panel(title: "Go to a station") {
+        Panel(title: "Send Pyro") {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ForEach(Zone.allCases) { zone in
-                        let here = store.zone == zone
-                        Button {
-                            store.go(to: zone)
-                        } label: {
-                            Label(zone.rawValue, systemImage: zone.symbol)
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .tint(here ? Color.accentColor : Color.secondary)
-                        .accessibilityAddTraits(here ? .isSelected : [])
+                        Button(zone.rawValue) { store.go(to: zone) }
+                            .buttonStyle(.pyro(.quiet, fullWidth: false))
                     }
                 }
             }
-            HStack {
-                Button("Patrol", systemImage: "figure.walk.motion") { store.startPatrol() }
-                Spacer()
-                Button("Dock", systemImage: "bolt.batteryblock") { store.dock() }
-            }
-            .buttonStyle(.bordered)
-        }
-    }
-
-    private var blanketPanel: some View {
-        Panel(title: "Fire blanket arm") {
-            HStack(spacing: 12) {
-                Image(systemName: store.armDeployed ? "flame.circle.fill" : "flame.circle")
-                    .font(.largeTitle)
-                    .foregroundStyle(.orange)
-                    .contentTransition(.symbolEffect(.replace))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.armDeployed ? "Blanket is down" : "Arm is ready")
-                        .font(.headline)
-                    Text("A person must confirm before the arm moves.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            if store.armDeployed {
-                Button("Put the arm away", systemImage: "arrow.uturn.backward") { store.retractArm() }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Button(role: .destructive) {
-                    confirmBlanket = true
-                } label: {
-                    Label("Lay fire blanket…", systemImage: "flame")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-                .controlSize(.large)
-            }
-        }
-    }
-
-    private var activityPanel: some View {
-        Panel(title: "Activity") {
-            if let error = store.lastError {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-            }
-            ForEach(Array(store.activity.prefix(6).enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Button("Patrol") { store.startPatrol() }
+                    .buttonStyle(.pyro(.quiet))
+                Button("Back to dock") { store.dock() }
+                    .buttonStyle(.pyro(.quiet))
             }
         }
     }
@@ -230,43 +200,91 @@ struct ControlView: View {
 
 // MARK: - Pieces
 
-private struct Panel<Content: View>: View {
-    var title: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.headline)
-            content
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 20))
-    }
-}
-
+/// Press and hold to drive; let go to stop.
 private struct DriveButton: View {
     @Environment(PyroStore.self) private var store
     var direction: DriveDirection
-    @State private var taps = 0
+    @State private var pressing = false
 
     var body: some View {
-        Button {
-            taps += 1
-            store.drive(direction)
-        } label: {
-            Image(systemName: direction.symbol)
-                .font(.title2.weight(.semibold))
-                .frame(width: 64, height: 64)
+        Image(systemName: direction.symbol)
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(pressing ? Color.white : Color.ink)
+            .frame(width: 76, height: 64)
+            .background(pressing ? Color.pyroBlue : Color.panelHigh, in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line))
+            .contentShape(.rect)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard !pressing else { return }
+                        pressing = true
+                        store.startDriving(direction)
+                    }
+                    .onEnded { _ in
+                        pressing = false
+                        store.stopDriving()
+                    }
+            )
+            .sensoryFeedback(.impact(weight: .light), trigger: pressing) { _, new in new }
+            .accessibilityElement()
+            .accessibilityLabel("Drive \(direction.rawValue)")
+            .accessibilityHint("Drives for half a second")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                store.startDriving(direction)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    store.stopDriving()
+                }
+            }
+    }
+}
+
+/// Our own confirm screen before the arm moves (not the stock action sheet).
+struct BlanketConfirmSheet: View {
+    var place: String
+    var onConfirm: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Lay the fire blanket?")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color.ink)
+            Text("Pyro will lower its arm over \(place). Only for a small, contained fire like a pan fire. Keep hands clear. For a bigger fire, use the extinguisher, get everyone out and call 911.")
+                .font(.subheadline)
+                .foregroundStyle(Color.ink2)
+            Spacer(minLength: 0)
+            Button(action: onConfirm) {
+                Label("Yes, lay the blanket", systemImage: "flame")
+            }
+            .buttonStyle(.pyro(.accent))
+            Button("Cancel") { dismiss() }
+                .buttonStyle(.pyro(.quiet))
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
-        .sensoryFeedback(.impact(weight: .light), trigger: taps)
-        .accessibilityLabel("Drive \(direction.rawValue)")
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.panel.ignoresSafeArea())
+        .presentationBackground(Color.panel)
+    }
+}
+
+extension Image {
+    /// Builds an image from the robot's JPEG camera frame.
+    init?(jpeg data: Data) {
+        #if canImport(UIKit)
+        guard let image = UIImage(data: data) else { return nil }
+        self.init(uiImage: image)
+        #elseif canImport(AppKit)
+        guard let image = NSImage(data: data) else { return nil }
+        self.init(nsImage: image)
+        #else
+        return nil
+        #endif
     }
 }
 
 #Preview {
-    ControlView().environment(PyroStore())
+    ControlView(showPairing: .constant(false)).environment(PyroStore())
 }

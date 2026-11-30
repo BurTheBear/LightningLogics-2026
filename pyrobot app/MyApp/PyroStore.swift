@@ -11,49 +11,25 @@ enum Zone: String, CaseIterable, Identifiable {
     case dish = "Dish"
 
     var id: String { rawValue }
-
-    var symbol: String {
-        switch self {
-        case .grill: "flame"
-        case .fryers: "frying.pan"
-        case .stove: "stove"
-        case .prep: "fork.knife"
-        case .dish: "drop"
-        }
-    }
-}
-
-enum RobotMode: String {
-    case patrolling = "Patrolling"
-    case idle = "Idle"
-    case moving = "Moving"
-    case manual = "Manual control"
-    case docked = "Charging"
-    case stopped = "Stopped"
-
-    var symbol: String {
-        switch self {
-        case .patrolling: "figure.walk.motion"
-        case .idle: "pause.circle"
-        case .moving: "location.north.line"
-        case .manual: "gamecontroller"
-        case .docked: "bolt.fill"
-        case .stopped: "stop.circle"
-        }
-    }
 }
 
 struct Incident: Identifiable {
-    enum Kind: String { case fire = "Fire", smoke = "Smoke" }
+    enum Kind: String { case fire = "Fire", smoke = "Smoke", stop = "Stop", info = "Note" }
 
     let id = UUID()
     var kind: Kind
-    var zone: Zone
+    var place: String
     var date: Date
     var note: String
+    var isSample = false
 
-    var symbol: String { kind == .fire ? "flame.fill" : "smoke.fill" }
-    var tint: Color { kind == .fire ? .orange : .gray }
+    var tint: Color {
+        switch kind {
+        case .fire: .pyroOrange
+        case .stop: .stopRed
+        case .smoke, .info: .ink3
+        }
+    }
 }
 
 struct ChatMessage: Identifiable, Equatable {
@@ -76,46 +52,28 @@ enum DriveDirection: String, CaseIterable {
         case .right: "chevron.right"
         }
     }
+
+    /// Server drive command: throttle -1…1 (back/forward), steer -1…1 (left/right).
+    var throttle: Double { self == .forward ? 1 : (self == .back ? -1 : 0) }
+    var steer: Double { self == .right ? 1 : (self == .left ? -1 : 0) }
 }
 
-// MARK: - Robot link (the part that will talk to the real robot later)
-
-/// One command sent to the robot. This becomes JSON, e.g.
-/// `{ "action": "drive", "direction": "left", "speed": 0.4, "timestamp": ... }`.
-/// Agree the final shape with Abhi (AI ASSISTANT folder) and Vivan (HARDWARE).
-struct RobotCommand: Codable, Equatable {
-    var action: String          // drive, stop, goto, dock, patrol, deploy_blanket, retract_arm
-    var direction: String? = nil
-    var zone: String? = nil
-    var speed: Double? = nil
-    var timestamp = Date.now
-}
-
-protocol RobotLink {
-    func send(_ command: RobotCommand) async throws
-}
-
-/// Pretends to be the robot so the app works before the hardware is ready.
-struct DemoRobotLink: RobotLink {
-    func send(_ command: RobotCommand) async throws {
-        try await Task.sleep(for: .milliseconds(150))
+enum DriveSpeed: String, CaseIterable, Identifiable {
+    case slow = "Slow", normal = "Normal", fast = "Fast"
+    var id: String { rawValue }
+    /// Server `speedLimit` (it clamps to 0.2…1.0).
+    var limit: Double {
+        switch self {
+        case .slow: 0.3
+        case .normal: 0.5
+        case .fast: 0.8
+        }
     }
 }
 
-/// Sends commands to the robot over Wi-Fi: POST http://<address>/command
-/// Not used yet — switch to it once the robot runs a small web server.
-struct HTTPRobotLink: RobotLink {
-    var baseURL: URL
-
-    func send(_ command: RobotCommand) async throws {
-        var request = URLRequest(url: baseURL.appending(path: "command"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        request.httpBody = try encoder.encode(command)
-        _ = try await URLSession.shared.data(for: request)
-    }
+enum Sensitivity: String, CaseIterable, Identifiable {
+    case low = "Low", medium = "Medium", high = "High"
+    var id: String { rawValue }
 }
 
 enum StaffRole: String, CaseIterable, Identifiable {
@@ -124,109 +82,326 @@ enum StaffRole: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum LinkState: Equatable {
+    case notPaired
+    case connecting
+    case connected
+    case failed(String)
+}
+
 // MARK: - App state
 
 @Observable
 final class PyroStore {
-    // Robot
-    var mode: RobotMode = .patrolling
-    var zone: Zone = .grill
-    var battery: Double = 0.82
-    var speed: Double = 0.4
-    var armDeployed = false
-    var isConnected = false
-    var robotAddress = "192.168.1.50"
-    var activity: [String] = ["Started patrol at the grill"]
-    var lastError: String?
+    // Connection
+    var pairing: Pairing? = Pairing.load()
+    var link: LinkState = .notPaired
+    var roverOnline = false
+    var isSimulator = false
+
+    // Live robot state (from server telemetry)
+    var manualStop = false
+    var roverStatus: String?
+    var batteryPct: Int?
+    var fireActive = false
+    var confidence: Double?
+    var blanketLoaded: Bool?
+    var cameraFrame: Data?   // latest JPEG from the robot camera
+
+    // Controls
+    var speed: DriveSpeed = .slow
+    var awaitingBlanketToken = false
 
     // Settings
     var role: StaffRole = .supervisor
-    var alertSensitivity = 0.6
     var notificationsOn = true
+    var sensitivity: Sensitivity = .medium {
+        didSet { if link == .connected { command("sensitivity", ["level": sensitivity.rawValue.lowercased()]) } }
+    }
 
-    // Kitchen
+    // Kitchen history
     var incidents: [Incident] = [
-        Incident(kind: .smoke, zone: .fryers, date: .now.addingTimeInterval(-60 * 47),
-                 note: "Light smoke from fryer 2. Cleared on its own."),
-        Incident(kind: .fire, zone: .grill, date: .now.addingTimeInterval(-60 * 60 * 26),
-                 note: "Small pan fire. Blanket laid after chef confirmed."),
+        Incident(kind: .smoke, place: "Fryers", date: .now.addingTimeInterval(-60 * 47),
+                 note: "Light smoke from fryer 2. Cleared on its own.", isSample: true),
+        Incident(kind: .fire, place: "Grill", date: .now.addingTimeInterval(-60 * 60 * 26),
+                 note: "Small pan fire. Blanket laid after the chef confirmed.", isSample: true),
     ]
-    var activeAlert: Incident?
 
     // Chat
     var messages: [ChatMessage] = [
-        ChatMessage(sender: .pyro, text: "Hi, I'm Pyro. I watch the kitchen for fire and smoke. Ask me anything, or tell me where to go.")
+        ChatMessage(sender: .pyro, text: "I'm Pyro. I watch the kitchen for fire and smoke. Ask me how the kitchen is, or tell me what to do.")
     ]
     var isPyroTyping = false
 
-    var kitchenIsClear: Bool { activeAlert == nil }
+    // On-screen toast
+    var toast: Toast?
 
-    private var link: RobotLink { DemoRobotLink() }
+    private let socket = RobotSocket()
+    private var driveTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
+
+    init() {
+        socket.onMessage = { [weak self] in self?.handle($0) }
+        socket.onClose = { [weak self] in self?.socketClosed() }
+        if pairing != nil { connect() }
+    }
+
+    // MARK: Status
+
+    /// The robot can be driven only when the server is reached *and* the rover is online.
+    var canControl: Bool { link == .connected && roverOnline }
+
+    var kitchenIsClear: Bool { !fireActive }
+
+    /// Why controls don't work yet, in plain words.
+    var notReadyReason: String {
+        switch link {
+        case .notPaired: "Pyro isn't paired yet. Pair it in Settings."
+        case .connecting: "Still connecting to Pyro."
+        case .failed: "The robot server is offline."
+        case .connected: roverOnline ? "" : "The server is on, but the rover isn't connected."
+        }
+    }
+
+    /// The fixed-width status line.
+    var statusText: String {
+        switch link {
+        case .notPaired: return "not paired"
+        case .connecting: return "connecting to \(pairing?.host ?? "server")"
+        case .failed: return "offline"
+        case .connected:
+            guard roverOnline else { return "server on · rover off" }
+            if manualStop { return "stopped · stop is on" }
+            if fireActive {
+                return confidence.map { "fire seen · \(Int($0))%" } ?? "fire seen"
+            }
+            var parts = [readable(roverStatus) ?? "ready"]
+            if let batteryPct { parts.append("battery \(batteryPct)%") }
+            if isSimulator { parts.append("sim") }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    var statusColor: Color {
+        guard canControl else { return link == .connecting ? .pyroBlue : .ink3 }
+        if manualStop { return .stopRed }
+        if fireActive { return .pyroOrange }
+        return .okGreen
+    }
+
+    private func readable(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty, raw != "disconnected" else { return nil }
+        return raw.replacingOccurrences(of: "_", with: " ")
+    }
+
+    // MARK: Pairing
+
+    func pair(_ new: Pairing) {
+        pairing = new
+        new.save()
+        connect()
+    }
+
+    func connect() {
+        guard let pairing, let url = pairing.socketURL else {
+            link = .notPaired
+            return
+        }
+        link = .connecting
+        roverOnline = false
+        socket.connect(to: url)
+    }
+
+    func forgetRobot() {
+        socket.disconnect()
+        Pairing.forget()
+        pairing = nil
+        link = .notPaired
+        roverOnline = false
+        cameraFrame = nil
+    }
+
+    private func socketClosed() {
+        let wasConnected = link == .connected
+        roverOnline = false
+        stopDriveLoop()
+        link = .failed(wasConnected
+            ? "Lost the connection to the robot server."
+            : "Couldn't connect. Check the address and code, and that the phone is on the same Wi-Fi as the laptop.")
+    }
 
     // MARK: Robot commands
 
-    func drive(_ direction: DriveDirection) {
-        mode = .manual
-        send(RobotCommand(action: "drive", direction: direction.rawValue, speed: speed),
-             log: "Drive \(direction.rawValue)")
+    /// Every control goes through here. Until Pyro is ready, it shows a toast and does nothing.
+    @discardableResult
+    private func ensureCanControl() -> Bool {
+        guard canControl else {
+            show(Toast(title: "Can't control Pyro right now", detail: notReadyReason))
+            return false
+        }
+        return true
     }
 
+    private func command(_ cmd: String, _ extra: [String: Any] = [:]) {
+        var message: [String: Any] = ["type": "command", "cmd": cmd]
+        message.merge(extra) { _, new in new }
+        socket.send(message)
+    }
+
+    /// Hold-to-drive: re-sends the drive command every 200 ms while the button is held.
+    /// The server brakes on its own if nothing arrives for 650 ms (dead-man switch).
+    func startDriving(_ direction: DriveDirection) {
+        guard ensureCanControl() else { return }
+        guard !manualStop else {
+            show(Toast(title: "Stop is on", detail: "Clear the stop before driving."))
+            return
+        }
+        stopDriveLoop()
+        let speed = speed.limit
+        driveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.command("drive", ["throttle": direction.throttle, "steer": direction.steer, "speedLimit": speed])
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    func stopDriving() {
+        guard driveTask != nil else { return }
+        stopDriveLoop()
+        command("stop")
+    }
+
+    private func stopDriveLoop() {
+        driveTask?.cancel()
+        driveTask = nil
+    }
+
+    /// Big red stop. Works as soon as the server is reached, even without the rover.
     func emergencyStop() {
-        mode = .stopped
-        send(RobotCommand(action: "stop"), log: "Emergency stop")
+        stopDriveLoop()
+        guard link == .connected else {
+            show(Toast(title: "Can't control Pyro right now",
+                       detail: "\(notReadyReason) Use the stop switch on the robot."))
+            return
+        }
+        manualStop = true
+        command("estop", ["reason": "Stop pressed in the iPhone app"])
     }
 
+    func clearStop() {
+        guard ensureCanControl() else { return }
+        guard role == .supervisor else {
+            show(Toast(title: "Ask a supervisor", detail: "Only a supervisor can clear the stop."))
+            return
+        }
+        command("clear_estop")
+    }
+
+    /// Only call this after a person confirmed on screen. Asks the server for a one-time
+    /// confirm token first, then sends the deploy command with it (see `handle`).
+    func deployBlanket() {
+        guard ensureCanControl() else { return }
+        awaitingBlanketToken = true
+        socket.send(["type": "request_confirm_token", "action": "deploy_blanket"])
+    }
+
+    func confirmFireOut(_ isOut: Bool) {
+        guard ensureCanControl() else { return }
+        command("confirm_extinguished", ["extinguished": isOut])
+    }
+
+    /// Planned (rover v2): go to a station, patrol, dock. The rover doesn't support these yet.
     func go(to zone: Zone) {
-        mode = .moving
-        self.zone = zone
-        send(RobotCommand(action: "goto", zone: zone.rawValue.lowercased()), log: "Heading to \(zone.rawValue)")
+        guard ensureCanControl() else { return }
+        command("goto", ["zone": zone.rawValue.lowercased()])
     }
 
     func startPatrol() {
-        mode = .patrolling
-        send(RobotCommand(action: "patrol"), log: "Started patrol")
+        guard ensureCanControl() else { return }
+        command("patrol")
     }
 
     func dock() {
-        mode = .docked
-        send(RobotCommand(action: "dock"), log: "Returning to dock")
+        guard ensureCanControl() else { return }
+        command("dock")
     }
 
-    /// Only call this after a person has confirmed on screen.
-    func deployBlanket() {
-        armDeployed = true
-        send(RobotCommand(action: "deploy_blanket", zone: zone.rawValue.lowercased()),
-             log: "Fire blanket laid at \(zone.rawValue) (confirmed by staff)")
-    }
+    // MARK: Server messages
 
-    func retractArm() {
-        armDeployed = false
-        send(RobotCommand(action: "retract_arm"), log: "Arm put away")
-    }
-
-    func simulateSmokeAlert() {
-        let alert = Incident(kind: .smoke, zone: .fryers, date: .now, note: "Smoke spotted by the camera.")
-        activeAlert = alert
-        incidents.insert(alert, at: 0)
-        go(to: .fryers)
-    }
-
-    func clearAlert() {
-        activeAlert = nil
-        activity.insert("Alert marked safe", at: 0)
-    }
-
-    private func send(_ command: RobotCommand, log: String) {
-        activity.insert(log, at: 0)
-        if activity.count > 20 { activity.removeLast() }
-        let link = link
-        Task {
-            do {
-                try await link.send(command)
-                lastError = nil
-            } catch {
-                lastError = "Couldn't reach the robot."
+    private func handle(_ msg: [String: Any]) {
+        switch msg["type"] as? String {
+        case "hello":
+            link = .connected
+            if let status = msg["status"] as? [String: Any] { apply(status: status) }
+            show(Toast(title: roverOnline ? "Pyro is connected" : "Server connected",
+                       detail: roverOnline ? nil : "Waiting for the rover to come online."))
+        case "status":
+            if let status = msg["status"] as? [String: Any] { apply(status: status) }
+        case "telemetry":
+            if let t = msg["telemetry"] as? [String: Any] { apply(telemetry: t) }
+            if let stop = msg["manualStop"] as? Bool { manualStop = stop }
+        case "alert":
+            if let alert = msg["alert"] as? [String: Any] { add(alert: alert) }
+        case "camera_frame":
+            if let b64 = msg["data"] as? String, let data = Data(base64Encoded: b64) {
+                cameraFrame = data
             }
+        case "confirm_token":
+            guard awaitingBlanketToken else { return }
+            awaitingBlanketToken = false
+            if let token = msg["token"] as? String {
+                command("deploy_blanket", ["confirmationToken": token])
+            } else {
+                show(Toast(title: "Blanket not laid", detail: msg["error"] as? String))
+            }
+        case "command_ack":
+            if msg["ok"] as? Bool == false {
+                show(Toast(title: "Pyro didn't do that", detail: msg["error"] as? String))
+            }
+        default:
+            break
+        }
+    }
+
+    private func apply(status: [String: Any]) {
+        roverOnline = status["roverConnected"] as? Bool ?? false
+        manualStop = status["manualStop"] as? Bool ?? false
+        isSimulator = (status["roverInfo"] as? [String: Any])?["isSimulator"] as? Bool ?? false
+        if let t = status["telemetry"] as? [String: Any] { apply(telemetry: t) }
+        if !roverOnline { cameraFrame = nil }
+    }
+
+    private func apply(telemetry t: [String: Any]) {
+        roverStatus = t["status"] as? String
+        batteryPct = (t["batteryPct"] as? Double).map { Int($0.rounded()) }
+        fireActive = t["fireActive"] as? Bool ?? false
+        confidence = t["confidence"] as? Double
+        blanketLoaded = t["blanketLoaded"] as? Bool
+    }
+
+    private func add(alert: [String: Any]) {
+        let level = alert["level"] as? String ?? "info"
+        let kind: Incident.Kind = switch level {
+        case "fire", "deploy": .fire
+        case "estop": .stop
+        default: .info
+        }
+        guard kind != .info else { return }
+        incidents.removeAll(where: \.isSample)
+        incidents.insert(Incident(kind: kind, place: "Kitchen", date: .now,
+                                  note: alert["title"] as? String ?? "Pyro alert"), at: 0)
+    }
+
+    // MARK: Toast
+
+    func show(_ new: Toast) {
+        toast = new
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
         }
     }
 
@@ -238,7 +413,7 @@ final class PyroStore {
         messages.append(ChatMessage(sender: .user, text: clean))
         isPyroTyping = true
         Task {
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await Task.sleep(for: .milliseconds(600))
             messages.append(ChatMessage(sender: .pyro, text: reply(to: clean)))
             isPyroTyping = false
         }
@@ -248,53 +423,53 @@ final class PyroStore {
         messages = [messages[0]]
     }
 
-    /// Simple built-in answers. Later this can call the team's AI assistant API instead.
+    /// Simple built-in answers. Later this can call the team's AI assistant instead.
     private func reply(to text: String) -> String {
         let t = text.lowercased()
         let words = Set(t.split(whereSeparator: { !$0.isLetter }).map(String.init))
 
-        if let zone = Zone.allCases.first(where: { t.contains($0.rawValue.lowercased()) }),
-           t.contains("go") || t.contains("send") || t.contains("check") || t.contains("move") {
-            go(to: zone)
-            return "On my way to the \(zone.rawValue.lowercased()). I'll tell you if I see any fire or smoke."
+        // Anything that moves the robot: refuse with a toast until Pyro is ready.
+        let control: (action: () -> Void, done: String)? = {
+            if t.contains("stop") || t.contains("freeze") {
+                return (emergencyStop, "Stopped. I won't move until a supervisor clears the stop.")
+            }
+            if let zone = Zone.allCases.first(where: { t.contains($0.rawValue.lowercased()) }),
+               t.contains("go") || t.contains("send") || t.contains("check") || t.contains("move") {
+                return ({ self.go(to: zone) }, "Heading to the \(zone.rawValue.lowercased()).")
+            }
+            if t.contains("dock") || t.contains("charge") { return (dock, "Heading back to my dock.") }
+            if t.contains("patrol") { return (startPatrol, "Starting my patrol.") }
+            if words.contains("drive") || t.contains("forward") || t.contains("turn") {
+                return ({ self.ensureCanControl() }, "Use the Control tab and hold an arrow to drive me.")
+            }
+            return nil
+        }()
+        if let control {
+            let wasReady = canControl || (link == .connected && t.contains("stop"))
+            control.action()
+            return wasReady ? control.done : "I can't control the robot right now. \(notReadyReason)"
         }
-        if t.contains("stop") || t.contains("freeze") {
-            emergencyStop()
-            return "Stopped. I won't move until you tell me to."
-        }
-        if t.contains("dock") || t.contains("charge") {
-            dock()
-            return "Heading back to my dock to charge."
-        }
-        if t.contains("patrol") {
-            startPatrol()
-            return "Starting my patrol around every station."
-        }
+
         if t.contains("blanket") || t.contains("put out") || t.contains("extinguish") {
-            return "I can lay my fire blanket over a small, contained fire like a pan fire. For safety, a person has to confirm it on the Control tab first. For anything bigger, use the kitchen extinguisher and call 911."
+            return "I lay my fire blanket over a small, contained fire like a pan fire. A person has to confirm it on the Control tab first. For anything bigger, use the extinguisher and call 911."
         }
         if t.contains("spill") || t.contains("mop") {
             return "I only handle fire and smoke. Spills are still a job for the team."
         }
         if t.contains("battery") {
-            return "My battery is at \(Int(battery * 100))%."
+            return batteryPct.map { "My battery is at \($0)%." } ?? "I can't read my battery right now. \(notReadyReason)"
         }
         if t.contains("clear") || t.contains("safe") || t.contains("status") || words.contains("ok") || words.contains("okay") {
-            if let alert = activeAlert {
-                return "Not yet: there's \(alert.kind.rawValue.lowercased()) at the \(alert.zone.rawValue.lowercased()). I'm checking it now."
-            }
-            return "The kitchen is clear. No fire or smoke right now. I'm \(mode.rawValue.lowercased()) near the \(zone.rawValue.lowercased())."
-        }
-        if t.contains("where") {
-            return "I'm at the \(zone.rawValue.lowercased()), \(mode.rawValue.lowercased())."
+            guard canControl else { return "I can't see the kitchen right now. \(notReadyReason)" }
+            return fireActive ? "No. I can see fire. Check the Control tab now." : "The kitchen is clear. No fire right now."
         }
         if t.contains("last") || t.contains("history") || t.contains("tonight") {
             guard let last = incidents.first else { return "No events yet." }
-            return "Last event: \(last.kind.rawValue.lowercased()) at the \(last.zone.rawValue.lowercased()), \(last.date.formatted(.relative(presentation: .named))). \(last.note)"
+            return "Last event: \(last.kind.rawValue.lowercased()) at the \(last.place.lowercased()), \(last.date.formatted(.relative(presentation: .named))). \(last.note)"
         }
         if !words.isDisjoint(with: ["hi", "hello", "hey", "yo", "sup"]) {
-            return "Hey! Want me to check a station?"
+            return "Hey. Want to know if the kitchen is clear?"
         }
-        return "I can check if the kitchen is clear, go to a station (like \"go to the grill\"), stop, patrol, or dock. What do you need?"
+        return "I can tell you if the kitchen is clear, stop, go to a station (\"go to the grill\"), patrol or dock."
     }
 }
