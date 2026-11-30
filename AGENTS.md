@@ -51,7 +51,7 @@ LightningLogics-2026/
 | [`WEB APP (PRANAV)/`](WEB%20APP%20%28PRANAV%29/AGENTS.md) | **Pranav** | Next.js frontend + web app (supervisor & chef dashboards, settings, UI) |
 | [`WEB APP (PRANAV)/AI ASSISTANT (ABHI)/`](WEB%20APP%20%28PRANAV%29/AI%20ASSISTANT%20%28ABHI%29/AGENTS.md) | **Abhi** | The AI assistant that links the robot and the web app; shared message formats/APIs between parts |
 | [`PRESENTATION (ABHI)/`](PRESENTATION%20%28ABHI%29/AGENTS.md) | **Abhi** (+ Shreyansh's demo video) | Pitch deck, demo script, **Shreyansh's demo video**, judging notes |
-| `pyrobot app/` | **Pranav** | iPhone app (Xcode / SwiftUI) for PyroBot — early starter project |
+| `pyrobot app/` | **Pranav** | iPhone app (Xcode / SwiftUI) to control PyroBot: Home, Control, Events, Pyro chat. Talks to the robot through the Pyro Connect server (see §5) |
 
 **Deploys:** the live website on Vercel is built **only from `WEB APP (PRANAV)/`**, the folder Vercel recognizes as the project. Anything the site needs (including Shreyansh's 3D homepage, in `WEB APP (PRANAV)/hero-site/`) must live inside it.
 
@@ -101,19 +101,26 @@ Rules:
 4. **Don't edit another person's folder** unless the task needs it — and say so in your reply.
 5. You can guess who is asking from the folder they're in or what they're asking about; tailor the answer to that person's part.
 
-## 5. How the parts talk to each other (starting plan — change as we build)
+## 5. How the parts talk to each other
 
 ```
- Camera ──► AI VISION ──(detection event)──► AI ASSISTANT ◄──► WEB APP (supervisor / chef)
-                                                  │
-                                                  ▼
-                                              HARDWARE (robot)
+ iPhone app (pyrobot app/) ─┐                                          ┌─ motors (4 wheels)
+                            ├─ WebSocket ─► Pyro Connect server ◄─ WebSocket ─ rover (UNO Q) ─┼─ blanket arm servo
+ Web dashboard ─────────────┘  operator     (team laptop, :8787)     rover                  └─ camera ─► AI VISION
+                                                  ▲
+                                       AI ASSISTANT (chat relay)
 ```
 
-Suggested detection event (JSON), owned in `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/`:
+- **Full spec: [`HARDWARE (VIVAN)/ROBOT-LINK.md`](HARDWARE%20%28VIVAN%29/ROBOT-LINK.md)** — every command (`drive`, `stop`, `estop`, `clear_estop`, `deploy_blanket` + one-time confirm token, `confirm_extinguished`, …), every message back, and the rover's safety duties. Change it there first, then the server and both apps in the same commit.
+- **Server:** `WEB APP (PRANAV)/hero-site/server/index.mjs`. **Rover client:** `…/server/uno_q_client.py`. **Simulated rover:** `…/server/roverSimulator.mjs`.
+- **Quick pair:** `cd "WEB APP (PRANAV)/hero-site" && npm run pair` (add `-- --sim` for the fake rover). It prints a QR code; scan it with the iPhone Camera and the app opens already paired (`pyrobot://pair?host=…&code=…`).
+- **Until the rover is online, the apps don't pretend:** every control shows a "Can't control Pyro right now" toast.
+- Safety rules in the link: drive is hold-to-move with a 650 ms dead-man brake, the stop latches until a supervisor clears it, and the blanket only deploys after a person confirms (never automatically).
+
+Detection event (JSON) from AI VISION, carried inside a fire `alert`:
 
 ```json
-{ "type": "fire | smoke | spill", "confidence": 0.92, "zone": "grill", "timestamp": "2026-11-27T18:00:00Z" }
+{ "type": "fire | smoke", "confidence": 0.92, "zone": "grill", "timestamp": "2026-11-27T18:00:00Z" }
 ```
 
 ## 6. Staying in sync (5 people + their agents work at the same time)

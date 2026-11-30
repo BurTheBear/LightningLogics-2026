@@ -11,4 +11,6 @@ Guidelines:
 - Keep a `PARTS.md` with every part, pin, and wiring note.
 - The fire-blanket arm must have a manual stop and must not deploy without a confirmed detection and a person tapping confirm.
 - No water: the arm replaced the old water-shooter idea (water spreads grease fires).
-- Receive commands using the shared message format defined in `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/`.
+- **Robot link spec: [`ROBOT-LINK.md`](ROBOT-LINK.md)** — how the iPhone app and web dashboard control the robot (WebSocket via the Pyro Connect server), every command and message, quick pairing (`npm run pair`), and what the rover code must do (650 ms dead-man brake, physical E-stop, blanket only on a person's confirm, no auto-deploy, telemetry ≥ 2×/s).
+- The board is the **Arduino UNO Q** (Linux side runs `WEB APP (PRANAV)/hero-site/server/uno_q_client.py`; MCU side drives motors and the arm servo over serial).
+- Detection events inside alerts use the shared format in root `AGENTS.md` §5; agree changes with Abhi (integrator).
