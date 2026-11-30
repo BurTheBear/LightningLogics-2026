@@ -139,11 +139,11 @@ struct ControlView: View {
         @Bindable var store = store
         return Panel(title: "Speed") {
             HStack {
-                Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
+                Image(systemName: "tortoise").foregroundStyle(.secondary)
                 Slider(value: $store.speed, in: 0.1...1.0)
                     .accessibilityLabel("Speed")
                     .accessibilityValue("\(Int(store.speed * 100)) percent")
-                Image(systemName: "hare.fill").foregroundStyle(.secondary)
+                Image(systemName: "hare").foregroundStyle(.secondary)
             }
             Text("Keep it slow in a busy kitchen.")
                 .font(.footnote)

@@ -118,6 +118,12 @@ struct HTTPRobotLink: RobotLink {
     }
 }
 
+enum StaffRole: String, CaseIterable, Identifiable {
+    case supervisor = "Supervisor"
+    case chef = "Chef"
+    var id: String { rawValue }
+}
+
 // MARK: - App state
 
 @Observable
@@ -132,6 +138,11 @@ final class PyroStore {
     var robotAddress = "192.168.1.50"
     var activity: [String] = ["Started patrol at the grill"]
     var lastError: String?
+
+    // Settings
+    var role: StaffRole = .supervisor
+    var alertSensitivity = 0.6
+    var notificationsOn = true
 
     // Kitchen
     var incidents: [Incident] = [

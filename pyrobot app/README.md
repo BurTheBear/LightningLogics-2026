@@ -2,18 +2,24 @@
 
 SwiftUI app for PyroBot. Open `Untitled Project.xcodeproj` in Xcode and press Run.
 
-## Tabs
-- **Home** – is the kitchen clear, where Pyro is, battery, recent fire/smoke events, quick actions.
-- **Pyro** – chat with the assistant ("Is the kitchen clear?", "Go to the grill", "Return to dock").
+## Screens
+Floating bottom bar: **Search** (left circle) · **Home / Events / Control / Menu** (pill) · **Pyro** (right circle, opens the chat).
+- **Home** – dark header with live status, swipeable stats and a 7/30-day chart; white sheet below with tips, setup checklist, quick actions, recent events.
+- **Events** – every fire/smoke event, filter by type.
 - **Control** – drive the robot, set speed, send it to a station, lay the fire blanket (always asks a person to confirm first), emergency stop.
+- **Menu** – full list of places with fold-out sections; bottom row is Settings · Ask Pyro · Close.
+- **Search** – find stations, actions and events.
+- **Pyro chat** – ask "Is the kitchen clear?", "Go to the grill", "Return to dock".
+- **Settings** – role (supervisor/chef), alerts, sensitivity, robot address.
 
 ## Files
 | File | What it does |
 |---|---|
 | `MyApp/PyroStore.swift` | All app data, Pyro's built-in chat answers, and robot commands |
-| `MyApp/ContentView.swift` | The tab bar |
-| `MyApp/HomeView.swift` | Home tab |
-| `MyApp/ChatView.swift` | Chat tab |
+| `MyApp/ContentView.swift` | Floating bottom bar, menu bar, Pyro face |
+| `MyApp/HomeView.swift` | Home screen (header, chart, cards) |
+| `MyApp/OtherViews.swift` | Events, Menu, Search, Settings |
+| `MyApp/ChatView.swift` | Pyro chat |
 | `MyApp/ControlView.swift` | Robot control tab |
 
 ## Hooking up the real robot later

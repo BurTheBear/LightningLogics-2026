@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(PyroStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
 
@@ -45,6 +46,9 @@ struct ChatView: View {
             .navigationTitle("Pyro")
             .inlineTitle()
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("New chat", systemImage: "square.and.pencil") { store.newChat() }
                         .disabled(store.messages.count <= 1)
