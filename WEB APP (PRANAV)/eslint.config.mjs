@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     // Built copy of Shreyansh's site (scripts/build-site.mjs):
     "public/**",
     ".site-dist/**",
+    "hero-site/**",
   ]),
 ]);
 

@@ -1,0 +1,752 @@
+/* ==========================================================================
+   PyroBot 4WD — Lazy AI Action Film Cinema Overlay (SPEC §1.10, §3.11)
+   Loaded on demand via actionFilmPlayer.ts · Machined Obsidian Glass · Token-only
+   ========================================================================== */
+
+.action-film-overlay {
+  --af-obsidian: color-mix(in srgb, color-mix(in srgb, var(--bg) 72%, var(--surface)) 92%, transparent);
+  --af-obsidian-strong: color-mix(in srgb, color-mix(in srgb, var(--bg) 68%, var(--surface)) 96%, transparent);
+  --af-obsidian-well: color-mix(in srgb, var(--bg) 56%, var(--surface));
+  --af-bezel-edge: color-mix(in srgb, var(--ink) 15%, transparent);
+  --af-hairline: color-mix(in srgb, var(--ink) 10%, transparent);
+  --af-hairline-subtle: color-mix(in srgb, var(--ink) 6.5%, transparent);
+  --af-catchlight: color-mix(in srgb, var(--ink) 11%, transparent);
+  --af-catchlight-soft: color-mix(in srgb, var(--ink) 7%, transparent);
+  --af-surface-elev: color-mix(in srgb, var(--ink) 4.5%, transparent);
+  --af-surface-hover: color-mix(in srgb, var(--ink) 9%, transparent);
+  --af-surface-hover-strong: color-mix(in srgb, var(--ink) 13.5%, transparent);
+  --af-ink-label: color-mix(in srgb, var(--ink) 56%, var(--ink-muted));
+  --af-ink-caption: color-mix(in srgb, var(--ink) 88%, var(--ink-muted));
+  --af-scrim: color-mix(in srgb, var(--bg) 86%, transparent);
+  --film-top: clamp(9rem, 36dvh - 7.2rem, 13.5rem);
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  display: grid;
+  place-items: center;
+  padding: var(--film-top) var(--page-gutter) clamp(1rem, 2.5dvh, 2rem);
+  background: var(--af-scrim);
+  -webkit-backdrop-filter: blur(20px) saturate(115%);
+  backdrop-filter: blur(20px) saturate(115%);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.36s var(--ease-out-expo), visibility 0.36s linear;
+}
+
+.action-film-overlay.is-visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.action-stage:has(.action-film-overlay.is-visible) .action-header::before {
+  opacity: 0;
+}
+
+.action-stage.is-visible .action-film-overlay.is-visible {
+  pointer-events: auto;
+}
+
+/* ---------- Visibility & State Icon Toggles ---------- */
+
+.film-mute-btn .film-icon-unmuted,
+.film-mute-btn[aria-pressed="false"] .film-icon-muted,
+.film-icon-pause,
+.is-playing .film-icon-play,
+.film-beat-notch[data-beat-tick="1"],
+#btn-film-to-3d.cta-pill::before {
+  display: none;
+}
+
+.action-film-video,
+.film-mute-btn[aria-pressed="false"] .film-icon-unmuted,
+.is-playing .film-icon-pause {
+  display: block;
+}
+
+/* ---------- Zero-Specificity Layout & Control Primitives ---------- */
+
+:where(.action-film-card, .film-scrubber-wrap) {
+  display: flex;
+  flex-direction: column;
+}
+
+:where(.film-topbar, .action-film-footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+:where(.film-topbar-left, .film-topbar-actions, .film-beat-btn) {
+  display: inline-flex;
+  align-items: center;
+}
+
+:where(.film-topbar-btn, .film-mute-btn, .film-close-btn, .film-play-btn),
+#btn-film-to-3d.cta-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:where(.film-topbar-btn, .film-mute-btn, .film-close-btn, .film-play-btn, .film-beat-btn),
+#btn-film-to-3d.cta-pill {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+}
+
+:where(
+  .film-topbar-eyebrow,
+  .film-timecode,
+  .film-topbar-btn,
+  .film-mute-btn,
+  .film-close-btn,
+  .film-beat-btn
+) {
+  font-size: var(--text-floor);
+  font-weight: 500;
+}
+
+:where(.film-topbar-eyebrow, .film-beat-btn) {
+  color: var(--af-ink-label);
+}
+
+:is(.film-timecode, .film-speed-btn, .film-scrub-tooltip, .film-scrub-time, .film-beat-time) {
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.film-topbar-btn, .film-mute-btn, .film-close-btn, .film-beat-btn, #btn-film-to-3d.cta-pill):active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* ---------- Cinema Card Shell & Fullscreen ---------- */
+
+.action-film-card {
+  width: min(50rem, 78vw, calc((100dvh - var(--film-top) - 7.5rem) * 16 / 9));
+  max-width: calc(100vw - 2 * var(--page-gutter));
+  max-height: calc(100dvh - var(--film-top) - 1rem);
+  gap: clamp(0.5rem, 2.5dvh - 0.625rem, 0.75rem);
+  padding: clamp(0.75rem, 2.5dvh - 0.375rem, 1rem);
+  border: 1px solid var(--af-bezel-edge);
+  border-radius: var(--radius-panel);
+  background: var(--af-obsidian);
+  box-shadow:
+    inset 0 1px 0 var(--af-catchlight),
+    inset 0 -1px 0 color-mix(in srgb, var(--bg) 56%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--bg) 68%, transparent),
+    0 28px 72px color-mix(in srgb, var(--bg) 72%, transparent),
+    0 6px 18px color-mix(in srgb, var(--bg) 44%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
+  color: var(--ink);
+  transform: translate3d(0, 12px, 0);
+  transition: transform 0.36s var(--ease-out-expo);
+}
+
+.action-film-overlay.is-visible .action-film-card {
+  transform: translate3d(0, 0, 0);
+}
+
+.action-film-card:fullscreen {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  padding: 1.5rem 2rem;
+  justify-content: center;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.action-film-card:fullscreen::backdrop {
+  background: var(--bg);
+}
+
+.action-film-card:fullscreen .action-film-frame {
+  width: min(100%, calc((100dvh - 12rem) * 16 / 9));
+  margin-inline: auto;
+}
+
+/* ---------- Topbar & Transport Controls ---------- */
+
+.film-topbar {
+  gap: clamp(0.5rem, 2.5dvh - 0.625rem, 0.75rem);
+  padding: 0 0.125rem;
+}
+
+.film-topbar-left {
+  gap: 0.5rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.film-topbar-eyebrow {
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.film-topbar-actions {
+  gap: clamp(0.25rem, 2.5dvh - 0.875rem, 0.5rem);
+  flex-shrink: 0;
+}
+
+.film-timecode {
+  padding-inline: 0.25rem;
+  color: var(--af-ink-caption);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+:is(.film-topbar-btn, .film-mute-btn, .film-close-btn) {
+  gap: 0.5rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-chip);
+  background-color: var(--af-obsidian-well);
+  box-shadow:
+    inset 0 0 0 1px var(--af-hairline),
+    inset 0 1px 0 var(--af-catchlight-soft);
+  color: var(--af-ink-caption);
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s var(--ease-out-expo),
+    color 0.2s var(--ease-out-expo),
+    box-shadow 0.2s var(--ease-out-expo),
+    transform 0.14s var(--ease-out-expo);
+}
+
+.film-bar-play-btn.is-playing {
+  background-color: var(--af-surface-hover);
+  color: var(--ink);
+}
+
+.film-speed-btn {
+  min-width: 2.75rem;
+  padding: 0 0.5rem;
+}
+
+.film-close-btn {
+  min-width: 2rem;
+  padding: 0 0.5rem;
+}
+
+:is(.film-topbar-btn, .film-mute-btn, .film-close-btn) svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+:is(.film-topbar-btn, .film-mute-btn, .film-close-btn):hover {
+  background-color: var(--af-surface-hover-strong);
+  box-shadow:
+    inset 0 0 0 1px var(--af-bezel-edge),
+    inset 0 1px 0 var(--af-catchlight);
+  color: var(--ink);
+}
+
+/* ---------- 16:9 Video Frame, Poster Veil & Center Play Button ---------- */
+
+.action-film-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background-color: var(--bg);
+  box-shadow:
+    0 0 0 1px var(--af-hairline),
+    0 10px 28px color-mix(in srgb, var(--bg) 56%, transparent);
+  cursor: pointer;
+}
+
+.action-film-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background-color: var(--bg);
+}
+
+.film-poster-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background-color: transparent;
+  pointer-events: none;
+  opacity: 1;
+  will-change: opacity;
+}
+
+.film-poster-veil.is-loaded {
+  background-color: var(--bg);
+}
+
+.film-play-btn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  width: 4rem;
+  height: 4rem;
+  padding: 0;
+  border: 1px solid var(--af-bezel-edge);
+  border-radius: 50%;
+  background-color: var(--af-obsidian);
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 var(--af-catchlight),
+    0 12px 32px color-mix(in srgb, var(--bg) 68%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+  transform: translate3d(-50%, -50%, 0) scale(1);
+  transition:
+    opacity 0.24s var(--ease-out-expo),
+    transform 0.26s var(--ease-out-expo),
+    background-color 0.2s var(--ease-out-expo),
+    border-color 0.2s var(--ease-out-expo),
+    color 0.2s var(--ease-out-expo);
+}
+
+.film-play-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.film-icon-play {
+  transform: translateX(1px);
+}
+
+.film-play-btn.is-playing {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-50%, -50%, 0) scale(0.92);
+}
+
+.action-film-frame:hover .film-play-btn,
+.film-play-btn:is(:hover, :focus-visible) {
+  border-color: var(--ink);
+  background-color: var(--ink);
+  color: var(--bg);
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(-50%, -50%, 0) scale(1.04);
+}
+
+/* ---------- Timeline Scrubber, Playhead Progress Hairline & Preview Tooltip ---------- */
+
+.film-scrubber-wrap {
+  position: relative;
+  justify-content: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 1rem;
+  padding-top: 0.375rem;
+}
+
+.film-progress-track {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--ink) 16%, transparent);
+  cursor: pointer;
+  touch-action: none;
+  transition: background-color 0.16s var(--ease-out-expo);
+}
+
+.film-progress-track:is(:hover, .is-dragging, :focus-visible) {
+  background-color: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+.film-progress-track:focus-visible {
+  outline-offset: 6px;
+}
+
+.film-progress-track::before {
+  content: "";
+  position: absolute;
+  inset: -10px 0;
+}
+
+.film-progress-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--ink);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.film-progress-thumb {
+  position: absolute;
+  top: 50%;
+  left: var(--film-progress, 0%);
+  z-index: 3;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg);
+  background-color: var(--ink);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 32%, transparent),
+    0 2px 6px color-mix(in srgb, var(--bg) 68%, transparent);
+  pointer-events: none;
+  opacity: 0.96;
+  transform: translate3d(-50%, -50%, 0) scale(0.92);
+  transition: opacity 0.16s ease, transform 0.18s var(--ease-out-expo);
+}
+
+.film-progress-track:is(:hover, .is-dragging) .film-progress-thumb {
+  opacity: 1;
+  transform: translate3d(-50%, -50%, 0) scale(1.16);
+}
+
+.film-progress-hover {
+  position: absolute;
+  inset-block: -5px;
+  left: var(--hover-x, 0%);
+  z-index: 2;
+  width: 1px;
+  background-color: color-mix(in srgb, var(--ink) 68%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, 0, 0);
+  transition: opacity 0.14s var(--ease-out-expo);
+}
+
+.film-progress-track:is(:hover, .is-hovering) .film-progress-hover {
+  opacity: 1;
+  visibility: visible;
+}
+
+.film-beat-notch {
+  position: absolute;
+  inset-block: -3px;
+  z-index: 2;
+  width: 1px;
+  margin-left: -0.5px;
+  background-color: color-mix(in srgb, var(--ink) 44%, transparent);
+  pointer-events: none;
+  transition: transform 0.14s var(--ease-out-expo), background-color 0.14s ease;
+}
+
+.film-beat-notch.is-passed {
+  background-color: color-mix(in srgb, var(--ink) 78%, transparent);
+}
+
+.film-beat-notch.is-snapped {
+  background-color: var(--ink);
+  transform: scaleY(1.65);
+}
+
+.film-scrub-tooltip {
+  position: absolute;
+  bottom: calc(100% + 0.75rem);
+  left: var(--scrub-x, 0%);
+  z-index: 5;
+  padding: 0.3125rem 0.625rem;
+  border: 1px solid var(--af-bezel-edge);
+  border-radius: var(--radius-chip);
+  background-color: var(--af-obsidian-strong);
+  box-shadow:
+    inset 0 1px 0 var(--af-catchlight),
+    0 10px 24px color-mix(in srgb, var(--bg) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(135%);
+  color: var(--ink);
+  font-size: var(--text-floor);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(-50%, 4px, 0);
+  transition:
+    opacity 0.16s var(--ease-out-expo),
+    transform 0.18s var(--ease-out-expo),
+    visibility 0.16s linear;
+}
+
+.film-scrub-tooltip.is-visible,
+.film-progress-track:is(:hover, .is-dragging) .film-scrub-tooltip:not([hidden]):not(:empty) {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.film-scrub-beat {
+  font-weight: 500;
+  opacity: 0.78;
+  margin-left: 0.25em;
+}
+
+/* ---------- Story Beat Selector (1 Detect / 2 Auto-deploy / 3 Smother) ---------- */
+
+.film-beats {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.25rem;
+  border-radius: var(--radius-card);
+  background-color: var(--af-obsidian-well);
+  box-shadow: inset 0 0 0 1px var(--af-hairline-subtle);
+}
+
+.film-beat-flip-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: var(--radius-chip);
+  background-color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink-bright) 32%, transparent),
+    0 2px 8px color-mix(in srgb, var(--bg) 42%, transparent);
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  opacity: 0;
+}
+
+.film-beat-btn {
+  position: relative;
+  z-index: 1;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.75rem;
+  border-radius: var(--radius-chip);
+  background-color: transparent;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    background-color 0.2s var(--ease-out-expo),
+    color 0.2s var(--ease-out-expo),
+    transform 0.14s var(--ease-out-expo);
+}
+
+.film-beat-btn:hover {
+  background-color: var(--af-surface-hover);
+  color: var(--ink);
+}
+
+.film-beat-btn.is-active,
+.film-beat-btn.is-active:hover,
+.film-speed-btn:is(.is-active, [aria-pressed="true"]),
+.film-fullscreen-btn[aria-pressed="true"] {
+  background-color: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.film-speed-btn:is(.is-active, [aria-pressed="true"]),
+.film-fullscreen-btn[aria-pressed="true"] {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink-bright) 30%, transparent);
+}
+
+.film-beat-time {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: var(--text-floor);
+  opacity: 0.78;
+}
+
+.film-beat-btn.is-active .film-beat-time {
+  color: var(--bg);
+  opacity: 0.74;
+}
+
+/* ---------- Footer Caption & Secondary Return Control ---------- */
+
+.action-film-footer {
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  padding-top: clamp(0.5rem, 2dvh - 0.35rem, 0.75rem);
+  border-top: 1px solid var(--af-hairline);
+}
+
+.action-film-footer .action-film-caption {
+  flex: 1 1 20rem;
+  min-width: 0;
+  max-width: 62ch;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  color: var(--af-ink-caption);
+  text-wrap: pretty;
+}
+
+/* Override pill radius on secondary return control so ONLY primary CTA is a pill (SPEC §3.11) */
+#btn-film-to-3d.cta-pill {
+  flex-shrink: 0;
+  height: auto;
+  min-height: 40px;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-chip);
+  background-color: var(--ink);
+  color: var(--bg);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink-bright) 30%, transparent),
+    0 4px 12px color-mix(in srgb, var(--bg) 42%, transparent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  transition: background-color 0.2s var(--ease-out-expo), transform 0.14s var(--ease-out-expo);
+}
+
+#btn-film-to-3d.cta-pill:hover {
+  background-color: color-mix(in srgb, var(--ink) 88%, transparent);
+}
+
+/* ---------- Desktop & Short-Viewport Framing ---------- */
+
+@media (min-width: 961px) {
+  .action-stage:has(.action-film-overlay.is-visible) .action-header {
+    transform: translate3d(-1.5rem, 0, 0);
+  }
+
+  #action-stage:has(.action-film-overlay.is-visible) .action-mode-switcher {
+    background: color-mix(in srgb, color-mix(in srgb, var(--bg) 72%, var(--surface)) 92%, transparent);
+    border-color: color-mix(in srgb, var(--ink) 15%, transparent);
+    box-shadow:
+      inset 0 1px 0 var(--hairline-top),
+      inset 0 -1px 0 color-mix(in srgb, var(--bg) 52%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--bg) 64%, transparent),
+      var(--shadow-panel);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    backdrop-filter: blur(22px) saturate(140%);
+  }
+}
+
+@media (max-height: 760px) {
+  .action-stage:has(.action-film-overlay.is-visible) .action-header {
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 0;
+    transform: none;
+  }
+}
+
+/* ---------- Mobile & Tablet Post-Index Cascade Harmony (<= 960px) ---------- */
+
+@media screen and (max-width: 960px) {
+  .action-film-overlay,
+  .action-film-overlay.is-visible {
+    position: static;
+    inset: auto;
+    display: block;
+    width: 100%;
+    max-height: calc(100dvh - var(--mobile-hud-h, 56px) - 72px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0;
+    transform: none;
+  }
+
+  .action-stage.is-visible .action-film-overlay.is-visible {
+    pointer-events: auto;
+  }
+
+  .action-film-card {
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+  }
+
+  :is(.film-topbar, .film-topbar-actions) {
+    flex-wrap: wrap;
+  }
+
+  .film-progress-track::before {
+    inset: -20px 0;
+  }
+
+  .film-beats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :is(.film-topbar-btn, .film-mute-btn, .film-beat-btn, #btn-film-to-3d) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  #btn-film-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media screen and (min-width: 768px) and (max-width: 960px) and (min-height: 521px) {
+  .film-beats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Reduced Motion, High Contrast & Forced Colors ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .action-film-overlay,
+  .action-film-overlay *,
+  .action-film-overlay *::before,
+  .action-film-overlay *::after {
+    transition: opacity 0.2s ease;
+    animation: none;
+  }
+
+  .action-film-card {
+    transform: none;
+  }
+
+  .film-beat-notch.is-snapped {
+    transition: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .action-film-card {
+    border-color: var(--line-strong);
+  }
+
+  .film-progress-track {
+    background-color: color-mix(in srgb, var(--ink) 32%, transparent);
+  }
+
+  .action-film-footer .action-film-caption {
+    color: var(--ink);
+  }
+}
+
+@media (forced-colors: active) {
+  .action-film-card,
+  .film-scrub-tooltip {
+    border: 1px solid CanvasText;
+  }
+
+  .film-progress-fill,
+  .film-progress-thumb,
+  .film-beat-flip-pill {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+}

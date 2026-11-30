@@ -1,4 +1,4 @@
-// Builds Shreyansh's PyroBot website (../TempShreyansh, Vite) and places it at the
+// Builds Shreyansh's PyroBot website (./hero-site, a copy of ../TempShreyansh; Vite) and places it at the
 // root of this Next.js site, so one deploy serves both:
 //   /            → his 3D showcase (index.html)
 //   /connect.html, /talk.html → his other pages
@@ -8,7 +8,7 @@
 // link is added to his nav, mobile nav and footer.
 //
 // Runs automatically before `npm run dev` and `npm run build`. It skips the rebuild
-// when nothing in ../TempShreyansh changed since the last run.
+// when nothing in ./hero-site changed since the last run.
 //
 // Fallback: if his site can't be built (for example on the deploy server), this
 // never fails the whole deploy. It logs the error and puts a small homepage at
@@ -18,13 +18,14 @@ import fs from "node:fs";
 import path from "node:path";
 
 const here = process.cwd();
-const siteDir = path.resolve(here, "..", "TempShreyansh");
+// Built from the copy INSIDE this folder (deploys only see this folder). See sync-hero-site.mjs.
+const siteDir = path.resolve(here, "hero-site");
 const distDir = path.resolve(here, ".site-dist");
 const publicDir = path.resolve(here, "public");
 const stampFile = path.join(distDir, ".stamp");
 
 if (!fs.existsSync(path.join(siteDir, "index.html"))) {
-  console.warn("[site] ../TempShreyansh not found — using the fallback homepage.");
+  console.warn("[site] ./hero-site not found — using the fallback homepage.");
   writeFallbackHome();
   process.exit(0);
 }
