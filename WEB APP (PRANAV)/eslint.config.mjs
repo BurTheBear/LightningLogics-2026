@@ -18,6 +18,7 @@ const eslintConfig = defineConfig([
     "public/**",
     ".site-dist/**",
     "hero-site/**",
+    "hero-built/**",
   ]),
 ]);
 

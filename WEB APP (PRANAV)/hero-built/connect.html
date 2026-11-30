@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#07080A" />
+<meta name="color-scheme" content="dark" />
+<title>Connect your Pyro — Live Camera, Alerts &amp; E-Stop</title>
+<meta
+name="description"
+content="Connect your Pyro fire-blanket rover: live camera feed, real-time fire alerts with autonomous straight-arm deployment above 80% confidence, and instant emergency stop."
+/>
+<link
+rel="preload"
+as="font"
+type="font/woff2"
+href="./fonts/archivo-variable-latin.woff2"
+crossorigin
+/>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+<script type="module" crossorigin src="./assets/connect-CirLNqW1.js"></script>
+<link rel="modulepreload" crossorigin href="./assets/preload-helper-B5U0W3t5.js">
+<link rel="stylesheet" crossorigin href="./assets/connect-CoPBNFA4.css">
+</head>
+<body class="connect-body">
+<a class="skip-link" href="#connect-main">Skip to live camera and safety console</a>
+<header class="console-header" id="connect-header">
+<div class="console-header-left">
+<a class="console-brand" href="./index.html" aria-label="Pyro, return to showcase">
+<span class="console-brand-mark" aria-hidden="true">
+<svg width="16" height="19" viewBox="0 0 28 32" fill="none" aria-hidden="true" focusable="false">
+<path
+d="M14 2.5C14 2.5 22.8 10.8 22.8 19.2C22.8 24.3 18.9 28.8 14 28.8C9.1 28.8 5.2 24.3 5.2 19.2C5.2 14.4 8.5 9.8 11.4 6.5C11.1 9.8 12.8 11.7 14 12.7C14 8.8 14 2.5 14 2.5Z"
+fill="currentColor"
+/>
+<path
+d="M14 16.2C14 16.2 17.5 19.4 17.5 22.2C17.5 24.2 15.9 25.8 14 25.8C12.1 25.8 10.5 24.2 10.5 22.2C10.5 19.4 14 16.2 14 16.2Z"
+fill="#FF6A1A"
+/>
+</svg>
+</span>
+<span class="console-brand-name" translate="no">Pyro</span>
+</a>
+<nav class="console-nav" aria-label="Primary navigation">
+<a class="console-nav-link" href="./index.html">Showcase</a>
+<a href="./talk.html" class="console-nav-link header-back-link" id="nav-talk-pyro">Talk to Pyro</a>
+<a href="/dashboard" class="nav-pill nav-pill--connect" id="nav-dashboard">Dashboard</a>
+</nav>
+</div>
+<div class="header-instruments">
+<div
+class="header-status-pill"
+id="rover-status-pill"
+data-state="offline"
+role="status"
+aria-live="polite"
+>
+<span class="connect-status-dot" id="rover-status-dot" aria-hidden="true"></span>
+<span id="rover-status-label">Offline</span>
+</div>
+<button
+type="button"
+class="estop-round estop-round--header"
+id="btn-connect-estop"
+aria-pressed="false"
+aria-label="Emergency stop"
+>
+<span class="estop-cap">E-stop</span>
+</button>
+</div>
+</header>
+<main class="console-main" id="connect-main">
+<h1 class="sr-only">Connect your Pyro — Live Camera, Alerts and Emergency Stop</h1>
+<section
+class="startup-strip"
+id="connect-guide-bar"
+aria-label="Rover connection and simulator"
+>
+<div class="startup-strip-left">
+<ol class="startup-steps" aria-label="Connection steps">
+<li class="startup-step" id="step-backend" data-state="idle">
+<span class="startup-step-dot" aria-hidden="true"></span>
+<span>1. Backend</span>
+</li>
+<li class="startup-step" id="step-rover" data-state="idle">
+<span class="startup-step-dot" aria-hidden="true"></span>
+<span>2. Rover</span>
+</li>
+<li class="startup-step" id="step-camera" data-state="idle">
+<span class="startup-step-dot" aria-hidden="true"></span>
+<span>3. Camera</span>
+</li>
+</ol>
+</div>
+<div class="startup-strip-right">
+<button type="button" class="console-btn console-btn--primary" id="btn-sim-toggle">
+Try the simulator
+</button>
+<details class="console-advanced" id="connect-advanced">
+<summary class="console-advanced-summary">Advanced</summary>
+<div class="console-advanced-body">
+<div class="advanced-fields">
+<div class="advanced-field">
+<label class="console-field-label" for="backend-ws-url">Backend WebSocket</label>
+<input
+type="url"
+id="backend-ws-url"
+class="console-input"
+value="ws://127.0.0.1:8787/ws?role=operator"
+placeholder="ws://127.0.0.1:8787/ws?role=operator"
+autocomplete="off"
+spellcheck="false"
+inputmode="url"
+/>
+</div>
+<div class="advanced-field advanced-field--code">
+<label class="console-field-label" for="pairing-code-input">Pairing code</label>
+<input
+type="text"
+id="pairing-code-input"
+class="console-input"
+placeholder="Optional pairing code"
+autocomplete="off"
+spellcheck="false"
+/>
+</div>
+<div class="advanced-actions">
+<button type="button" class="console-btn" id="btn-ws-toggle">Connect</button>
+<button type="button" class="console-btn" id="btn-serial-connect">
+USB-C serial E-stop
+</button>
+</div>
+</div>
+<div class="advanced-cmd">
+<span>Physical UNO Q rover command</span>
+<code id="rover-cli-cmd">python server/uno_q_client.py --ws ws://127.0.0.1:8787/ws?role=rover</code>
+</div>
+</div>
+</details>
+</div>
+</section>
+<div class="console-workspace console-chassis">
+<section class="camera-stage" aria-label="Live rover camera">
+<div class="camera-edge-bar camera-edge-bar--top">
+<div class="camera-edge-status">
+<span
+class="camera-fire-pill"
+id="camera-fire-pill"
+data-state="offline"
+role="status"
+aria-live="assertive"
+>
+No live feed
+</span>
+</div>
+<div class="camera-edge-switches">
+<div class="console-seg" role="group" aria-label="Camera view mode">
+<button
+type="button"
+class="console-seg-btn"
+data-vision-mode="rgb"
+aria-pressed="false"
+>
+RGB
+</button>
+<button
+type="button"
+class="console-seg-btn"
+data-vision-mode="thermal"
+aria-pressed="false"
+>
+Thermal
+</button>
+<button
+type="button"
+class="console-seg-btn is-active"
+data-vision-mode="detection"
+aria-pressed="true"
+>
+Detection
+</button>
+</div>
+<div
+class="console-seg"
+id="palette-group"
+role="group"
+aria-label="Thermal palette"
+hidden
+>
+<button
+type="button"
+class="console-seg-btn is-active"
+data-thermal-palette="ironbow"
+aria-pressed="true"
+>
+Ironbow
+</button>
+<button
+type="button"
+class="console-seg-btn"
+data-thermal-palette="white_hot"
+aria-pressed="false"
+>
+White hot
+</button>
+<button
+type="button"
+class="console-seg-btn"
+data-thermal-palette="arctic"
+aria-pressed="false"
+>
+Arctic
+</button>
+</div>
+<div class="camera-sim-actions">
+<button
+type="button"
+class="console-btn console-btn--xs"
+id="btn-ignite-test"
+hidden
+disabled
+>
+Test fire
+</button>
+<button
+type="button"
+class="console-btn console-btn--xs"
+id="btn-reload-blanket"
+hidden
+disabled
+>
+Reset
+</button>
+</div>
+</div>
+</div>
+<div
+class="fire-alert-banner"
+id="fire-alert-banner"
+data-state="fire"
+role="alert"
+aria-live="assertive"
+hidden
+>
+<span class="fire-alert-banner-tag" aria-hidden="true">Fire alert</span>
+<p class="fire-alert-banner-summary" id="fire-alert-summary">
+Autonomous straight-arm deploy activates automatically above 80% fire confidence.
+</p>
+</div>
+<div class="camera-viewport" id="camera-viewport">
+<div class="sim-camera-host" id="sim-camera-host" hidden></div>
+<img
+id="camera-feed-img"
+class="camera-feed-img"
+width="640"
+height="360"
+alt="Live camera feed from connected Pyro rover"
+hidden
+/>
+<svg
+class="camera-reticle"
+viewBox="0 0 640 360"
+preserveAspectRatio="none"
+aria-hidden="true"
+focusable="false"
+>
+<path class="reticle-corner" d="M18 36V18H36" />
+<path class="reticle-corner" d="M604 18H622V36" />
+<path class="reticle-corner" d="M18 324V342H36" />
+<path class="reticle-corner" d="M604 342H622V324" />
+<rect
+id="camera-det-box"
+class="camera-det-box"
+x="240"
+y="120"
+width="160"
+height="120"
+rx="2"
+fill="none"
+hidden
+/>
+</svg>
+<div class="camera-empty" id="camera-empty">
+<p class="camera-empty-title">No live camera feed</p>
+<p class="camera-empty-copy">
+Click <strong>Try the simulator</strong> above to preview autonomous fire detection,
+or open <strong>Advanced</strong> to connect your Pyro.
+</p>
+</div>
+</div>
+</section>
+<aside class="safety-column" aria-label="Fire status, emergency stop, and live alerts">
+<section
+class="fire-status-card"
+id="fire-status-card"
+data-state="offline"
+aria-labelledby="fire-status-heading"
+aria-live="assertive"
+>
+<div class="safety-card-head">
+<h2 class="safety-eyebrow" id="fire-status-heading">Fire status</h2>
+<span class="freshness-badge" id="freshness-label" role="status">Offline</span>
+</div>
+<div class="fire-status-display">
+<span class="fire-status-dot" id="fire-status-dot" aria-hidden="true"></span>
+<p class="fire-status-headline" id="fire-status-headline">No fire detected</p>
+</div>
+<p class="fire-status-copy" id="fire-status-copy">
+Autonomous straight-arm deploy activates automatically above 80% fire confidence.
+</p>
+</section>
+<section
+class="estop-module"
+id="estop-module"
+data-state="ready"
+aria-labelledby="estop-module-heading"
+>
+<h2 class="safety-eyebrow" id="estop-module-heading">Emergency stop</h2>
+<button
+type="button"
+class="estop-round estop-round--deck"
+id="btn-deck-estop"
+aria-pressed="false"
+aria-label="Emergency stop — halt Pyro immediately"
+>
+<span class="estop-cap">
+<span class="estop-cap-main">EMERGENCY</span>
+<span class="estop-cap-sub">STOP</span>
+</span>
+</button>
+<p
+class="estop-status-text"
+id="estop-status-text"
+role="status"
+aria-live="assertive"
+>
+Ready
+</p>
+<div class="estop-warning" id="estop-warning" role="alert" aria-live="assertive" hidden>
+<strong>Stop not delivered</strong>
+<span id="estop-warning-reason">
+Backend and USB-C links are offline. Use the physical E-stop switch on Pyro or
+reconnect immediately.
+</span>
+</div>
+<p class="estop-hint">Press <kbd>Space</kbd> anytime to halt immediately</p>
+<button
+type="button"
+class="console-btn console-btn--primary estop-clear-btn"
+id="btn-clear-estop"
+hidden
+>
+Clear E-stop
+</button>
+</section>
+<section class="alerts-panel" id="alerts-panel" aria-labelledby="alerts-heading">
+<div class="safety-card-head">
+<h2 class="safety-eyebrow" id="alerts-heading">Live alerts</h2>
+<span class="alerts-count tabular" id="alerts-count" aria-live="polite">0</span>
+</div>
+<ol
+class="alerts-list"
+id="alerts-list"
+aria-live="assertive"
+aria-relevant="additions text"
+aria-label="Fire, autonomous deploy, smothered, all-clear, and emergency stop alerts"
+>
+<li class="alerts-empty" id="alerts-empty">
+No alerts yet. Connect your Pyro or start the simulator to monitor for pan fires.
+</li>
+</ol>
+</section>
+</aside>
+</div>
+</main>
+<div
+class="mobile-safety-dock"
+id="mobile-safety-dock"
+role="region"
+aria-label="Mobile fire status and emergency stop"
+>
+<div
+class="mobile-fire-pill"
+id="mobile-fire-pill"
+data-state="offline"
+role="status"
+aria-live="assertive"
+>
+<span class="mobile-fire-dot" aria-hidden="true"></span>
+<span class="mobile-fire-label" id="mobile-fire-label">All clear</span>
+</div>
+<button
+type="button"
+class="estop-round estop-round--mobile"
+id="btn-mobile-estop"
+aria-pressed="false"
+aria-label="Emergency stop"
+>
+<span class="estop-cap">Emergency Stop</span>
+</button>
+</div>
+</body>
+</html>

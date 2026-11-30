@@ -10,9 +10,10 @@
 // Runs automatically before `npm run dev` and `npm run build`. It skips the rebuild
 // when nothing in ./hero-site changed since the last run.
 //
-// Fallback: if his site can't be built (for example on the deploy server), this
-// never fails the whole deploy. It logs the error and puts a small homepage at
-// "/" that sends people to /dashboard, so the dashboard and Pyro still go live.
+// Safety net (so a deploy ALWAYS shows his homepage, even if the server can't build it):
+//   1. Build ./hero-site. On success, save the result to ./hero-built (committed to git).
+//   2. If the build fails, publish the saved ./hero-built copy instead.
+//   3. Only if that is missing too, publish a small stand-in page (never a silent redirect).
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,30 +23,72 @@ const here = process.cwd();
 const siteDir = path.resolve(here, "hero-site");
 const distDir = path.resolve(here, ".site-dist");
 const publicDir = path.resolve(here, "public");
+const snapshotDir = path.resolve(here, "hero-built"); // last good build, committed to git
 const stampFile = path.join(distDir, ".stamp");
 
 if (!fs.existsSync(path.join(siteDir, "index.html"))) {
-  console.warn("[site] ./hero-site not found — using the fallback homepage.");
-  writeFallbackHome();
-  process.exit(0);
+  console.warn("[site] ./hero-site not found.");
+  usePublishedCopy();
+} else {
+  try {
+    buildSite();
+    saveSnapshot();
+  } catch (err) {
+    console.warn("[site] !!! Couldn't build Shreyansh's site on this machine:");
+    console.warn(String(err && err.stack ? err.stack : err));
+    usePublishedCopy();
+  }
 }
 
-try {
-  buildSite();
-} catch (err) {
-  console.warn("[site] Couldn't build Shreyansh's site — using the fallback homepage so the dashboard still deploys.");
-  console.warn(String(err && err.stack ? err.stack : err));
-  writeFallbackHome();
+/** Publish the saved good build (./hero-built); only if that's missing, the stand-in page. */
+function usePublishedCopy() {
+  if (fs.existsSync(path.join(snapshotDir, "index.html"))) {
+    copyDir(snapshotDir, publicDir);
+    console.warn("[site] Using the saved copy in ./hero-built. Homepage ready: / , /connect.html , /talk.html");
+  } else {
+    console.warn("[site] !!! No saved copy either: publishing the stand-in page.");
+    writeFallbackHome();
+  }
 }
 
-/** A tiny homepage that sends visitors to the dashboard (only used when his site didn't build). */
+/** Mirror the fresh build into ./hero-built so it can be committed and used as a fallback. */
+function saveSnapshot() {
+  const n = mirror(distDir, snapshotDir);
+  console.log(n ? `[site] Saved the build to ./hero-built (${n} file(s) changed): commit it.` : "[site] ./hero-built is already up to date.");
+}
+
+/** Copy new/changed files from `from` to `to` and delete files that no longer exist. */
+function mirror(from, to) {
+  let n = 0;
+  fs.mkdirSync(to, { recursive: true });
+  const names = new Set(fs.readdirSync(from).filter((f) => f !== ".stamp"));
+  for (const name of fs.readdirSync(to)) {
+    if (!names.has(name)) {
+      fs.rmSync(path.join(to, name), { recursive: true, force: true });
+      n++;
+    }
+  }
+  for (const name of names) {
+    const s = path.join(from, name);
+    const d = path.join(to, name);
+    if (fs.statSync(s).isDirectory()) {
+      n += mirror(s, d);
+    } else if (!fs.existsSync(d) || Buffer.compare(fs.readFileSync(s), fs.readFileSync(d)) !== 0) {
+      fs.copyFileSync(s, d);
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Last resort: a visible stand-in page (no silent redirect, so a problem is obvious). */
 function writeFallbackHome() {
   fs.mkdirSync(publicDir, { recursive: true });
   fs.writeFileSync(
     path.join(publicDir, "index.html"),
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PyroBot</title><meta http-equiv="refresh" content="0; url=/dashboard"></head>
-<body style="font-family:system-ui,sans-serif;padding:2rem"><p>Opening the <a href="/dashboard">PyroBot dashboard</a>…</p></body></html>`,
+<title>PyroBot</title></head>
+<body style="font-family:system-ui,sans-serif;padding:2rem;background:#050608;color:#f3f4f6"><h1>PyroBot</h1><p>The homepage didn't build on this deploy (check the build log for "[site]").</p><p><a style="color:#ff6a1a" href="/dashboard">Open the dashboard</a></p></body></html>`,
   );
 }
 
