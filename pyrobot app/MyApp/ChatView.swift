@@ -115,11 +115,13 @@ private struct MessageBubble: View {
 
 private struct PyroAvatar: View {
     var body: some View {
-        Image(systemName: "flame.fill")
-            .font(.footnote)
+        Image("PyroLogo")
+            .resizable()
+            .scaledToFit()
             .foregroundStyle(.white)
+            .padding(6)
             .frame(width: 28, height: 28)
-            .background(.tint, in: .circle)
+            .background(.black, in: .circle)
             .accessibilityHidden(true)
     }
 }

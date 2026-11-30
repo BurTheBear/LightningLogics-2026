@@ -105,9 +105,11 @@ struct HomeView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 8) {
-                        Image(systemName: "flame.fill")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.orange)
+                        Image("PyroLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .foregroundStyle(.white)
+                            .padding(4)
                             .frame(width: 26, height: 26)
                             .background(Color(white: 0.12), in: .rect(cornerRadius: 7))
                         Text("PyroBot")
