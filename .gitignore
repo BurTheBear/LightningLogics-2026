@@ -1,1 +1,5 @@
 .notes/prompts.md
+
+# Xcode / macOS junk
+xcuserdata/
+.DS_Store
