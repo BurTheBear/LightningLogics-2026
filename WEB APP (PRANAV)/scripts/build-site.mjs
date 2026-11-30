@@ -1,4 +1,4 @@
-// Builds Shreyansh's PyroBot website (./hero-site, a copy of ../TempShreyansh; Vite) and places it at the
+// Builds Shreyansh's PyroBot website (./hero-site; Vite) and places it at the
 // root of this Next.js site, so one deploy serves both:
 //   /            → his 3D showcase (index.html)
 //   /connect.html, /talk.html → his other pages

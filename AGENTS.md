@@ -53,6 +53,8 @@ LightningLogics-2026/
 | [`PRESENTATION (ABHI)/`](PRESENTATION%20%28ABHI%29/AGENTS.md) | **Abhi** (+ Shreyansh's demo video) | Pitch deck, demo script, **Shreyansh's demo video**, judging notes |
 | `pyrobot app/` | **Pranav** | iPhone app (Xcode / SwiftUI) for PyroBot — early starter project |
 
+**Deploys:** the live website on Vercel is built **only from `WEB APP (PRANAV)/`**, the folder Vercel recognizes as the project. Anything the site needs (including Shreyansh's 3D homepage, in `WEB APP (PRANAV)/hero-site/`) must live inside it.
+
 **Shreyansh's demo video goes in `PRESENTATION (ABHI)/`** (not `HARDWARE (VIVAN)/`), even though he also works on hardware.
 
 **Abhi is the integrator** — anything that connects two or more parts (robot ↔ web app, vision ↔ robot, assistant ↔ anything) involves him.

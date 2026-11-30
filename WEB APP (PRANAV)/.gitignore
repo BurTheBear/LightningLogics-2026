@@ -43,7 +43,7 @@ next-env.d.ts
 # demo video is copied in from PRESENTATION (ABHI)/demo-video at dev/build time
 /public/videos/
 
-# Shreyansh's website (../TempShreyansh) is built into these by scripts/build-site.mjs
+# Shreyansh's website (./hero-site) is built into these by scripts/build-site.mjs
 /.site-dist/
 /public/index.html
 /public/connect.html

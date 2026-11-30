@@ -1,6 +1,6 @@
 // Pyro's project knowledge, taken from the GitHub repo: README.md, AGENTS.md
 // and each folder's AGENTS.md, .notes/NOTES.md, the demo video, and
-// Shreyansh's TempShreyansh site (README, parts list, story). Small topic
+// Shreyansh's site (hero-site/) (README, parts list, story). Small topic
 // cards: for each question Pyro picks the few that match (see pickDocs), so
 // it can know far more than fits in the small model's memory at once.
 //

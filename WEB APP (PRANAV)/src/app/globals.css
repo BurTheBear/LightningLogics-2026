@@ -292,7 +292,7 @@ html {
 
 /* ==========================================================================
    Dark mode — switches automatically with the device setting.
-   Palette from Shreyansh's site (TempShreyansh/src/styles/tokens-base.css):
+   Palette from Shreyansh's site (hero-site/src/styles/tokens-base.css):
    black studio, #0D1015 panels, flame #FF6A1A, safe green, E-stop red.
    ========================================================================== */
 @media (prefers-color-scheme: dark) {

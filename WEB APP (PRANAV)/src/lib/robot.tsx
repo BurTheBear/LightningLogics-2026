@@ -3,7 +3,7 @@
 /**
  * Robot connection for the dashboard.
  *
- * LIVE: talks to Shreyansh's Pyro Connect server (TempShreyansh/server/index.mjs) as an
+ * LIVE: talks to Shreyansh's Pyro Connect server (hero-site/server/index.mjs) as an
  * operator over WebSocket (`/ws?role=operator&code=PAIRING_CODE`). That server relays to
  * the real Arduino UNO Q rover (server/uno_q_client.py) or its built-in simulator.
  * DEMO: when no server is connected, a small in-browser robot answers the same buttons,

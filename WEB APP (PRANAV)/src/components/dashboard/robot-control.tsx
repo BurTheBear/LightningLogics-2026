@@ -252,7 +252,7 @@ function ConnectionPanel() {
             <summary className="cursor-pointer select-none font-medium">How to connect the real robot</summary>
             <ol className="mt-2 list-decimal space-y-1 pl-4">
               <li>
-                In <code className="font-mono">TempShreyansh</code>, start the server and allow this site:
+                In <code className="font-mono">WEB APP (PRANAV)/hero-site</code>, start the server and allow this site:
                 <code suppressHydrationWarning className="mt-1 block break-all rounded bg-line/50 px-2 py-1 font-mono text-[11.5px]">
                   PYRO_ALLOWED_ORIGINS={typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"} node server/index.mjs
                 </code>
