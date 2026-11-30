@@ -11,7 +11,8 @@
 import type { Incident } from "@/lib/demo-data";
 
 export const OLLAMA_URL = (process.env.NEXT_PUBLIC_OLLAMA_URL || "http://localhost:11434").replace(/\/+$/, "");
-export const OLLAMA_MODEL = process.env.NEXT_PUBLIC_OLLAMA_MODEL || "llama3.2";
+// Same model as Pyro's assistant chat (Qwen3 1.7B, see src/lib/pyro-llm.ts), in Ollama's naming.
+export const OLLAMA_MODEL = process.env.NEXT_PUBLIC_OLLAMA_MODEL || "qwen3:1.7b";
 
 export type IncidentSummary = { text: string; source: "ollama" | "template" };
 
@@ -104,13 +105,19 @@ export function summarizeIncident(incident: Incident): Promise<IncidentSummary> 
             model: OLLAMA_MODEL,
             prompt: promptFor(incident),
             stream: false,
+            think: false, // Qwen3: answer directly, no reasoning text
             options: { temperature: 0.2, num_predict: 160 },
           }),
           signal: AbortSignal.timeout(30000),
         });
         if (!res.ok) return fallback;
         const data = (await res.json()) as { response?: string };
-        const text = data.response?.trim().replace(/^["']|["']$/g, "");
+        const text = data.response
+          // Strip any <think> reasoning that slips through, like the chat does.
+          ?.replace(/<think>[\s\S]*?<\/think>/g, "")
+          .replace(/<think>[\s\S]*$/, "")
+          .trim()
+          .replace(/^["']|["']$/g, "");
         return text ? { text, source: "ollama" } : fallback;
       } catch {
         return fallback;

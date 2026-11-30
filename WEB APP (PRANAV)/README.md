@@ -9,7 +9,7 @@ Each incident on the Incidents page gets a 2–3 sentence summary from
 
 - **With Ollama running:** the summary is written by a free local model, no API key needed.
   1. Install Ollama from https://ollama.com
-  2. `ollama pull llama3.2`
+  2. `ollama pull qwen3:1.7b` (the same Qwen3 1.7B model as Pyro's assistant chat)
   3. Keep Ollama running, then `npm run dev` and open http://localhost:3000/dashboard/incidents
 - **Without Ollama** (like the deployed site): it uses a built-in template summary, so the page always works.
 
@@ -18,7 +18,7 @@ Settings (put them in `.env.local`, which is not committed):
 | Variable | Default | What it does |
 |---|---|---|
 | `NEXT_PUBLIC_OLLAMA_URL` | `http://localhost:11434` | Where Ollama is running |
-| `NEXT_PUBLIC_OLLAMA_MODEL` | `llama3.2` | Which Ollama model writes the summary |
+| `NEXT_PUBLIC_OLLAMA_MODEL` | `qwen3:1.7b` | Which Ollama model writes the summary |
 
 The site has no server (it's a static export), so the summary is requested from the
 **browser**. Ollama allows `localhost` pages by default. If you open the site from a
