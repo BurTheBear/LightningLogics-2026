@@ -173,28 +173,14 @@ private struct CircleButton<Content: View>: View {
     }
 }
 
-/// Pyro's little robot face, drawn with shapes (our own mark).
+/// Pyro's button mark: the PyroBot flame "P" logo.
 struct PyroFace: View {
     var body: some View {
-        GeometryReader { geo in
-            let s = min(geo.size.width, geo.size.height)
-            ZStack {
-                RoundedRectangle(cornerRadius: s * 0.3)
-                    .strokeBorder(.primary, lineWidth: s * 0.1)
-                Capsule()
-                    .fill(.primary)
-                    .frame(width: s * 0.62, height: s * 0.3)
-                    .offset(y: -s * 0.04)
-                HStack(spacing: s * 0.16) {
-                    Capsule().fill(.orange).frame(width: s * 0.09, height: s * 0.16)
-                    Capsule().fill(.orange).frame(width: s * 0.09, height: s * 0.16)
-                }
-                .offset(y: -s * 0.04)
-            }
-            .frame(width: s, height: s)
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
+        Image("PyroLogo")
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.primary)
+            .accessibilityHidden(true)
     }
 }
 
