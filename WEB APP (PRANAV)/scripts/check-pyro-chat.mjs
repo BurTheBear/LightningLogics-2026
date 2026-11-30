@@ -59,11 +59,12 @@ check("memory phrases", () => {
 });
 check("speaks-first briefings", () => {
   const dana = demoUsers[0];
-  const marco = demoUsers.find((u) => u.id === "marco");
+  // The grill chef (looked up by role/station, so it survives changes to the demo accounts)
+  const marco = demoUsers.find((u) => u.role === "Chef" && u.station === "grill");
   assert.match(briefing("en", dana, zones, incidents, 82, 0), /5 of 6 stations are clear/);
   assert.match(briefing("en", marco, zones, incidents, 82, 0), /your station, the grill/i);
   assert.match(briefing("es", marco, zones, incidents, 82, 2), /Parrilla/);
-  assert.match(afterFire("en", { ...incidents[2], status: "Resolved" }), /reload/);
+  assert.match(afterFire("en", { ...incidents.find((i) => i.kind === "Fire"), status: "Resolved" }), /reload/);
   assert.match(robotEvent("en", "fire", "Pan fire at burner 2"), /911/);
 });
 check("voice ranking puts natural voices first and hides novelty ones", () => {

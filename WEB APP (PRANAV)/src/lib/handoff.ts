@@ -20,7 +20,7 @@ const zoneName = (name: string, lang: Lang) => (lang === "es" ? ZONE_ES[name] ??
 function describe(i: Incident, lang: Lang): string {
   const where = zoneName(i.zone, lang);
   if (lang === "es") {
-    const what = { Fire: "fuego pequeño", Smoke: "humo", Spill: "derrame" }[i.kind];
+    const what = { Fire: "fuego pequeño", Smoke: "humo" }[i.kind];
     const done =
       i.status === "Dismissed"
         ? "descartado (falsa alarma)"
@@ -28,14 +28,12 @@ function describe(i: Incident, lang: Lang): string {
           ? `apagado con la manta contra incendios después de que ${i.confirmedBy} confirmó`
           : i.kind === "Fire"
             ? `brazo detenido con el paro manual por ${i.confirmedBy}`
-            : i.kind === "Spill"
-              ? "limpiado"
-              : i.status === "Watching"
-                ? "en observación"
-                : "resuelto";
+            : i.status === "Watching"
+              ? "en observación"
+              : "resuelto";
     return `${i.time}, ${where}: ${what}, ${done}.`;
   }
-  const what = { Fire: "small fire", Smoke: "smoke", Spill: "spill" }[i.kind];
+  const what = { Fire: "small fire", Smoke: "smoke" }[i.kind];
   const done =
     i.status === "Dismissed"
       ? "dismissed (false alarm)"
@@ -43,11 +41,9 @@ function describe(i: Incident, lang: Lang): string {
         ? `smothered with the fire blanket after ${i.confirmedBy} confirmed`
         : i.kind === "Fire"
           ? `arm stopped with the manual stop by ${i.confirmedBy}`
-          : i.kind === "Spill"
-            ? "cleaned up"
-            : i.status === "Watching"
-              ? "still watching"
-              : "resolved";
+          : i.status === "Watching"
+            ? "still watching"
+            : "resolved";
   return `${i.time}, ${where}: ${what}, ${done}.`;
 }
 
@@ -63,9 +59,9 @@ export function buildHandoff(lang: Lang, live: Incident[], author: string): Hand
 
   const counts = (kind: Incident["kind"]) => today.filter((i) => i.kind === kind).length;
   const summary = es
-    ? `Hoy: ${counts("Fire")} fuego(s), ${counts("Smoke")} alerta(s) de humo, ${counts("Spill")} derrame(s). ` +
+    ? `Hoy: ${counts("Fire")} fuego(s), ${counts("Smoke")} alerta(s) de humo. ` +
       (watching.length ? `En observación: ${watching.join(", ")}.` : "Todo despejado.")
-    : `Today: ${counts("Fire")} fire(s), ${counts("Smoke")} smoke alert(s), ${counts("Spill")} spill(s). ` +
+    : `Today: ${counts("Fire")} fire(s), ${counts("Smoke")} smoke alert(s). ` +
       (watching.length ? `Watching: ${watching.join(", ")}.` : "Everything is clear.");
 
   const todo: string[] = [];

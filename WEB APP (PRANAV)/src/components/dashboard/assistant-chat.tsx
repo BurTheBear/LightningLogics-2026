@@ -15,7 +15,6 @@ import {
   CornerDownRight,
   CircleCheck,
   CircleDashed,
-  Droplets,
   Mic,
   Square,
   ClipboardList,
@@ -77,7 +76,7 @@ type PlanStep = { title: string; done: boolean; sub: string[] };
 type Reply = {
   heading?: string;
   paragraphs: string[];
-  status?: { icon: "ok" | "warn" | "spill"; text: string }[];
+  status?: { icon: "ok" | "warn"; text: string }[];
   plan?: PlanStep[];
   link?: { href: string; label: string };
   followUps?: { id: ScriptId; label: string }[];
@@ -204,9 +203,9 @@ const ui = {
 };
 
 const suggestions: { id: ScriptId; icon: React.ElementType; title: string; sub: string }[] = [
-  { id: "kitchen-clear", icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Check every station for fire, smoke and spills" },
-  { id: "close-check", icon: CircleCheck, title: "Run tonight's close-down check", sub: "Walk the floor, mop, and log it for the morning crew" },
-  { id: "send-fryers", icon: Bot, title: "Send Pyro to the fryer station", sub: "Drive over and check the floor by the fryers" },
+  { id: "kitchen-clear", icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Check every station for fire and smoke" },
+  { id: "close-check", icon: CircleCheck, title: "Run tonight's close-down check", sub: "Check every station and log it for the morning crew" },
+  { id: "send-fryers", icon: Bot, title: "Send Pyro to the fryer station", sub: "Drive over and check the fryer station" },
   { id: "grill-sensitivity", icon: SlidersHorizontal, title: "Change alert sensitivity for the grill", sub: "Fewer false alarms from searing smoke" },
 ];
 
@@ -217,7 +216,7 @@ const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> 
     reply: {
       paragraphs: ["Mostly, yes. Five of six stations are clear. I'm keeping an eye on the grill: smoke is up from searing, but it's within the normal range."],
       status: zones.map((z) => ({
-        icon: z.status === "watch" ? "warn" : z.id === "fryers" ? "spill" : "ok",
+        icon: z.status === "watch" ? "warn" : "ok",
         text: `${z.name}: ${z.note}`,
       })),
       followUps: [
@@ -232,9 +231,9 @@ const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> 
     reply: {
       paragraphs: ["Here's the plan for tonight's close. I'll drive the route in this order and log each step so the morning crew sees it."],
       plan: [
-        { title: "Walk the hot line", done: true, sub: ["Grill: flat-top off, no smoke", "Fryers: floor dry after 7:42 pm spill"] },
-        { title: "Mop the wet zones", done: false, sub: ["Dish pit: one pass", "Pass: spot check"] },
-        { title: "Check the cold side", done: false, sub: ["Walk-in door closed", "Prep floor clear"] },
+        { title: "Walk the hot line", done: true, sub: ["Grill: flat-top off, no smoke", "Fryers: oil cooled, burners off"] },
+        { title: "Check the rest of the kitchen", done: false, sub: ["Prep: nothing left on a burner", "Pass: heat lamps off"] },
+        { title: "Check the cold side", done: false, sub: ["Walk-in door closed", "Dish: no open flame"] },
         { title: "Dock and report", done: false, sub: ["Reload the fire blanket", "Send the shift report to Dana"] },
       ],
       heading: "Let's close up",
@@ -249,10 +248,10 @@ const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> 
     title: "Send Pyro to fryers",
     reply: {
       paragraphs: [
-        "On my way. Pyro is in the center aisle, so the fryers are about 15 seconds away. I'll check the floor with the camera and mop if anything's wet.",
-        "Spills get mopped straight away. If I see fire, I'll stop and ask the fryer station to confirm before the arm lays the fire blanket.",
+        "On my way. Pyro is in the center aisle, so the fryers are about 15 seconds away. I'll watch the fryer station with the camera for flame and smoke.",
+        "If I see fire, I'll stop and ask the fryer station to confirm before the arm lays the fire blanket.",
       ],
-      status: [{ icon: "spill", text: "Fryers: last spill cleared 7:42 pm" }],
+      status: [{ icon: "ok", text: "Fryers: no events tonight" }],
       link: { href: "/dashboard/overview", label: "Watch Pyro on the kitchen map" },
       followUps: [{ id: "close-check", label: "Then run the close-down check" }],
     },
@@ -1013,7 +1012,6 @@ function AssistantMessage({
               <li key={s.text} className="flex items-center gap-2.5">
                 {s.icon === "ok" && <CircleCheck className="size-4 text-ok" />}
                 {s.icon === "warn" && <Flame className="size-4 text-warn" />}
-                {s.icon === "spill" && <Droplets className="size-4 text-ink-2" />}
                 {s.text}
               </li>
             ))}

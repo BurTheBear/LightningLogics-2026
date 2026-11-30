@@ -7,7 +7,7 @@ import { ContactShadows, Environment, Lightformer, RoundedBox } from "@react-thr
 
 /**
  * PyroBot, modelled in code: a small four-wheel car-style rover with a camera dome,
- * side sensor strips, a front light bar, an emergency stop, a mop pad underneath and an arm that
+ * side sensor strips, a front light bar, an emergency stop and an arm that
  * carries a folded fire blanket. No model file or network needed.
  *
  * `progress` is a ref (0..1) that the page drives from scroll.
@@ -167,11 +167,6 @@ function Robot({
           </group>
         </group>
       ))}
-
-      {/* Mop pad, slung between the axles */}
-      <RoundedBox args={[0.9, 0.06, 0.9]} radius={0.02} position={[0, 0.07, 0]} receiveShadow>
-        <meshStandardMaterial color="#3a3835" roughness={1} />
-      </RoundedBox>
 
       {/* Chassis + body */}
       <RoundedBox args={[2.1, 0.26, 1.12]} radius={0.1} smoothness={6} position={[0, 0.38, 0]} material={graphite} castShadow />

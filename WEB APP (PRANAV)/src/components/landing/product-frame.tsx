@@ -1,4 +1,4 @@
-import { ArrowUp, Plus, CircleCheck, Droplets, Flame } from "lucide-react";
+import { ArrowUp, Plus, CircleCheck, Flame } from "lucide-react";
 import { KitchenMap } from "@/components/kitchen-map";
 import { LogoMark } from "@/components/brand/logo";
 
@@ -20,11 +20,10 @@ export function ProductFrame() {
           <div className="flex gap-2.5">
             <LogoMark className="mt-0.5 size-6 shrink-0" />
             <div className="space-y-2.5 text-[13.5px] leading-relaxed text-ink">
-              <p>One thing tonight. Oil hit the floor by the fryers at 7:42 pm. I mopped it in one pass and the tiles read dry now.</p>
+              <p>One thing tonight. Smoke at the grill at 7:18 pm, within the normal range for searing. I&apos;m keeping an eye on it.</p>
               <ul className="space-y-1.5 text-[13px]">
-                <li className="flex items-center gap-2"><Droplets className="size-3.5 text-ink-2" /> Fryers — spill cleared</li>
-                <li className="flex items-center gap-2"><Flame className="size-3.5 text-warn" /> Grill — watching smoke, normal</li>
-                <li className="flex items-center gap-2"><CircleCheck className="size-3.5 text-ok" /> Four other stations clear</li>
+                <li className="flex items-center gap-2"><Flame className="size-3.5 text-warn" /> Grill: watching smoke, normal</li>
+                <li className="flex items-center gap-2"><CircleCheck className="size-3.5 text-ok" /> Five other stations clear</li>
               </ul>
             </div>
           </div>

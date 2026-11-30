@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BatteryMedium, ShieldCheck, Layers, MapPin, ArrowRight } from "lucide-react";
+import { BatteryMedium, ShieldCheck, MapPin, ArrowRight } from "lucide-react";
 import { PageHeader, StatusPill } from "@/components/dashboard/shell";
 import { MyKitchenMap } from "@/components/my-kitchen-map";
 import { robot, incidents } from "@/lib/demo-data";
@@ -30,7 +30,6 @@ export default function OverviewPage() {
               {[
                 { icon: BatteryMedium, label: "Battery", value: `${robot.battery}%`, bar: robot.battery },
                 { icon: ShieldCheck, label: "Fire blanket", value: robot.blanket },
-                { icon: Layers, label: "Mop pad", value: robot.mopPad },
                 { icon: MapPin, label: "Position", value: "Center aisle" },
               ].map((r) => (
                 <div key={r.label} className="py-3">

@@ -36,6 +36,6 @@ ${who}
 Robot: ${robot.name} (${robot.model}) is ${robot.state.toLowerCase()}, battery ${robot.battery}%, fire blanket ${robot.blanket.toLowerCase()}, last seen ${robot.lastSeen}.
 Stations ("watch" means keeping an eye on it, "alert" means act now):
 ${stations}
-Recent events, newest first (the dashboard also logs spill events; report them as listed):
+Recent events, newest first (report them as listed):
 ${events}`;
 }

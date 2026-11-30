@@ -117,9 +117,6 @@ function SupervisorSettings() {
         <Row label="A person confirms every fire blanket" hint="Pyro stops and asks before the arm lays the blanket.">
           <Toggle defaultOn locked label="A person confirms every fire blanket" />
         </Row>
-        <Row label="Mop spills automatically" hint="Spills don't need a confirm. Turn off to approve each one.">
-          <Toggle defaultOn label="Mop spills automatically" />
-        </Row>
       </Section>
 
       <Section title="Zones" desc="How sensitive Pyro is at each station. Higher catches more, with more false alarms.">
@@ -151,9 +148,6 @@ function ChefSettings() {
             {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
             {paused ? "Resume" : "Pause for 20 min"}
           </button>
-        </Row>
-        <Row label="Spill alerts" hint="Tell me when Pyro mops near my station.">
-          <Toggle defaultOn label="Spill alerts" />
         </Row>
       </Section>
     </>

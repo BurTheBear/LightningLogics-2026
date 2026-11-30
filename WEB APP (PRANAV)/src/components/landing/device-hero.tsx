@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { animate, createDrawable, createScope, createTimeline, onScroll, stagger, utils } from "animejs";
-import { Flame, Droplets, Eye, Hand } from "lucide-react";
+import { Flame, Eye, Hand } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
 
 const tags = [
   { icon: Flame, label: "Fire-blanket arm" },
-  { icon: Droplets, label: "Spill mop" },
   { icon: Eye, label: "AI vision" },
   { icon: Hand, label: "Human confirm" },
 ];

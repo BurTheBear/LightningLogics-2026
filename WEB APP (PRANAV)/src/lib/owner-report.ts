@@ -20,7 +20,6 @@ export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: nu
   const fires = all.filter((i) => i.kind === "Fire");
   const handled = fires.filter((i) => i.action.startsWith("Fire blanket"));
   const smoke = all.filter((i) => i.kind === "Smoke");
-  const spills = all.filter((i) => i.kind === "Spill");
   const dismissed = all.filter((i) => i.status === "Dismissed");
   const watching = all.filter((i) => i.status === "Watching");
   const byZone = new Map<string, number>();
@@ -71,11 +70,11 @@ export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: nu
   const value = es
     ? [
         "Cada fuego pequeño apagado a tiempo evita comida perdida, cierres y lesiones.",
-        `Confianza promedio de detección: ${avgConf ?? "—"}%. ${spills.length ? `También hay ${spills.length} derrame(s) registrado(s) en los datos de demo.` : ""}`.trim(),
+        `Confianza promedio de detección: ${avgConf ?? "—"}%.`,
       ]
     : [
         "Every small fire stopped early avoids lost food, closures and injuries, and gives you a log to show inspectors and your insurer.",
-        `Average detection confidence: ${avgConf ?? "—"}%. ${spills.length ? `The demo data also logs ${spills.length} spill(s).` : ""}`.trim(),
+        `Average detection confidence: ${avgConf ?? "—"}%.`,
       ];
 
   const sections = [
