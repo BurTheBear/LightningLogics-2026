@@ -5,7 +5,7 @@
 // so "What happened at the grill?" includes the fire you just put out.
 
 import { useSyncExternalStore } from "react";
-import type { Incident, ZoneId } from "@/lib/demo-data";
+import type { Incident, Snapshot, ZoneId } from "@/lib/demo-data";
 import { zones } from "@/lib/demo-data";
 
 let live: Incident[] = []; // newest first
@@ -30,7 +30,13 @@ export function clockTime(d = new Date()) {
   return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
 }
 
-export function logLiveFire(zone: ZoneId, outcome: "out" | "dismissed" | "stopped", by: string, confidence: number) {
+export function logLiveFire(
+  zone: ZoneId,
+  outcome: "out" | "dismissed" | "stopped",
+  by: string,
+  confidence: number,
+  extra: { responseSeconds?: number; snapshot?: Snapshot } = {},
+) {
   const action = {
     out: "Fire blanket laid over pan",
     dismissed: "Dismissed by staff",
@@ -46,6 +52,7 @@ export function logLiveFire(zone: ZoneId, outcome: "out" | "dismissed" | "stoppe
     confirmedBy: by,
     confidence,
     status: outcome === "out" ? "Resolved" : outcome === "dismissed" ? "Dismissed" : "Watching",
+    ...extra,
   };
   live = [incident, ...live];
   listeners.forEach((l) => l());

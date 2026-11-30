@@ -8,7 +8,8 @@
 import { useEffect, useRef, useState } from "react";
 import { BorderBeam } from "border-beam";
 import { CircleCheck, CircleDashed, Flame, OctagonX } from "lucide-react";
-import { demoUsers, zones, type DemoUser, type ZoneId } from "@/lib/demo-data";
+import { DetectionSnapshot } from "@/components/dashboard/detection-snapshot";
+import { demoUsers, sampleSnapshots, zones, type DemoUser, type ZoneId } from "@/lib/demo-data";
 import { logLiveFire } from "@/lib/live-events";
 import { speechLang, type Lang } from "@/lib/pyro-lang";
 import { speak } from "@/lib/use-voice";
@@ -19,7 +20,9 @@ type Stage = "alert" | "deploying" | "smothering" | AlertOutcome;
 
 const ZONE_ES: Partial<Record<ZoneId, string>> = { grill: "Parrilla", fryers: "Freidoras", prep: "Preparación", pass: "Pase", dish: "Lavado", walkin: "Cámara fría" };
 
-const CONFIDENCE = 0.96;
+// Sample camera frame + AI box until the real vision model sends one.
+const SNAPSHOT = sampleSnapshots.closeUp;
+const CONFIDENCE = SNAPSHOT.detections[0].confidence;
 
 function strings(lang: Lang, zone: string, who: string) {
   return lang === "es"
@@ -111,6 +114,7 @@ export function FireAlert({
   const [stage, setStage] = useState<Stage>("alert");
   const [by, setBy] = useState(user.firstName);
   const timers = useRef<number[]>([]);
+  const shownAt = useRef(0); // when the alert appeared, to log how fast a person answered
   const zoneLabel = lang === "es" ? ZONE_ES[zone] ?? zone : zones.find((z) => z.id === zone)?.name ?? zone;
   const t = strings(lang, zoneLabel, by);
   const canAct = anyoneCanConfirm || user.role === "Supervisor" || user.station === zone;
@@ -119,6 +123,7 @@ export function FireAlert({
 
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
   useEffect(() => {
+    shownAt.current = Date.now();
     if (narrate) speak(t.said.alert, speechLang(lang));
     // Only when the alert first appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,7 +132,8 @@ export function FireAlert({
   function finish(outcome: AlertOutcome, name: string) {
     timers.current.forEach((id) => window.clearTimeout(id));
     setStage(outcome);
-    logLiveFire(zone, outcome, name, CONFIDENCE);
+    const responseSeconds = Math.max(1, Math.round((Date.now() - shownAt.current) / 1000));
+    logLiveFire(zone, outcome, name, CONFIDENCE, { responseSeconds, snapshot: SNAPSHOT });
     if (narrate) speak(strings(lang, zoneLabel, name).said[outcome], speechLang(lang));
     onDone?.(outcome);
   }
@@ -151,10 +157,17 @@ export function FireAlert({
   return (
     <BorderBeam active={stage === "alert" || working} size="md" colorVariant="sunset" theme="light" strength={0.9} className="rounded-2xl">
       <div className="overflow-hidden rounded-2xl border border-ember/30 bg-surface">
-        <div className={cn("grid gap-0", !stacked && "sm:grid-cols-[220px_1fr]")}>
+        <div className={cn("grid gap-0", !stacked && "sm:grid-cols-[260px_1fr]")}>
           <div className={cn("relative aspect-video bg-[#101012]", !stacked && "sm:aspect-auto")}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img key={photo[stage]} src={photo[stage]} alt="" className="msg-in absolute inset-0 size-full object-cover" />
+            {stage === "alert" ? (
+              // AI snapshot: the camera frame with a box around the flame.
+              <div className="msg-in absolute inset-0 flex items-center">
+                <DetectionSnapshot snapshot={SNAPSHOT} station={zoneLabel} sureWord={t.sure} />
+              </div>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={photo[stage]} src={photo[stage]} alt="" className="msg-in absolute inset-0 size-full object-cover" />
+            )}
             {stage === "alert" && (
               <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-ember px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-white">
                 <Flame className="size-3" /> Live
