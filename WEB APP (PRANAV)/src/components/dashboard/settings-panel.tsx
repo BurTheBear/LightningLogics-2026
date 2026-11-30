@@ -31,7 +31,7 @@ export function SettingsPanel() {
         <span aria-live="polite" className={cn("flex items-center gap-1.5 text-[13.5px] text-ok transition-opacity", saved ? "opacity-100" : "opacity-0")}>
           <Check className="size-4" /> Saved (demo only, not sent to the robot)
         </span>
-        <button onClick={save} className="press rounded-full bg-ink px-5 py-2 text-[14px] font-medium text-white hover:bg-[#2c2925]">
+        <button onClick={save} className="press rounded-full bg-ink px-5 py-2 text-[14px] font-medium text-on-ink hover:bg-ink/85">
           Save changes
         </button>
       </div>
@@ -72,14 +72,14 @@ function Toggle({ defaultOn = false, locked = false, label }: { defaultOn?: bool
       onClick={() => setOn((v) => !v)}
       className={cn(
         "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200",
-        on ? "bg-ink" : "bg-[#d3dbe6]",
+        on ? "bg-ink" : "bg-fill-strong",
         locked && "cursor-not-allowed opacity-80",
       )}
     >
       <span
         className={cn(
-          "absolute left-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-white shadow transition-transform duration-200 ease-[var(--ease-out-quint)]",
-          on && "translate-x-5",
+          "absolute left-0.5 top-0.5 grid size-5 place-items-center rounded-full shadow transition-transform duration-200 ease-[var(--ease-out-quint)]",
+          on ? "translate-x-5 bg-on-ink" : "bg-white",
         )}
       >
         {locked && <Lock className="size-2.5 text-ink" />}
@@ -91,7 +91,7 @@ function Toggle({ defaultOn = false, locked = false, label }: { defaultOn?: bool
 function Segmented({ defaultValue, label }: { defaultValue: (typeof levels)[number]; label: string }) {
   const [v, setV] = useState(defaultValue);
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-[#f3f6fa] p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-fill p-0.5">
       {levels.map((l) => (
         <button
           key={l}
@@ -145,7 +145,7 @@ function ChefSettings() {
             onClick={() => setPaused((p) => !p)}
             className={cn(
               "press inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13.5px] font-medium",
-              paused ? "bg-warn-soft text-warn" : "border border-line hover:bg-black/[0.03]",
+              paused ? "bg-warn-soft text-warn" : "border border-line hover:bg-ink/[0.05]",
             )}
           >
             {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}

@@ -217,9 +217,9 @@ export function PyroStory() {
                 )}
                 {c.extra === "voice" && (
                   <div className="mt-6 space-y-2 text-[14.5px]">
-                    <p data-bubble data-anim className="ml-auto w-fit rounded-2xl rounded-br-md bg-[#eef2f7] px-4 py-2">“Hey Pyro, is the grill okay?”</p>
+                    <p data-bubble data-anim className="ml-auto w-fit rounded-2xl rounded-br-md bg-fill px-4 py-2">“Hey Pyro, is the grill okay?”</p>
                     <p data-bubble data-anim className="w-fit rounded-2xl rounded-bl-md border border-line px-4 py-2">Grill is on watch: searing smoke, normal range.</p>
-                    <p data-bubble data-anim className="ml-auto w-fit rounded-2xl rounded-br-md bg-[#eef2f7] px-4 py-2">“¿Le echo agua a la grasa?”</p>
+                    <p data-bubble data-anim className="ml-auto w-fit rounded-2xl rounded-br-md bg-fill px-4 py-2">“¿Le echo agua a la grasa?”</p>
                     <p data-bubble data-anim className="w-fit rounded-2xl rounded-bl-md border border-line px-4 py-2">No. Nunca eches agua a un fuego de grasa.</p>
                   </div>
                 )}

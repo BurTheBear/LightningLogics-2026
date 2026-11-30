@@ -42,7 +42,7 @@ export function IncidentTable() {
               className={cn(
                 "press rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-colors",
                 mineOnly === t.mine
-                  ? "bg-ink text-white"
+                  ? "bg-ink text-on-ink"
                   : "border border-line text-ink-2 hover:text-ink",
               )}
             >
@@ -53,7 +53,7 @@ export function IncidentTable() {
       )}
       <div className="mx-auto max-w-[1200px] overflow-x-auto rounded-2xl border border-line">
         <table className="w-full min-w-[860px] text-left text-[14px]">
-          <thead className="bg-[#f8fafc] text-[12.5px] text-ink-2">
+          <thead className="bg-fill text-[12.5px] text-ink-2">
             <tr>
               {[
                 "ID",
@@ -73,7 +73,7 @@ export function IncidentTable() {
           </thead>
           <tbody className="divide-y divide-line">
             {shown.map((i) => (
-              <tr key={i.id} className="transition-colors hover:bg-[#f8fafc]">
+              <tr key={i.id} className="transition-colors hover:bg-fill">
                 <td className="tabular px-4 py-3.5 font-mono text-[12.5px] text-ink-2">
                   {i.id}
                 </td>

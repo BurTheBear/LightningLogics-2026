@@ -150,7 +150,7 @@ export function FireAlert({
 
   return (
     <BorderBeam active={stage === "alert" || working} size="md" colorVariant="sunset" theme="light" strength={0.9} className="rounded-2xl">
-      <div className="overflow-hidden rounded-2xl border border-[#ead8cc] bg-surface">
+      <div className="overflow-hidden rounded-2xl border border-ember/30 bg-surface">
         <div className={cn("grid gap-0", !stacked && "sm:grid-cols-[220px_1fr]")}>
           <div className={cn("relative aspect-video bg-[#101012]", !stacked && "sm:aspect-auto")}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -197,7 +197,7 @@ export function FireAlert({
                   <button
                     onClick={() => finish("dismissed", user.firstName)}
                     disabled={!canAct}
-                    className="press rounded-full border border-line px-4 py-1.5 text-[14px] font-medium text-ink hover:bg-black/[0.03] disabled:opacity-40"
+                    className="press rounded-full border border-line px-4 py-1.5 text-[14px] font-medium text-ink hover:bg-ink/[0.05] disabled:opacity-40"
                   >
                     {t.dismiss}
                   </button>

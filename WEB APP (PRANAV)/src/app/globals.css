@@ -7,7 +7,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-archivo);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-display);
   --font-display: var(--font-display);
@@ -27,6 +27,12 @@
   --color-warn-soft: var(--warn-soft);
   --color-banner: var(--banner);
   --color-estop: var(--estop);
+  --color-app: var(--app);
+  --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
+  --color-line-strong: var(--line-strong);
+  --color-banner-line: var(--banner-line);
+  --color-on-ink: var(--on-ink);
   --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -82,7 +88,13 @@
   --alert-soft: #fdecea;
   --warn: #9a5a00;
   --warn-soft: #fdf3dc;
-  --banner: #e9e4f7;
+  --banner: #dfeafa;
+  --banner-line: #c9daf3;
+  --app: #eaf1fa;
+  --fill: #eef2f7;
+  --fill-strong: #d5dde8;
+  --line-strong: #cdd6e2;
+  --on-ink: #ffffff;
   --estop: #dc2626; /* Shreyansh's E-stop red */
 
   --background: var(--paper);
@@ -275,4 +287,56 @@ html {
   --line: #dde4ee;
   --paper: #f1f4f8;
   --background: #ffffff;
+}
+
+
+/* ==========================================================================
+   Dark mode — switches automatically with the device setting.
+   Palette from Shreyansh's site (TempShreyansh/src/styles/tokens-base.css):
+   black studio, #0D1015 panels, flame #FF6A1A, safe green, E-stop red.
+   ========================================================================== */
+@media (prefers-color-scheme: dark) {
+  :root,
+  .app-cool {
+    color-scheme: dark;
+    --app: #000000;
+    --paper: #050608;
+    --surface: #0d1015;
+    --fill: #141820;
+    --fill-strong: #212733;
+    --ink: #f3f4f6;
+    --ink-2: #9aa3ae;
+    --ink-3: #828b97;
+    --line: #1d232c;
+    --line-strong: #2c333e;
+    --banner: #0d1015;
+    --banner-line: #1d232c;
+    --on-ink: #050608;
+    --ember: #ff6a1a;
+    --ember-soft: rgba(255, 106, 26, 0.14);
+    --ok: #6ee7b7;
+    --ok-soft: rgba(110, 231, 183, 0.12);
+    --alert: #f87171;
+    --alert-soft: rgba(248, 113, 113, 0.13);
+    --warn: #fcd34d;
+    --warn-soft: rgba(252, 211, 77, 0.12);
+    --estop: #dc2626;
+
+    --background: #050608;
+    --foreground: var(--ink);
+    --primary-foreground: var(--on-ink);
+    --secondary: var(--fill);
+    --muted: var(--fill);
+    --accent: var(--fill);
+    --ring: #3a4250;
+    --sidebar-accent: var(--fill);
+    --sidebar-primary-foreground: var(--on-ink);
+  }
+  ::selection {
+    background: rgba(255, 106, 26, 0.35);
+    color: #ffffff;
+  }
+  html {
+    scrollbar-color: #2c333e transparent;
+  }
 }

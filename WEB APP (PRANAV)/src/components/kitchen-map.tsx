@@ -29,7 +29,7 @@ export function KitchenMap({ className, compact = false, highlight }: { classNam
     >
       <defs>
         <pattern id="tile" width="4" height="4" patternUnits="userSpaceOnUse">
-          <path d="M 4 0 L 0 0 0 4" fill="none" stroke="rgba(27,25,22,0.06)" strokeWidth="0.15" />
+          <path d="M 4 0 L 0 0 0 4" fill="none" stroke="var(--line)" strokeWidth="0.15" />
         </pattern>
         <radialGradient id="robotGlow">
           <stop offset="0%" stopColor="var(--ember)" stopOpacity="0.35" />
@@ -37,7 +37,7 @@ export function KitchenMap({ className, compact = false, highlight }: { classNam
         </radialGradient>
       </defs>
 
-      <rect x="0.5" y="0.5" width="99" height="59" rx="2.5" fill="#f6f8fb" stroke="var(--line)" strokeWidth="0.3" />
+      <rect x="0.5" y="0.5" width="99" height="59" rx="2.5" fill="var(--fill)" stroke="var(--line)" strokeWidth="0.3" />
       <rect x="0.5" y="0.5" width="99" height="59" rx="2.5" fill="url(#tile)" />
 
       {/* Route */}
@@ -56,16 +56,16 @@ export function KitchenMap({ className, compact = false, highlight }: { classNam
             strokeWidth={z.id === highlight ? 0.6 : 0.3}
           />
           {z.id === highlight && (
-            <text x={z.x + z.w - 2} y={z.y + 4.4} fontSize="1.7" textAnchor="end" fontWeight="600" fill="var(--ember)" fontFamily="var(--font-geist-sans)">
+            <text x={z.x + z.w - 2} y={z.y + 4.4} fontSize="1.7" textAnchor="end" fontWeight="600" fill="var(--ember)" fontFamily="var(--font-archivo)">
               YOUR STATION
             </text>
           )}
           <circle cx={z.x + 3} cy={z.y + 3.4} r="0.9" fill={statusDot[z.status]} />
-          <text x={z.x + 5} y={z.y + 4.4} fontSize={compact ? 2.6 : 2.3} fontWeight="600" fill="var(--ink)" fontFamily="var(--font-geist-sans)">
+          <text x={z.x + 5} y={z.y + 4.4} fontSize={compact ? 2.6 : 2.3} fontWeight="600" fill="var(--ink)" fontFamily="var(--font-archivo)">
             {z.name}
           </text>
           {!compact && (
-            <text x={z.x + 3} y={z.y + z.h - 2.6} fontSize="1.7" fill="var(--ink-2)" fontFamily="var(--font-geist-sans)">
+            <text x={z.x + 3} y={z.y + z.h - 2.6} fontSize="1.7" fill="var(--ink-2)" fontFamily="var(--font-archivo)">
               {z.note.length > Math.floor(z.w * 1.05) ? z.note.slice(0, Math.floor(z.w * 1.05) - 1).trimEnd() + "…" : z.note}
             </text>
           )}

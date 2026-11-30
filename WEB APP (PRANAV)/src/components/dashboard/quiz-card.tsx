@@ -48,7 +48,7 @@ export function QuizCard({ lang, narrate }: { lang: "en" | "es"; narrate: boolea
       {done ? (
         <div className="space-y-3">
           <p className="text-[15px] text-ink" role="status">{scoreLine(lang, right, QUIZ.length)}</p>
-          <button onClick={restart} className="press inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[13.5px] font-medium text-white hover:bg-[#2c2925]">
+          <button onClick={restart} className="press inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">
             <RotateCcw className="size-4" /> {es ? "Repetir" : "Take it again"}
           </button>
         </div>
@@ -66,7 +66,7 @@ export function QuizCard({ lang, narrate }: { lang: "en" | "es"; narrate: boolea
                   disabled={picked !== null}
                   className={cn(
                     "press flex items-center gap-2 rounded-xl border px-4 py-2.5 text-left text-[14.5px] transition-colors",
-                    isAnswer ? "border-ok bg-ok-soft text-ink" : isWrongPick ? "border-ember bg-ember-soft text-ink" : "border-line hover:border-[#cdd6e2]",
+                    isAnswer ? "border-ok bg-ok-soft text-ink" : isWrongPick ? "border-ember bg-ember-soft text-ink" : "border-line hover:border-line-strong",
                     picked !== null && !isAnswer && !isWrongPick && "opacity-60",
                   )}
                 >
@@ -85,7 +85,7 @@ export function QuizCard({ lang, narrate }: { lang: "en" | "es"; narrate: boolea
                 </span>
                 {q.why[lang]}
               </p>
-              <button onClick={next} className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-white hover:bg-[#2c2925]">
+              <button onClick={next} className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">
                 {i + 1 === QUIZ.length ? (es ? "Ver resultado" : "See my score") : es ? "Siguiente" : "Next question"}
               </button>
             </div>

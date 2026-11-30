@@ -24,8 +24,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const { user } = useDemoUser();
 
   return (
-    <div className="app-cool flex h-svh flex-col bg-[#eaf1fa] p-2 pt-2">
-      <div className="mb-2 flex flex-col gap-2 rounded-xl border border-[#c9daf3] bg-[#dfeafa] px-4 py-2.5 text-[14px] text-ink sm:ml-12 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
+    <div className="app-cool flex h-svh flex-col bg-app p-2 pt-2">
+      <div className="mb-2 flex flex-col gap-2 rounded-xl border border-banner-line bg-banner px-4 py-2.5 text-[14px] text-ink sm:ml-12 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
         <p>
           You&apos;re in the demo dashboard as{" "}
           <span className="font-semibold">
@@ -37,7 +37,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </p>
         <div className="flex items-center gap-2.5">
           <GlobalEstop />
-          <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-white hover:bg-[#2c2925]">Exit demo</Link>
+          <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">Exit demo</Link>
         </div>
       </div>
 
@@ -74,12 +74,12 @@ function RailLink({ href, label, active, children }: { href: string; label: stri
       aria-label={label}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "press group relative grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-black/5 hover:text-ink",
+        "press group relative grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink",
         active && "bg-surface text-ink shadow-[0_1px_2px_rgba(27,25,22,0.08)] hover:bg-surface",
       )}
     >
       {children}
-      <span className="pointer-events-none absolute left-full z-50 ml-2 origin-left scale-95 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-white opacity-0 transition-[opacity,transform] delay-0 duration-150 ease-[var(--ease-out-quint)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-300">
+      <span className="pointer-events-none absolute left-full z-50 ml-2 origin-left scale-95 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-on-ink opacity-0 transition-[opacity,transform] delay-0 duration-150 ease-[var(--ease-out-quint)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-300">
         {label}
       </span>
     </Link>
@@ -101,7 +101,7 @@ export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "alert" |
     ok: "bg-ok-soft text-ok",
     warn: "bg-warn-soft text-warn",
     alert: "bg-alert-soft text-alert",
-    neutral: "bg-[#eef2f7] text-ink-2",
+    neutral: "bg-fill text-ink-2",
   };
   const dots = { ok: "bg-ok", warn: "bg-warn", alert: "bg-alert", neutral: "bg-ink-3" };
   return (

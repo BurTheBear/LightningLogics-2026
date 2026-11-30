@@ -48,7 +48,7 @@ export function RobotControl() {
               </p>
               <p className="text-[14px] text-ink-2">Motors and the arm are locked. {robot.manualStopReason ? `(${robot.manualStopReason})` : ""}</p>
               {isSupervisor ? (
-                <button onClick={() => run("E-stop cleared", robot.clearEstop)} className="press h-11 rounded-xl border border-line bg-surface text-[15px] font-semibold text-ink hover:bg-black/[0.03]">
+                <button onClick={() => run("E-stop cleared", robot.clearEstop)} className="press h-11 rounded-xl border border-line bg-surface text-[15px] font-semibold text-ink hover:bg-ink/[0.05]">
                   Clear E-stop
                 </button>
               ) : (
@@ -254,12 +254,12 @@ function ConnectionPanel() {
                 setHint(r.ok ? "Simulated rover starting…" : r.error ?? null);
               }}
               disabled={busy}
-              className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-ink text-[14px] font-medium text-white disabled:opacity-60"
+              className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-ink text-[14px] font-medium text-on-ink disabled:opacity-60"
             >
               <Play className="size-4" /> Start the simulated rover
             </button>
           )}
-          <button onClick={robot.disconnect} className="press flex h-10 items-center justify-center gap-2 rounded-lg border border-line text-[14px] font-medium hover:bg-black/[0.03]">
+          <button onClick={robot.disconnect} className="press flex h-10 items-center justify-center gap-2 rounded-lg border border-line text-[14px] font-medium hover:bg-ink/[0.05]">
             <Unplug className="size-4" /> Disconnect
           </button>
         </div>
@@ -292,13 +292,13 @@ function ConnectionPanel() {
                   if (c) setCode(c);
                   setHint(c ? "Found the code on this computer's server." : "Couldn't find it. Copy it from the server window.");
                 }}
-                className="press flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-black/[0.03]"
+                className="press flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-ink/[0.05]"
               >
                 <Search className="size-3.5" /> Find
               </button>
             </div>
           </label>
-          <button type="submit" disabled={!url || !code || robot.link === "connecting"} className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-ink text-[14px] font-medium text-white disabled:opacity-50">
+          <button type="submit" disabled={!url || !code || robot.link === "connecting"} className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-ink text-[14px] font-medium text-on-ink disabled:opacity-50">
             <Plug className="size-4" /> {robot.link === "connecting" ? "Connecting…" : "Connect"}
           </button>
           <details className="text-[12.5px] text-ink-2">
@@ -370,7 +370,7 @@ function ControlButton({
       disabled={disabled}
       className={cn(
         "press flex h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border text-[13.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-        tone === "ember" ? "border-ember/40 bg-ember-soft text-ember hover:bg-ember/15" : "border-line bg-surface text-ink hover:bg-black/[0.03]",
+        tone === "ember" ? "border-ember/40 bg-ember-soft text-ember hover:bg-ember/15" : "border-line bg-surface text-ink hover:bg-ink/[0.05]",
       )}
     >
       <Icon className="size-5" strokeWidth={1.8} />

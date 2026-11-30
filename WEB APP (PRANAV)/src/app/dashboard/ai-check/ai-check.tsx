@@ -111,7 +111,7 @@ export function AiCheck() {
         <button
           onClick={run}
           disabled={running}
-          className="press rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white hover:bg-[#2c2925] disabled:opacity-50"
+          className="press rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-on-ink hover:bg-ink/85 disabled:opacity-50"
         >
           {running ? "Running…" : "Run all tests"}
         </button>
@@ -136,7 +136,7 @@ export function AiCheck() {
                     setCopied(false);
                   }
                 }}
-                className="press rounded-full border border-line px-3 py-1 text-[13px] font-medium text-ink hover:bg-black/[0.03]"
+                className="press rounded-full border border-line px-3 py-1 text-[13px] font-medium text-ink hover:bg-ink/[0.05]"
               >
                 {copied ? "Copied" : "Copy these results"}
               </button>

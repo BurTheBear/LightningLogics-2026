@@ -114,7 +114,7 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
           <h2 id="voice-title" className="flex items-center gap-2 text-[17px] font-semibold">
             <Volume2 className="size-5" /> {s.title}
           </h2>
-          <button onClick={onClose} aria-label={s.close} className="press grid size-8 place-items-center rounded-full hover:bg-black/5">
+          <button onClick={onClose} aria-label={s.close} className="press grid size-8 place-items-center rounded-full hover:bg-ink/5">
             <X className="size-4" />
           </button>
         </div>
@@ -133,7 +133,7 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
                   aria-pressed={prefs.persona === p.id}
                   className={cn(
                     "press rounded-xl border px-3 py-2 text-left transition-colors",
-                    prefs.persona === p.id ? "border-ink bg-[#eef2f7]" : "border-line hover:border-[#cdd6e2]",
+                    prefs.persona === p.id ? "border-ink bg-fill" : "border-line hover:border-line-strong",
                   )}
                 >
                   <span className="block text-[14px] font-medium">{p.name[lang]}</span>
@@ -156,7 +156,7 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
                       aria-pressed={chosen === voice.voiceURI}
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
-                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", chosen === voice.voiceURI ? "border-ink bg-ink text-white" : "border-line")}>
+                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", chosen === voice.voiceURI ? "border-ink bg-ink text-on-ink" : "border-line")}>
                         {chosen === voice.voiceURI && <Check className="size-3" />}
                       </span>
                       <span className="min-w-0">
@@ -165,7 +165,7 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
                       </span>
                     </button>
                     {quality !== "basic" && (
-                      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium", quality === "best" ? "bg-ember-soft text-ember" : "bg-[#eef2f7] text-ink-2")}>
+                      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium", quality === "best" ? "bg-ember-soft text-ember" : "bg-fill text-ink-2")}>
                         {quality === "best" && <Sparkles className="size-3" />}
                         {quality === "best" ? s.best : s.good}
                       </span>
@@ -173,7 +173,7 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
                     <button
                       onClick={() => pyroSpeak(SAMPLE[lang], lang, { voiceURI: voice.voiceURI })}
                       aria-label={`${s.preview}: ${voiceLabel(voice)}`}
-                      className="press grid size-8 shrink-0 place-items-center rounded-full bg-[#f1f4f8] hover:bg-[#e6ebf2]"
+                      className="press grid size-8 shrink-0 place-items-center rounded-full bg-fill hover:bg-fill"
                     >
                       <Play className="size-3.5 fill-current" />
                     </button>
@@ -214,11 +214,11 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
         <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
           <button
             onClick={() => (speaking ? pyroStop() : pyroSpeak(SAMPLE[lang], lang))}
-            className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium hover:bg-black/[0.03]"
+            className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium hover:bg-ink/[0.05]"
           >
             <Play className="size-3.5 fill-current" /> {s.test}
           </button>
-          <button onClick={onClose} className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-white hover:bg-[#2c2925]">
+          <button onClick={onClose} className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">
             {s.close}
           </button>
         </div>

@@ -35,13 +35,13 @@ export function HandoffCard({ handoff, lang }: { handoff: Handoff; lang: Lang })
         </div>
       ))}
       <div className="flex flex-wrap gap-2 pt-1">
-        <button onClick={copy} className="press inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[13.5px] font-medium text-white hover:bg-[#2c2925]">
+        <button onClick={copy} className="press inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
           {copied ? (es ? "Copiado" : "Copied") : es ? "Copiar para el siguiente turno" : "Copy for the next shift"}
         </button>
         <button
           onClick={() => speak(handoff.sections.map((s) => s.lines.join(" ")).join(" "), speechLang(lang))}
-          className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium text-ink hover:bg-black/[0.03]"
+          className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13.5px] font-medium text-ink hover:bg-ink/[0.05]"
         >
           <Volume2 className="size-4" /> {es ? "Leer en voz alta" : "Read aloud"}
         </button>
