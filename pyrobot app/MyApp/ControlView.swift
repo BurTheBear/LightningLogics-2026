@@ -13,19 +13,11 @@ struct ControlView: View {
 
         NavigationStack {
             VStack(spacing: 0) {
-                // Always on screen: what Pyro is doing + the one stop button.
+                // Always on screen: what Pyro is doing + the one main button.
                 VStack(spacing: 12) {
                     StatusLine()
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        stopTaps += 1
-                        store.emergencyStop()
-                    } label: {
-                        Label("Stop Pyro", systemImage: "stop.fill")
-                            .font(.headline)
-                    }
-                    .buttonStyle(.pyro(.danger))
-                    .sensoryFeedback(.warning, trigger: stopTaps)
+                    mainButton
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
@@ -33,7 +25,6 @@ struct ControlView: View {
                 ScrollView {
                     VStack(spacing: 12) {
                         if !store.canControl { notReadyPanel }
-                        if store.manualStop && store.canControl { stopIsOnPanel }
                         cameraPanel
                         drivePanel
                         blanketPanel
@@ -54,6 +45,40 @@ struct ControlView: View {
         }
     }
 
+    // MARK: Main button
+
+    /// No robot: pair it. Running: stop it. Stopped: start it again.
+    @ViewBuilder
+    private var mainButton: some View {
+        if !store.canControl {
+            Button("Pair the robot") { showPairing = true }
+                .buttonStyle(.pyro(.primary))
+        } else if store.manualStop {
+            Button {
+                store.clearStop()
+            } label: {
+                Label("Start Pyro", systemImage: "play.fill")
+                    .font(.headline)
+            }
+            .buttonStyle(.pyro(.go))
+            if store.role != .supervisor {
+                Text("Only a supervisor can start Pyro again.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.ink3)
+            }
+        } else {
+            Button {
+                stopTaps += 1
+                store.emergencyStop()
+            } label: {
+                Label("Stop Pyro", systemImage: "stop.fill")
+                    .font(.headline)
+            }
+            .buttonStyle(.pyro(.danger))
+            .sensoryFeedback(.warning, trigger: stopTaps)
+        }
+    }
+
     // MARK: Panels
 
     private var notReadyPanel: some View {
@@ -71,32 +96,10 @@ struct ControlView: View {
                         .foregroundStyle(Color.ink3)
                 }
             }
-            switch store.link {
-            case .notPaired:
-                Button("Pair the robot") { showPairing = true }
-                    .buttonStyle(.pyro(.primary))
-            case .failed:
-                HStack(spacing: 8) {
-                    Button("Try again") { store.connect() }
-                        .buttonStyle(.pyro(.primary))
-                    Button("Pair again") { showPairing = true }
-                        .buttonStyle(.pyro(.quiet))
-                }
-            case .connecting, .connected:
-                EmptyView()
+            if case .failed = store.link {
+                Button("Try again") { store.connect() }
+                    .buttonStyle(.pyro(.quiet))
             }
-        }
-    }
-
-    private var stopIsOnPanel: some View {
-        Panel {
-            Text("Stop is on. Pyro won't move until it's cleared.")
-                .font(.subheadline)
-                .foregroundStyle(Color.ink)
-            Button(store.role == .supervisor ? "Clear the stop" : "Only a supervisor can clear the stop") {
-                store.clearStop()
-            }
-            .buttonStyle(.pyro(.quiet))
         }
     }
 

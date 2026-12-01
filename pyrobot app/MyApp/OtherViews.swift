@@ -65,8 +65,8 @@ struct SettingsView: View {
                     Panel(title: "You are") {
                         StepPicker(options: StaffRole.allCases.map { ($0.rawValue, $0) }, selection: $store.role)
                         Text(store.role == .supervisor
-                             ? "Supervisors can clear the stop after an emergency."
-                             : "Chefs can drive Pyro and stop it. A supervisor clears the stop.")
+                             ? "Supervisors can start Pyro again after a stop."
+                             : "Chefs can drive Pyro and stop it. A supervisor starts it again.")
                             .font(.footnote)
                             .foregroundStyle(Color.ink3)
                     }

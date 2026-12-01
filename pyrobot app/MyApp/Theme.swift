@@ -83,7 +83,7 @@ struct StatusLine: View {
 // MARK: - Buttons
 
 struct PyroButtonStyle: ButtonStyle {
-    enum Kind { case primary, accent, danger, quiet }
+    enum Kind { case primary, accent, danger, go, quiet }
     var kind: Kind = .primary
     var fullWidth = true
 
@@ -107,7 +107,7 @@ struct PyroButtonStyle: ButtonStyle {
     private var foreground: Color {
         switch kind {
         case .danger: .white
-        case .primary, .accent: Color.night
+        case .primary, .accent, .go: Color.night
         case .quiet: .ink
         }
     }
@@ -117,6 +117,7 @@ struct PyroButtonStyle: ButtonStyle {
         case .primary: .pyroBlue
         case .accent: .pyroOrange
         case .danger: .stopRed
+        case .go: .okGreen
         case .quiet: .panelHigh
         }
         return pressed ? base.opacity(0.8) : base

@@ -292,7 +292,7 @@ final class PyroStore {
     func clearStop() {
         guard ensureCanControl() else { return }
         guard role == .supervisor else {
-            show(Toast(title: "Ask a supervisor", detail: "Only a supervisor can clear the stop."))
+            show(Toast(title: "Ask a supervisor", detail: "Only a supervisor can start Pyro again."))
             return
         }
         command("clear_estop")
@@ -437,7 +437,7 @@ final class PyroStore {
         // Anything that moves the robot: refuse with a toast until Pyro is ready.
         let control: (action: () -> Void, done: String)? = {
             if t.contains("stop") || t.contains("freeze") {
-                return (emergencyStop, "Stopped. I won't move until a supervisor clears the stop.")
+                return (emergencyStop, "Stopped. I won't move until a supervisor taps Start Pyro.")
             }
             if let zone = Zone.allCases.first(where: { t.contains($0.rawValue.lowercased()) }),
                t.contains("go") || t.contains("send") || t.contains("check") || t.contains("move") {
