@@ -7,7 +7,7 @@
 
 :root {
   color-scheme: dark;
-  --console-bg: #07080A;
+  --console-bg: #02070A;
   --console-surface: #13161B;
   --console-surface-raised: #181C22;
   --console-well: #0B0D11;
@@ -17,7 +17,10 @@
   --console-line-strong: rgba(237, 234, 228, 0.18);
   --console-highlight: rgba(255, 255, 255, 0.08);
   --console-bezel-highlight: rgba(255, 255, 255, 0.10);
-  --console-flame: #FF6A1A;
+  --console-flame: #FC734D;
+  --brand: #0297DE;
+  --brand-hover: #1BA9EC;
+  --on-brand: #02070A;
   --console-flame-ink: #FF823D;
   --console-red: #DC2626;
   --console-safe: #22C55E;
@@ -83,7 +86,7 @@ html {
 }
 
 .connect-body ::selection {
-  background: rgba(255, 106, 26, 0.34);
+  background: rgba(252, 115, 77, 0.34);
   color: var(--console-ink);
 }
 
@@ -324,15 +327,15 @@ html {
 }
 
 .console-btn--primary {
-  background: var(--console-ink);
-  border-color: var(--console-ink);
-  color: var(--console-bg);
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
   box-shadow: none;
 }
 
 .console-btn--primary:hover:not(:disabled) {
-  background: #FFFFFF;
-  border-color: #FFFFFF;
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
   color: var(--console-bg);
 }
 
@@ -732,7 +735,7 @@ html {
 .camera-fire-pill[data-state="deploying"] {
   color: #FFE4D4;
   border-color: var(--console-flame);
-  background: rgba(255, 106, 26, 0.18);
+  background: rgba(252, 115, 77, 0.18);
   font-weight: 700;
 }
 
@@ -752,7 +755,7 @@ html {
   padding: 8px 12px;
   border-radius: 6px;
   background: #231109;
-  border: 1px solid rgba(255, 106, 26, 0.62);
+  border: 1px solid rgba(252, 115, 77, 0.62);
   box-shadow: inset 0 1px 0 var(--console-bezel-highlight);
   flex-shrink: 0;
   transition:
@@ -1013,7 +1016,7 @@ html {
 .fire-status-card[data-state="fire"],
 .fire-status-card[data-state="deploying"] {
   background: #21120B;
-  border-bottom-color: rgba(255, 106, 26, 0.44);
+  border-bottom-color: rgba(252, 115, 77, 0.44);
 }
 
 .fire-status-card[data-state="estop"] {
@@ -1058,7 +1061,7 @@ html {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.42),
     0 0 0 2px var(--console-well),
-    0 0 0 3px rgba(255, 106, 26, 0.65);
+    0 0 0 3px rgba(252, 115, 77, 0.65);
 }
 
 .fire-status-card[data-state="estop"] .fire-status-dot {
@@ -1439,7 +1442,7 @@ html {
 .alert-item[data-severity="fire"],
 .alert-item[data-severity="deploy"] {
   background: #1D1410;
-  border-color: rgba(255, 106, 26, 0.44);
+  border-color: rgba(252, 115, 77, 0.44);
 }
 
 .alert-item[data-severity="estop"] {
@@ -1488,8 +1491,8 @@ html {
 .alert-badge[data-severity="fire"],
 .alert-badge[data-severity="deploy"] {
   color: #FFD8C2;
-  border-color: rgba(255, 106, 26, 0.55);
-  background: rgba(255, 106, 26, 0.16);
+  border-color: rgba(252, 115, 77, 0.55);
+  background: rgba(252, 115, 77, 0.16);
 }
 
 .alert-badge[data-severity="estop"] {
@@ -1568,7 +1571,7 @@ html {
 .mobile-fire-pill[data-state="fire"],
 .mobile-fire-pill[data-state="deploying"] {
   border-color: var(--console-flame);
-  background: rgba(255, 106, 26, 0.14);
+  background: rgba(252, 115, 77, 0.14);
 }
 
 .mobile-fire-pill[data-state="fire"] .mobile-fire-dot,

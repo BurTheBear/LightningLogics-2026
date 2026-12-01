@@ -269,9 +269,9 @@ button.media-photo-card figure {
 }
 
 button.media-photo-card:is(.is-active, [aria-pressed="true"]) .photo-tag {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--bg);
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
 }
 
 button.media-photo-card figcaption {

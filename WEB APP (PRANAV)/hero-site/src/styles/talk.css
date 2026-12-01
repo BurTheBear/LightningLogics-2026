@@ -7,7 +7,7 @@
 
 :root {
   color-scheme: dark;
-  --talk-bg: #07080A;
+  --talk-bg: #02070A;
   --talk-glass: rgba(14, 17, 22, 0.74);
   --talk-glass-strong: rgba(14, 17, 22, 0.86);
   --talk-well: rgba(8, 10, 14, 0.72);
@@ -20,9 +20,12 @@
   --talk-catchlight: inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --talk-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
   --talk-blur: blur(22px) saturate(135%);
-  --talk-flame: #FF6A1A;
-  --talk-flame-tint: rgba(255, 106, 26, 0.14);
-  --talk-flame-line: rgba(255, 106, 26, 0.50);
+  --talk-flame: #FC734D;
+  --brand: #0297DE;
+  --brand-hover: #1BA9EC;
+  --on-brand: #02070A;
+  --talk-flame-tint: rgba(252, 115, 77, 0.14);
+  --talk-flame-line: rgba(252, 115, 77, 0.50);
   --talk-red: #DC2626;
   --talk-red-tint: rgba(220, 38, 38, 0.18);
   --talk-red-line: rgba(220, 38, 38, 0.58);
@@ -82,7 +85,7 @@ html {
 }
 
 .talk-body ::selection {
-  background: rgba(255, 106, 26, 0.34);
+  background: rgba(252, 115, 77, 0.34);
   color: var(--talk-ink);
 }
 
@@ -391,15 +394,15 @@ html {
 }
 
 .talk-btn--accent {
-  background: var(--talk-ink);
-  border-color: var(--talk-ink);
-  color: var(--talk-bg);
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
   box-shadow: none;
 }
 
 .talk-btn--accent:hover:not(:disabled) {
-  background: #FFFFFF;
-  border-color: #FFFFFF;
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
   color: var(--talk-bg);
 }
 
@@ -680,7 +683,7 @@ html {
   text-underline-offset: 2px;
 }
 
-/* Flame / Grease-Fire Safety Card (#FF6A1A highlight, uniform 1px bezel) */
+/* Flame / Grease-Fire Safety Card (#FC734D highlight, uniform 1px bezel) */
 
 .talk-msg--safety .talk-msg-bubble,
 .talk-msg[data-safety="water-on-grease"] .talk-msg-bubble {
@@ -883,7 +886,7 @@ html {
 .talk-mic-btn.is-listening {
   background: var(--talk-flame);
   border-color: var(--talk-flame);
-  color: #07080A;
+  color: #02070A;
   box-shadow: none;
 }
 
@@ -907,10 +910,10 @@ html {
   min-height: 38px;
   padding: 0 14px;
   border-radius: 9px;
-  background: var(--talk-flame);
+  background: var(--brand);
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: var(--talk-catchlight);
-  color: #07080A;
+  color: #02070A;
   font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: -0.005em;

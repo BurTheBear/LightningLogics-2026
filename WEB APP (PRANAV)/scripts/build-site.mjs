@@ -132,9 +132,11 @@ function addDashboardLinks() {
     if (!fs.existsSync(p)) continue;
     let html = fs.readFileSync(p, "utf8");
     // Desktop nav: after the "Talk to Pyro" pill
+    // (copies that link's classes so it matches each page's own nav style)
     html = html.replace(
-      /(<a\b[^>]*id="nav-talk-pyro"[^>]*>[\s\S]*?<\/a>)/,
-      '$1\n<a href="/dashboard" class="nav-pill nav-pill--connect" id="nav-dashboard">Dashboard</a>',
+      /(<a\b[^>]*class="([^"]*)"[^>]*id="nav-talk-pyro"[^>]*>[\s\S]*?<\/a>|<a\b[^>]*id="nav-talk-pyro"[^>]*class="([^"]*)"[^>]*>[\s\S]*?<\/a>)/,
+      (link, _all, before, after) =>
+        `${link}\n<a href="/dashboard" class="${(before ?? after ?? "nav-pill").replace(/\b(is-active|header-back-link)\b/g, "").trim()}" id="nav-dashboard">Dashboard</a>`,
     );
     // Mobile nav sheet
     html = html.replace(

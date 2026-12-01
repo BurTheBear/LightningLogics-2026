@@ -8,9 +8,11 @@
   color-scheme: dark;
 
   /* Core dark studio palette */
-  --bg: #000000;
-  --surface: #0D1015;
-  --surface-glass: rgba(13, 16, 21, 0.80);
+  /* PyroBot palette (same as the iOS app and dashboard):
+     60% midnight bg · 30% electric blue (brand: primary buttons, selection) · 10% cantaloupe (flame: fire only) */
+  --bg: #02070A;
+  --surface: #0A1218;
+  --surface-glass: rgba(10, 18, 24, 0.80);
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.18);
   --hairline-top: rgba(255, 255, 255, 0.09);
@@ -22,7 +24,12 @@
   --ink-muted: #9AA3AE;
 
   /* Accent: strictly fire alerts, deploy action, thermal hot spots & favicon */
-  --flame: #FF6A1A;
+  --flame: #FC734D;
+
+  /* Primary: buttons, selection, active states. Dark text on it (white fails contrast). */
+  --brand: #0297DE;
+  --brand-hover: #1BA9EC;
+  --on-brand: #02070A;
 
   /* Functional status & safety hardware colors (phone console checklist & E-stop only) */
   --safe-ink: #6ee7b7;

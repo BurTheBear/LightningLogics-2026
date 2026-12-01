@@ -126,8 +126,8 @@
 .signal-legend-item:is(.is-active, [aria-pressed="true"]),
 .hw-tool-pill:is(.is-active, [aria-pressed="true"], .is-open, [aria-expanded="true"]),
 .part-chip.is-active {
-  background-color: var(--ink);
-  color: var(--surface);
+  background-color: var(--brand);
+  color: var(--on-brand);
   font-weight: 600;
 }
 
