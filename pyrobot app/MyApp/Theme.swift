@@ -106,8 +106,8 @@ struct PyroButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch kind {
-        case .primary, .danger: .white
-        case .accent: Color.night
+        case .danger: .white
+        case .primary, .accent: Color.night
         case .quiet: .ink
         }
     }
@@ -144,7 +144,7 @@ struct StepPicker<Value: Hashable>: View {
                 } label: {
                     Text(option.label)
                         .font(.subheadline.weight(on ? .semibold : .regular))
-                        .foregroundStyle(on ? Color.white : Color.ink2)
+                        .foregroundStyle(on ? Color.night : Color.ink2)
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .background(on ? Color.pyroBlue : Color.clear,
                                     in: .rect(cornerRadius: Radius.control - 4))

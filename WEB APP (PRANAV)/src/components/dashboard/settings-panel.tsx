@@ -72,7 +72,7 @@ function Toggle({ defaultOn = false, locked = false, label }: { defaultOn?: bool
       onClick={() => setOn((v) => !v)}
       className={cn(
         "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200",
-        on ? "bg-ink" : "bg-fill-strong",
+        on ? "bg-brand" : "bg-fill-strong",
         locked && "cursor-not-allowed opacity-80",
       )}
     >

@@ -42,7 +42,7 @@ export function IncidentTable() {
               className={cn(
                 "press rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-colors",
                 mineOnly === t.mine
-                  ? "bg-ink text-on-ink"
+                  ? "bg-brand text-on-brand"
                   : "border border-line text-ink-2 hover:text-ink",
               )}
             >

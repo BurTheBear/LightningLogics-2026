@@ -93,7 +93,7 @@ export function RobotControl() {
                   setConfirmDeploy(false);
                   run("Laying the fire blanket", robot.deployBlanket);
                 }}
-                className="press h-11 rounded-lg bg-ember text-[14px] font-semibold text-white"
+                className="press h-11 rounded-lg bg-ember text-[14px] font-semibold text-on-ink"
               >
                 Yes, lay it
               </button>
@@ -166,7 +166,7 @@ function CameraPanel() {
             {showFeed ? "Pyro's camera · live" : "Pyro's camera · sample"}
           </span>
           {robot.manualStop && <span className="rounded-full bg-estop px-2.5 py-1 text-[12px] font-semibold text-white">STOPPED</span>}
-          {robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-white">Fire</span>}
+          {robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-on-ink">Fire</span>}
         </div>
       </div>
     </div>
@@ -201,7 +201,7 @@ function ConnectionPanel() {
                 setHint(r.ok ? "Simulated rover starting…" : r.error ?? null);
               }}
               disabled={busy}
-              className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-ink text-[14px] font-medium text-on-ink disabled:opacity-60"
+              className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-brand text-[14px] font-medium text-on-brand disabled:opacity-60"
             >
               <Play className="size-4" /> Start the simulated rover
             </button>
@@ -245,7 +245,7 @@ function ConnectionPanel() {
               </button>
             </div>
           </label>
-          <button type="submit" disabled={!url || !code || robot.link === "connecting"} className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-ink text-[14px] font-medium text-on-ink disabled:opacity-50">
+          <button type="submit" disabled={!url || !code || robot.link === "connecting"} className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-brand text-[14px] font-medium text-on-brand disabled:opacity-50">
             <Plug className="size-4" /> {robot.link === "connecting" ? "Connecting…" : "Connect"}
           </button>
           <details className="text-[12.5px] text-ink-2">

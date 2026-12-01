@@ -54,7 +54,7 @@ export function LangToggle({ lang, onChange }: { lang: Lang; onChange: (l: Lang)
           aria-pressed={lang === l}
           className={
             "press rounded-full px-2.5 py-1 transition-colors " +
-            (lang === l ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink")
+            (lang === l ? "bg-brand text-on-brand" : "text-ink-2 hover:text-ink")
           }
         >
           {l === "en" ? "English" : "Español"}

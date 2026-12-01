@@ -188,7 +188,7 @@ export function DeviceHero() {
           </p>
           <div className="flex flex-col">
             <span className="border border-b-0 border-[#ff7a3d] px-4 py-1 text-center text-[12.5px] font-medium text-[#ff9a66]">Working prototype · Gaicom 2026</span>
-            <Link href="/dashboard" className="press bg-ember px-6 py-3.5 text-center text-[15px] font-medium uppercase tracking-[0.02em] text-white hover:bg-[#a9380a]">
+            <Link href="/dashboard" className="press bg-ember px-6 py-3.5 text-center text-[15px] font-medium uppercase tracking-[0.02em] text-on-ink hover:bg-[#a9380a]">
               Try the dashboard
             </Link>
           </div>

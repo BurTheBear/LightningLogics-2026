@@ -94,7 +94,7 @@ struct ChatView: View {
             Button(action: send) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(canSend ? Color.white : Color.ink3)
+                    .foregroundStyle(canSend ? Color.night : Color.ink3)
                     .frame(width: 44, height: 44)
                     .background(canSend ? Color.pyroBlue : Color.panelHigh, in: .rect(cornerRadius: 12))
             }
@@ -130,7 +130,7 @@ private struct MessageBubble: View {
 
             Text(message.text)
                 .font(.body)
-                .foregroundStyle(isUser ? Color.white : Color.ink)
+                .foregroundStyle(isUser ? Color.night : Color.ink)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(isUser ? Color.pyroBlue : Color.panel, in: .rect(cornerRadius: Radius.card))

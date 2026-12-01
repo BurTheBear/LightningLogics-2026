@@ -902,7 +902,7 @@ function Composer({
                     aria-label={listening ? "Stop listening" : "Talk to Pyro"}
                     className={cn(
                       "press grid size-9 place-items-center rounded-full transition-colors disabled:opacity-50",
-                      listening ? "bg-ember text-white" : "bg-fill text-ink hover:bg-fill",
+                      listening ? "bg-ember text-on-ink" : "bg-fill text-ink hover:bg-fill",
                     )}
                   >
                     {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[18px]" />}

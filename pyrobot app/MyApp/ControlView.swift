@@ -209,7 +209,7 @@ private struct DriveButton: View {
     var body: some View {
         Image(systemName: direction.symbol)
             .font(.system(size: 22, weight: .semibold))
-            .foregroundStyle(pressing ? Color.white : Color.ink)
+            .foregroundStyle(pressing ? Color.night : Color.ink)
             .frame(width: 76, height: 64)
             .background(pressing ? Color.pyroBlue : Color.panelHigh, in: .rect(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line))

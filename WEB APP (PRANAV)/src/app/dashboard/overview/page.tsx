@@ -39,7 +39,7 @@ export default function OverviewPage() {
                   </div>
                   {r.bar !== undefined && (
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-fill">
-                      <div className="h-full rounded-full bg-ink" style={{ width: `${r.bar}%` }} />
+                      <div className="h-full rounded-full bg-brand" style={{ width: `${r.bar}%` }} />
                     </div>
                   )}
                 </div>

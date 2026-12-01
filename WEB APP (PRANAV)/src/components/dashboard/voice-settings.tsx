@@ -156,7 +156,7 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
                       aria-pressed={chosen === voice.voiceURI}
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
-                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", chosen === voice.voiceURI ? "border-ink bg-ink text-on-ink" : "border-line")}>
+                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", chosen === voice.voiceURI ? "border-brand bg-brand text-on-brand" : "border-line")}>
                         {chosen === voice.voiceURI && <Check className="size-3" />}
                       </span>
                       <span className="min-w-0">

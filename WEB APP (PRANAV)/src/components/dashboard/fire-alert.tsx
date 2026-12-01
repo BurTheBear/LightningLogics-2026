@@ -156,7 +156,7 @@ export function FireAlert({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img key={photo[stage]} src={photo[stage]} alt="" className="msg-in absolute inset-0 size-full object-cover" />
             {stage === "alert" && (
-              <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-ember px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-white">
+              <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-ember px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-on-ink">
                 <Flame className="size-3" /> Live
               </span>
             )}
@@ -190,7 +190,7 @@ export function FireAlert({
                   <button
                     onClick={confirm}
                     disabled={!canAct}
-                    className="press rounded-full bg-ember px-4 py-1.5 text-[14px] font-semibold text-white hover:bg-[#a8380a] disabled:opacity-40"
+                    className="press rounded-full bg-ember px-4 py-1.5 text-[14px] font-semibold text-on-ink hover:bg-ember/85 disabled:opacity-40"
                   >
                     {t.confirm}
                   </button>
