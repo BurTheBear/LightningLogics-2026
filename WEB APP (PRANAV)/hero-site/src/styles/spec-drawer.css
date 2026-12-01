@@ -798,27 +798,23 @@
 }
 
 #spec-drawer .spec-bom-row:hover td:first-child {
-  box-shadow: inset 2px 0 0 var(--sd-ink-34);
+  background: var(--sd-surface-hover);
 }
 
 #spec-drawer .spec-bom-row:focus-within {
   background: var(--sd-surface-hover);
 }
 
-#spec-drawer .spec-bom-row:focus-within td:first-child {
-  box-shadow: inset 2px 0 0 var(--sd-ink-36);
+#spec-drawer .spec-bom-row:focus-within {
+  background: var(--sd-surface-active);
 }
 
 #spec-drawer .spec-bom-row:is(.is-active, .is-highlighted) {
   background: var(--sd-surface-active);
 }
 
-#spec-drawer .spec-bom-row:is(.is-active, .is-highlighted) td:first-child {
-  box-shadow: inset 2px 0 0 var(--ink);
-}
-
-#spec-drawer .spec-bom-row.is-filter-match:not(.is-highlighted):not(.is-active):not(:hover):not(:focus-within) td:first-child {
-  box-shadow: inset 2px 0 0 var(--sd-ink-28);
+#spec-drawer .spec-bom-row.is-filter-match:not(.is-highlighted):not(.is-active):not(:hover):not(:focus-within) {
+  background: var(--sd-surface-hover);
 }
 
 #spec-drawer .spec-bom-row.is-filter-hidden {

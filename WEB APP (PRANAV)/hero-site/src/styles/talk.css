@@ -70,9 +70,16 @@ html {
 .talk-body textarea,
 .talk-body input {
   font: inherit;
-  color: inherit;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Colour only, at element strength (:where), so button and link classes still win */
+:where(.talk-body) button,
+:where(.talk-body) a,
+:where(.talk-body) textarea,
+:where(.talk-body) input {
+  color: inherit;
 }
 
 .talk-body img,

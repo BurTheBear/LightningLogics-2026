@@ -1,0 +1,55 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [
+      "WEB APP (PRANAV)/hero-built/**"
+    ],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/hero-site/talk.html"
+        ],
+        "createdAt": "2026-12-01T00:21:40.216Z",
+        "reason": "Thinking indicator: animates only while Pyro is composing a reply"
+      },
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/hero-site/talk.html"
+        ],
+        "createdAt": "2026-12-01T00:21:40.230Z",
+        "reason": "Chat bubbles and controls inside the chat panel"
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/hero-site/connect.html"
+        ],
+        "createdAt": "2026-12-01T00:21:40.242Z",
+        "reason": "Camera <img> gets its src from the live feed; connectApp removes it on purpose"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/hero-site/*.html"
+        ],
+        "createdAt": "2026-12-01T00:21:40.256Z",
+        "reason": "Heading sizes come from CSS imported by TypeScript, which the static scan cannot see"
+      },
+      {
+        "rule": "em-dash-overuse",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/hero-site/index.html"
+        ],
+        "createdAt": "2026-12-01T00:21:40.270Z",
+        "reason": "Shreyansh's homepage copy"
+      }
+    ]
+  }
+}
