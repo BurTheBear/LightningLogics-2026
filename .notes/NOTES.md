@@ -21,6 +21,9 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 - Landing page passed taste-skill fixes (contrast, heading scale, buttons, tap size, no-JS labels). ~68 checker FAILs left, mostly by-design scroll stories.
 
 ## Recent changes
+- 2026-11-30 – iOS app (pyrobot app/) rebuilt control-first: Home/Control/Events + Pyro chat, real WebSocket link to Pyro Connect server, 'Can't control Pyro right now' toast until rover online, QR quick pair (`npm run pair` in hero-site), red-bar bug fixed (df03ed8..89846c2)
+- 2026-11-30 – Robot link spec: HARDWARE (VIVAN)/ROBOT-LINK.md + root AGENTS.md §5 (572f068)
+- 2026-11-30 – New brand theme everywhere: midnight #02070A 60% / blue #0297DE 30% / cantaloupe #FC734D 10%, dark text on blue (18c75bd, f55b6b8)
 - 2026-11-30 – Deleted TempShreyansh; hero-site/ inside WEB APP (PRANAV) is now the only copy of Shreyansh's site (incl. robot server + tests). Vercel builds only WEB APP (PRANAV)/ (6686ee9)
 - 2026-11-29 – Dashboard simplified: removed Team, Map page, Help, chat history/share/attach, fake export, extra settings (b16d2ba)
 - 2026-11-29 – Dashboard recoloured white/light blue instead of cream (49d6ec1)
@@ -41,6 +44,13 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 
 ## User preferences
 - Keep the web app minimal: if staff wouldn't use it, delete it.
-- Dashboard must not be cream (white / light blue).
+- Brand palette: midnight #02070A bg, electric blue #0297DE primary, cantaloupe #FC734D accent; red only for stop. iOS app is the main priority.
 - No PRs: everything goes straight to main.
 - Ask short clarifying questions for vague/big tasks; plain simple explanations; commit+push small changes to main.
+
+## Open issues
+- Atharv's AI VISION folder is empty (only AGENTS.md).
+- Shreyansh's homepage copy + uno_q_client.py describe autonomous blanket deploy at 80% confidence; conflicts with the human-confirm rule.
+- Server accepts deploy_blanket without a confirm token.
+- Rover doesn't support goto/patrol/dock yet (apps show 'Pyro can't do that yet').
+- iOS simulator: no Simulator.app GUI; build with CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- and launch com.atreyagroup.pyrobot via simctl; first frame takes ~15s.
