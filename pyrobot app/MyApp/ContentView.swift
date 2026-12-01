@@ -38,7 +38,9 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             BottomBar(tab: $tab, onPyro: { showPyro = true })
                 .padding(.horizontal, 16)
+                .padding(.top, 8)
                 .padding(.bottom, 4)
+                .background(Color.night.ignoresSafeArea(edges: .bottom))
         }
         .overlay(alignment: .top) {
             if let toast = store.toast {

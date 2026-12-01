@@ -156,7 +156,7 @@ final class PyroStore {
     /// Why controls don't work yet, in plain words.
     var notReadyReason: String {
         switch link {
-        case .notPaired: "Pyro isn't paired yet. Pair it in Settings."
+        case .notPaired: "Pyro isn't paired with this phone yet."
         case .connecting: "Still connecting to Pyro."
         case .failed: "The robot server is offline."
         case .connected: roverOnline ? "" : "The server is on, but the rover isn't connected."

@@ -1,30 +1,36 @@
 # PyroBot iPhone app
 
-SwiftUI app for PyroBot. Open `Untitled Project.xcodeproj` in Xcode and press Run.
+SwiftUI app to **control PyroBot**. Open `Untitled Project.xcodeproj` in Xcode and press Run.
 
 ## Screens
-Floating bottom bar: **Search** (left circle) · **Home / Events / Control / Menu** (pill) · **Pyro** (right circle, opens the chat).
-- **Home** – dark header with live status, swipeable stats and a 7/30-day chart; white sheet below with tips, setup checklist, quick actions, recent events.
-- **Events** – every fire/smoke event, filter by type.
-- **Control** – drive the robot, set speed, send it to a station, lay the fire blanket (always asks a person to confirm first), emergency stop.
-- **Menu** – full list of places with fold-out sections; bottom row is Settings · Ask Pyro · Close.
-- **Search** – find stations, actions and events.
-- **Pyro chat** – ask "Is the kitchen clear?", "Go to the grill", "Return to dock".
-- **Settings** – role (supervisor/chef), alerts, sensitivity, robot address.
+Bottom bar: **Home · Control · Events**, plus the **Pyro** button (chat).
+- **Home**: is the kitchen clear, is Pyro connected (status line), recent events.
+- **Control**: one **Stop Pyro** button pinned at the top, live camera, hold-to-drive arrows with Slow / Normal / Fast, fire blanket (our own confirm screen first, then "Is the fire out?"), send to a station / patrol / dock (planned on the rover).
+- **Events**: fire / smoke / stop history.
+- **Pyro chat**: "Is the kitchen clear?", "Stop", "Go to the grill".
+- **Settings** (gear on Home): role (supervisor / chef), alerts, detection sensitivity, pair or forget the robot.
+
+**Until the robot is connected, nothing pretends to move:** every control shows a "Can't control Pyro right now" toast with the reason.
+
+## Look
+Midnight `#02070A` background (60%), electric blue `#0297DE` for primary actions and selection (30%), cantaloupe `#FC734D` for fire and the blanket (10%). Red only for Stop. No stock sliders or system blue: use `Panel`, `.buttonStyle(.pyro(...))`, `StepPicker` and `StatusLine` from `Theme.swift`.
+
+## Connecting to the robot (quick pair)
+1. Laptop, phone and robot on the same Wi-Fi.
+2. Laptop: `cd "WEB APP (PRANAV)/hero-site" && npm install && npm run pair` (add `-- --sim` for the simulated rover).
+3. Scan the QR code with the iPhone Camera and tap the PyroBot link. Or type the address and code in **Settings → Pair the robot**.
+
+Full protocol: [`HARDWARE (VIVAN)/ROBOT-LINK.md`](../HARDWARE%20(VIVAN)/ROBOT-LINK.md).
 
 ## Files
 | File | What it does |
 |---|---|
-| `MyApp/PyroStore.swift` | All app data, Pyro's built-in chat answers, and robot commands |
-| `MyApp/ContentView.swift` | Floating bottom bar, menu bar, Pyro face |
-| `MyApp/HomeView.swift` | Home screen (header, chart, cards) |
-| `MyApp/OtherViews.swift` | Events, Menu, Search, Settings |
+| `MyApp/PyroStore.swift` | App state, every robot command (and the not-connected toast), server messages, Pyro's chat answers |
+| `MyApp/RobotLink.swift` | `Pairing` (address + code, `pyrobot://pair` links) and the WebSocket to the Pyro Connect server |
+| `MyApp/Theme.swift` | Colours, `Panel`, buttons, `StepPicker`, `StatusLine`, toast |
+| `MyApp/ContentView.swift` | Bottom bar, sheets, toast, `pyrobot://` link handling |
+| `MyApp/HomeView.swift` | Home |
+| `MyApp/ControlView.swift` | Control tab + blanket confirm sheet |
+| `MyApp/OtherViews.swift` | Events, Settings, Pair the robot |
 | `MyApp/ChatView.swift` | Pyro chat |
-| `MyApp/ControlView.swift` | Robot control tab |
-
-## Hooking up the real robot later
-Right now the app runs in **demo mode** (`DemoRobotLink`). When the robot runs a small web server,
-switch `link` in `PyroStore` to `HTTPRobotLink(baseURL: URL(string: "http://<robot-ip>")!)`.
-It sends JSON like `{ "action": "drive", "direction": "left", "speed": 0.4 }` to `POST /command`.
-Agree the command format with Abhi (AI ASSISTANT folder) and Vivan (HARDWARE).
-For plain `http://` on a local network you'll also need to allow local networking in the app's Info settings.
+| `Config/Info.plist` | `pyrobot://` link scheme and local Wi-Fi access |
