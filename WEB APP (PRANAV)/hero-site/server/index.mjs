@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import { createRoverSimulator } from "./roverSimulator.mjs";
+import { createFireTypeEngine } from "./fireType.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -252,7 +253,20 @@ export function createPyroBackend(options = {}) {
     telemetryHistory: [],
     pendingTokens: new Map(),
     usedNonces: new Set(),
+    fireType: null,
   };
+
+  // Fire type guess: INFORMATION ONLY. Never gates deploy, drive, stop or e-stop (see FIRE-TYPE.md).
+  const fireTypeEngine = createFireTypeEngine({
+    ...(options.fireType || {}),
+    ...(options.fireTypeClassifier ? { classify: options.fireTypeClassifier } : {}),
+    isSimulator: () => Boolean(state.roverInfo?.isSimulator),
+    onResult: (result) => {
+      state.fireType = result;
+      broadcastToOperators(result);
+    },
+  });
+  if (options.fireTypeWarm) fireTypeEngine.warm();
 
   function safeSendJson(ws, payload) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -315,6 +329,7 @@ export function createPyroBackend(options = {}) {
       },
       alerts: state.alerts.slice(-MAX_ALERTS),
       chat: state.chat.slice(-40),
+      fireType: state.fireType,
     };
   }
 
@@ -650,6 +665,7 @@ export function createPyroBackend(options = {}) {
         }
       }
     }
+    fireTypeEngine.pushFrame("rover", buffer, mime);
     return true;
   }
 
@@ -725,7 +741,10 @@ export function createPyroBackend(options = {}) {
       t.blanketLoaded = Boolean(raw.blanketLoaded ?? raw.blanket_loaded);
     }
     if (typeof raw.fireActive === "boolean" || typeof raw.fire_active === "boolean") {
+      const wasActive = t.fireActive;
       t.fireActive = Boolean(raw.fireActive ?? raw.fire_active);
+      // Fire just started: start the (async, info-only) fire type guess.
+      if (!wasActive && t.fireActive) fireTypeEngine.trigger("rover");
     }
     if (typeof raw.fireExtinguished === "boolean" || raw.fireExtinguished === null) {
       t.fireExtinguished = raw.fireExtinguished;
@@ -1221,6 +1240,12 @@ export function createPyroBackend(options = {}) {
         return;
       }
 
+      if (method === "GET" && pathname === "/api/fire-type") {
+        if (!requireHttpPairing(req, res, parsedUrl, originCheck.origin)) return;
+        sendJson(res, 200, { ok: true, fireType: state.fireType }, originCheck.origin);
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/alerts") {
         sendJson(res, 200, { ok: true, alerts: state.alerts.slice(-MAX_ALERTS) }, originCheck.origin);
         return;
@@ -1472,7 +1497,8 @@ export function createPyroBackend(options = {}) {
         }
 
         if (msg.type === "alert") {
-          appendAlert(msg.alert || msg);
+          const alert = appendAlert(msg.alert || msg);
+          if (alert?.level === "fire") fireTypeEngine.trigger("rover");
           return;
         }
 
@@ -1596,6 +1622,7 @@ export function createPyroBackend(options = {}) {
   async function stop() {
     clearInterval(deadmanTimer);
     clearInterval(wsPingTimer);
+    await fireTypeEngine.dispose();
     await stopSimulator();
     for (const res of mjpegClients) {
       try {
@@ -1643,7 +1670,7 @@ const isDirectMain =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
 
 if (isDirectMain) {
-  const backend = createPyroBackend();
+  const backend = createPyroBackend({ fireTypeWarm: true });
   backend
     .start()
     .then(({ host, port }) => {
