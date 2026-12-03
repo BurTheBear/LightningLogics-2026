@@ -22,6 +22,13 @@ struct Incident: Identifiable {
     var date: Date
     var note: String
     var isSample = false
+    /// AI guess of the fire type from the server ("grease", "electrical", …). Information only.
+    var fireType: String?
+    var fireTypeAgreement: String?
+    /// The server's alert id, so reconnecting doesn't add the same event twice.
+    var serverID: String?
+    /// True for a "fire detected" alert (not "blanket laid"): the fire type belongs on this one.
+    var isDetection = false
 
     var tint: Color {
         switch kind {
@@ -29,6 +36,34 @@ struct Incident: Identifiable {
         case .stop: .stopRed
         case .smoke, .info: .ink3
         }
+    }
+}
+
+/// The server's fire type guess. INFORMATION ONLY: it never controls the blanket, driving or stop.
+enum FireTypeGuess {
+    static let lastLine = "If it is spreading or not out, get everyone out and call 911."
+
+    static func label(_ type: String?) -> String {
+        switch type {
+        case "grease": "Grease fire"
+        case "electrical": "Electrical"
+        case "oven_microwave": "Oven or microwave"
+        case "combustible": "Paper or cloth"
+        default: "Unknown type"
+        }
+    }
+
+    /// One short safety tip per type, always ending with the 911 line.
+    static func tip(_ type: String?) -> String {
+        let first: String? = switch type {
+        case "grease": "Turn off the burner. Slide a lid or baking sheet over the pan. Never use water."
+        case "oven_microwave": "Oven: keep the door closed and turn it off. Microwave: keep the door closed and unplug it."
+        case "electrical": "Never use water. Unplug it only if that is safe."
+        case "combustible": "Water is okay on a small paper or cloth fire."
+        default: nil
+        }
+        guard let first else { return lastLine }
+        return "\(first) \(lastLine)"
     }
 }
 
@@ -135,6 +170,9 @@ final class PyroStore {
 
     // On-screen toast
     var toast: Toast?
+
+    // Fire type guess that arrived before its fire event (attached when the fire alert comes, within 60 s)
+    private var pendingFireType: (type: String, agreement: String?, date: Date)?
 
     private let socket = RobotSocket()
     private var driveTask: Task<Void, Never>?
@@ -333,7 +371,10 @@ final class PyroStore {
         switch msg["type"] as? String {
         case "hello":
             link = .connected
-            if let status = msg["status"] as? [String: Any] { apply(status: status) }
+            if let status = msg["status"] as? [String: Any] {
+                apply(status: status)
+                loadHistory(from: status) // events that happened before this phone connected
+            }
             show(Toast(title: roverOnline ? "Pyro is connected" : "Server connected",
                        detail: roverOnline ? nil : "Waiting for the rover to come online."))
         case "status":
@@ -347,6 +388,8 @@ final class PyroStore {
             if let b64 = msg["data"] as? String, let data = Data(base64Encoded: b64) {
                 cameraFrame = data
             }
+        case "fire_type":
+            apply(fireType: msg)
         case "confirm_token":
             guard awaitingBlanketToken else { return }
             awaitingBlanketToken = false
@@ -387,16 +430,74 @@ final class PyroStore {
     }
 
     private func add(alert: [String: Any]) {
+        guard var incident = incident(from: alert, date: .now) else { return }
+        if let id = incident.serverID, incidents.contains(where: { $0.serverID == id }) { return }
+        incidents.removeAll(where: \.isSample)
+        if incident.isDetection, let pending = pendingFireType, Date.now.timeIntervalSince(pending.date) <= 60 {
+            incident.fireType = pending.type
+            incident.fireTypeAgreement = pending.agreement
+            pendingFireType = nil
+        }
+        incidents.insert(incident, at: 0)
+    }
+
+    private func incident(from alert: [String: Any], date: Date) -> Incident? {
         let level = alert["level"] as? String ?? "info"
         let kind: Incident.Kind = switch level {
         case "fire", "deploy": .fire
         case "estop": .stop
         default: .info
         }
-        guard kind != .info else { return }
-        incidents.removeAll(where: \.isSample)
-        incidents.insert(Incident(kind: kind, place: "Kitchen", date: .now,
-                                  note: alert["title"] as? String ?? "Pyro alert"), at: 0)
+        guard kind != .info else { return nil }
+        return Incident(kind: kind, place: "Kitchen", date: date,
+                        note: alert["title"] as? String ?? "Pyro alert",
+                        serverID: alert["id"] as? String, isDetection: level == "fire")
+    }
+
+    /// The server keeps recent alerts and the last fire type guess. Show them after (re)connecting.
+    private func loadHistory(from status: [String: Any]) {
+        let known = Set(incidents.compactMap(\.serverID))
+        let past = (status["alerts"] as? [[String: Any]] ?? []).compactMap { alert -> Incident? in
+            guard let date = serverDate(alert["timestamp"]),
+                  let incident = incident(from: alert, date: date),
+                  let id = incident.serverID, !known.contains(id)
+            else { return nil }
+            return incident
+        }
+        if !past.isEmpty {
+            incidents.removeAll(where: \.isSample)
+            incidents = (incidents + past).sorted { $0.date > $1.date }
+        }
+        // Attach the last guess to the detection it was made for (within 60 s before it).
+        if let guess = status["fireType"] as? [String: Any],
+           let type = guess["fireType"] as? String,
+           let made = serverDate(guess["timestamp"]),
+           let index = incidents.firstIndex(where: {
+               $0.isDetection && (-5.0...60.0).contains(made.timeIntervalSince($0.date))
+           }) {
+            incidents[index].fireType = type
+            incidents[index].fireTypeAgreement = guess["agreement"] as? String
+        }
+    }
+
+    private func serverDate(_ value: Any?) -> Date? {
+        guard let text = value as? String else { return nil }
+        let precise = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        return precise ?? (try? Date(text, strategy: .iso8601))
+    }
+
+    /// `fire_type` from the server: attach the AI guess to the latest fire detection (information only).
+    private func apply(fireType msg: [String: Any]) {
+        guard let type = msg["fireType"] as? String, !type.isEmpty else { return }
+        let agreement = msg["agreement"] as? String
+        if let index = incidents.firstIndex(where: { $0.isDetection && !$0.isSample }),
+           Date.now.timeIntervalSince(incidents[index].date) <= 60 {
+            incidents[index].fireType = type
+            incidents[index].fireTypeAgreement = agreement
+            pendingFireType = nil
+        } else {
+            pendingFireType = (type, agreement, .now)
+        }
     }
 
     // MARK: Toast

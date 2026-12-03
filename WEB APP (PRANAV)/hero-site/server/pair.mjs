@@ -32,7 +32,7 @@ if (!ip) {
   process.exit(1);
 }
 
-const backend = createPyroBackend({ host: "0.0.0.0", port: PORT, exposeLocalPairing: false });
+const backend = createPyroBackend({ host: "0.0.0.0", port: PORT, exposeLocalPairing: false, fireTypeWarm: !withSim });
 const { port } = await backend.start();
 const code = backend.getPairingCode();
 const host = `${ip}:${port}`;
@@ -50,6 +50,11 @@ if (withSim) {
   const sim = await backend.startSimulator();
   console.log(sim.ok ? "Simulated rover is running. The app can drive it right away.\n" : `Simulator didn't start: ${sim.error}\n`);
 }
+console.log(
+  withSim
+    ? "Fire type guess: simulator mode (fake 'grease 4/5', model \"simulator\"). AI guess, never controls the blanket.\n"
+    : "Fire type guess: loading the local model in the background (run `npm run warm-fire-type` once while online). AI guess, never controls the blanket.\n",
+);
 console.log("Press Ctrl+C to stop.");
 
 const shutdown = async () => {

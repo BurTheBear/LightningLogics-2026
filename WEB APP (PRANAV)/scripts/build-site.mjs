@@ -111,7 +111,9 @@ function buildSite() {
   if (sourceTime > builtTime || !fs.existsSync(path.join(distDir, "index.html"))) {
     if (!fs.existsSync(path.join(siteDir, "node_modules"))) {
       console.log("[site] Installing Shreyansh's site dependencies…");
-      execSync("npm ci --no-audit --no-fund", { cwd: siteDir, stdio: "inherit" });
+      // The site doesn't need the robot server's ML model; don't download its GPU binaries on deploys.
+      const env = { ...process.env, ONNXRUNTIME_NODE_INSTALL: "skip" };
+      execSync("npm ci --no-audit --no-fund", { cwd: siteDir, stdio: "inherit", env });
     }
     console.log("[site] Building Shreyansh's site…");
     execSync(`npx vite build --outDir "${distDir}" --emptyOutDir --logLevel warn`, { cwd: siteDir, stdio: "inherit" });
