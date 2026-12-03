@@ -22,6 +22,9 @@ struct Incident: Identifiable {
     var date: Date
     var note: String
     var isSample = false
+    /// AI guess of the fire type from the server ("grease", "electrical", …). Information only.
+    var fireType: String?
+    var fireTypeAgreement: String?
 
     var tint: Color {
         switch kind {
@@ -29,6 +32,34 @@ struct Incident: Identifiable {
         case .stop: .stopRed
         case .smoke, .info: .ink3
         }
+    }
+}
+
+/// The server's fire type guess. INFORMATION ONLY: it never controls the blanket, driving or stop.
+enum FireTypeGuess {
+    static let lastLine = "If it is spreading or not out, get everyone out and call 911."
+
+    static func label(_ type: String?) -> String {
+        switch type {
+        case "grease": "Grease fire"
+        case "electrical": "Electrical"
+        case "oven_microwave": "Oven or microwave"
+        case "combustible": "Paper or cloth"
+        default: "Unknown type"
+        }
+    }
+
+    /// One short safety tip per type, always ending with the 911 line.
+    static func tip(_ type: String?) -> String {
+        let first: String? = switch type {
+        case "grease": "Turn off the burner. Slide a lid or baking sheet over the pan. Never use water."
+        case "oven_microwave": "Oven: keep the door closed and turn it off. Microwave: keep the door closed and unplug it."
+        case "electrical": "Never use water. Unplug it only if that is safe."
+        case "combustible": "Water is okay on a small paper or cloth fire."
+        default: nil
+        }
+        guard let first else { return lastLine }
+        return "\(first) \(lastLine)"
     }
 }
 
@@ -135,6 +166,9 @@ final class PyroStore {
 
     // On-screen toast
     var toast: Toast?
+
+    // Fire type guess that arrived before its fire event (attached when the fire alert comes, within 60 s)
+    private var pendingFireType: (type: String, agreement: String?, date: Date)?
 
     private let socket = RobotSocket()
     private var driveTask: Task<Void, Never>?
@@ -347,6 +381,8 @@ final class PyroStore {
             if let b64 = msg["data"] as? String, let data = Data(base64Encoded: b64) {
                 cameraFrame = data
             }
+        case "fire_type":
+            apply(fireType: msg)
         case "confirm_token":
             guard awaitingBlanketToken else { return }
             awaitingBlanketToken = false
@@ -395,8 +431,28 @@ final class PyroStore {
         }
         guard kind != .info else { return }
         incidents.removeAll(where: \.isSample)
-        incidents.insert(Incident(kind: kind, place: "Kitchen", date: .now,
-                                  note: alert["title"] as? String ?? "Pyro alert"), at: 0)
+        var incident = Incident(kind: kind, place: "Kitchen", date: .now,
+                                note: alert["title"] as? String ?? "Pyro alert")
+        if kind == .fire, let pending = pendingFireType, Date.now.timeIntervalSince(pending.date) <= 60 {
+            incident.fireType = pending.type
+            incident.fireTypeAgreement = pending.agreement
+            pendingFireType = nil
+        }
+        incidents.insert(incident, at: 0)
+    }
+
+    /// `fire_type` from the server: attach the AI guess to the latest fire event (information only).
+    private func apply(fireType msg: [String: Any]) {
+        guard let type = msg["fireType"] as? String, !type.isEmpty else { return }
+        let agreement = msg["agreement"] as? String
+        if let index = incidents.firstIndex(where: { $0.kind == .fire && !$0.isSample }),
+           Date.now.timeIntervalSince(incidents[index].date) <= 60 {
+            incidents[index].fireType = type
+            incidents[index].fireTypeAgreement = agreement
+            pendingFireType = nil
+        } else {
+            pendingFireType = (type, agreement, .now)
+        }
     }
 
     // MARK: Toast

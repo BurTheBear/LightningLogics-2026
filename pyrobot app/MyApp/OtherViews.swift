@@ -26,7 +26,7 @@ struct EventsView: View {
                         Panel(padding: 0) {
                             VStack(spacing: 0) {
                                 ForEach(shown) { incident in
-                                    IncidentRow(incident: incident).padding(16)
+                                    IncidentRow(incident: incident, showTip: true).padding(16)
                                     if incident.id != shown.last?.id {
                                         Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 36)
                                     }

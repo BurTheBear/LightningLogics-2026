@@ -6,7 +6,7 @@ SwiftUI app to **control PyroBot**. Open `Untitled Project.xcodeproj` in Xcode a
 Bottom bar: **Home · Control · Events**, plus the **Pyro** button (chat).
 - **Home**: is the kitchen clear, is Pyro connected (status line), recent events.
 - **Control**: one button pinned at the top (**Pair the robot** with no robot, red **Stop Pyro** while running, green **Start Pyro** after a stop; only a supervisor can start), live camera, hold-to-drive arrows with Slow / Normal / Fast, fire blanket (our own confirm screen first, then "Is the fire out?"), send to a station / patrol / dock (planned on the rover).
-- **Events**: fire / smoke / stop history.
+- **Events**: fire / smoke / stop history. Fire events can show a small **fire type chip** ("Grease fire", "Electrical", "Oven or microwave", "Paper or cloth", "Unknown type") labelled **AI guess, not verified**, plus one safety tip. It comes from the server's `fire_type` message (see `WEB APP (PRANAV)/hero-site/FIRE-TYPE.md`), is information only, and never controls the blanket, driving or stop.
 - **Pyro chat**: "Is the kitchen clear?", "Stop", "Go to the grill".
 - **Settings** (gear on Home): role (supervisor / chef), alerts, detection sensitivity, pair or forget the robot.
 

@@ -118,6 +118,8 @@ struct HomeView: View {
 /// One line in an event list: a dot for the kind, what happened, when.
 struct IncidentRow: View {
     var incident: Incident
+    /// Show the one-line safety tip for the guessed fire type (Events screen).
+    var showTip = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -137,9 +139,41 @@ struct IncidentRow: View {
                 Text(incident.note)
                     .font(.subheadline)
                     .foregroundStyle(Color.ink2)
+                if let type = incident.fireType {
+                    FireTypeChip(type: type, agreement: incident.fireTypeAgreement)
+                        .padding(.top, 4)
+                    if showTip {
+                        Text(FireTypeGuess.tip(type))
+                            .font(.footnote)
+                            .foregroundStyle(Color.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 2)
+                    }
+                }
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Grease fire · AI guess" chip. The guess is information only and never controls the robot.
+struct FireTypeChip: View {
+    var type: String
+    var agreement: String?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(FireTypeGuess.label(type))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(type == "unknown" ? Color.ink2 : Color.pyroOrange)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.panelHigh, in: Capsule())
+            Text(agreement.map { "AI guess, not verified · \($0) frames" } ?? "AI guess, not verified")
+                .font(.caption2)
+                .foregroundStyle(Color.ink3)
+        }
+        .accessibilityLabel("\(FireTypeGuess.label(type)). AI guess, not verified.")
     }
 }
 
