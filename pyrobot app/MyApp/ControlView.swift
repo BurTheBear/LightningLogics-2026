@@ -15,11 +15,16 @@ struct ControlView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     hero
                     VStack(alignment: .leading, spacing: 28) {
-                        if !store.canControl { notReadyPanel }
-                        drivePanel
-                        blanketPanel
-                        stations
+                        if store.firePhase != .none {
+                            FireProgressCard()
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                        if !store.canControl { notReadyPanel.riseIn() }
+                        drivePanel.riseIn(delay: 0.08)
+                        if store.firePhase == .none { blanketPanel.riseIn(delay: 0.14) }
+                        stations.riseIn(delay: 0.2)
                     }
+                    .animation(.spring(duration: 0.5, bounce: 0.2), value: store.firePhase)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 32)
                 }
@@ -50,7 +55,13 @@ struct ControlView: View {
     private var title: String {
         guard store.canControl else { return "Pyro is offline" }
         if store.manualStop { return "Pyro is stopped" }
+        if store.firePhase == .laying { return "Laying the blanket" }
         return store.fireActive ? "Fire ahead" : "Pyro is watching"
+    }
+
+    /// Connected, but no camera picture yet: show a loading skeleton instead of an empty poster.
+    private var cameraLoading: Bool {
+        store.link == .connecting || (store.canControl && cameraImage == nil && !store.isSimulator)
     }
 
     /// The robot camera as a picture (nil until a real JPEG frame arrives; the simulator sends drawings).
@@ -77,17 +88,35 @@ struct ControlView: View {
                     .accessibilityLabel("Live camera from Pyro")
             } else {
                 FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
-                Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.ink2)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .glassEffect(.regular, in: .capsule)
-                    .frame(maxHeight: .infinity)
+                if cameraLoading {
+                    // Skeleton of the camera picture while the first frame is on its way.
+                    RoundedRectangle(cornerRadius: 26)
+                        .fill(Color.white.opacity(0.06))
+                        .frame(height: 220)
+                        .padding(.horizontal, 20)
+                        .shimmer()
+                        .overlay {
+                            Label("Loading camera", systemImage: "video.fill")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.ink2)
+                        }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 70)
+                        .transition(.opacity)
+                } else {
+                    Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.ink2)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .glassEffect(.regular, in: .capsule)
+                        .frame(maxHeight: .infinity)
+                }
             }
 
             VStack(spacing: 14) {
-                HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : "Camera off") : "Live camera")
+                HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera")
+                    .contentTransition(.interpolate)
                 HeroTitle(text: title, color: store.fireActive ? .amber : .ink)
                 StatusLine()
                 mainButton
@@ -98,6 +127,7 @@ struct ControlView: View {
         }
         .frame(height: 520)
         .animation(.easeOut(duration: 0.3), value: title)
+        .animation(.easeOut(duration: 0.4), value: cameraImage == nil)
     }
 
     /// No robot: pair it. Running: stop it. Stopped: start it again.
@@ -239,11 +269,12 @@ struct ControlView: View {
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader(title: "Send Pyro")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                ForEach(Zone.allCases) { zone in
+                ForEach(Array(Zone.allCases.enumerated()), id: \.element) { index, zone in
                     let look = tileColors(zone)
                     GradientTile(title: zone.rawValue, systemImage: look.0, colors: look.1) {
                         store.go(to: zone)
                     }
+                    .riseIn(delay: 0.25 + Double(index) * 0.05)
                 }
                 GradientTile(title: "Patrol", systemImage: "arrow.triangle.2.circlepath",
                              colors: [Color(hex: 0x4B5560), Color(hex: 0x1C2227)]) {

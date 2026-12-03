@@ -141,6 +141,10 @@ final class PyroStore {
     var fireActive = false
     var confidence: Double?
     var blanketLoaded: Bool?
+    var deploying = false
+    /// A person said the fire is out. Ends fire mode until the next fire or a blanket reload.
+    var fireOutConfirmed = false
+    var armAngle: Double?    // 0 = stowed, 180 = blanket laid
     var cameraFrame: Data?   // latest JPEG from the robot camera
 
     // Controls
@@ -159,7 +163,7 @@ final class PyroStore {
         Incident(kind: .smoke, place: "Fryers", date: .now.addingTimeInterval(-60 * 47),
                  note: "Light smoke from fryer 2. Cleared on its own.", isSample: true),
         Incident(kind: .fire, place: "Grill", date: .now.addingTimeInterval(-60 * 60 * 26),
-                 note: "Small pan fire. Blanket laid after the chef confirmed.", isSample: true),
+                 note: "Small pan fire. Pyro laid the blanket on its own.", isSample: true),
     ]
 
     // Chat
@@ -190,6 +194,21 @@ final class PyroStore {
     var canControl: Bool { link == .connected && roverOnline }
 
     var kitchenIsClear: Bool { !fireActive }
+
+    /// Where Pyro is in handling a fire. Drives "fire mode" across the app.
+    enum FirePhase: Int, Comparable {
+        case none, spotted, laying, blanketDown
+        static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    var firePhase: FirePhase {
+        guard canControl else { return .none }
+        let status = roverStatus ?? ""
+        if deploying || status == "deploying" { return .laying }
+        if fireActive { return blanketLoaded == false ? .blanketDown : .spotted }
+        if status.contains("smothered"), blanketLoaded == false, !fireOutConfirmed { return .blanketDown }
+        return .none
+    }
 
     /// Why controls don't work yet, in plain words.
     var notReadyReason: String {
@@ -347,6 +366,7 @@ final class PyroStore {
     func confirmFireOut(_ isOut: Bool) {
         guard ensureCanControl() else { return }
         command("confirm_extinguished", ["extinguished": isOut])
+        fireOutConfirmed = isOut
     }
 
     /// Planned (rover v2): go to a station, patrol, dock. The rover doesn't support these yet.
@@ -423,10 +443,14 @@ final class PyroStore {
 
     private func apply(telemetry t: [String: Any]) {
         roverStatus = t["status"] as? String
+        if t["fireActive"] as? Bool == true, !fireActive { fireOutConfirmed = false }
+        if t["blanketLoaded"] as? Bool == true { fireOutConfirmed = false }
         batteryPct = (t["batteryPct"] as? Double).map { Int($0.rounded()) }
         fireActive = t["fireActive"] as? Bool ?? false
         confidence = t["confidence"] as? Double
         blanketLoaded = t["blanketLoaded"] as? Bool
+        deploying = t["deploying"] as? Bool ?? false
+        armAngle = t["armAngleDeg"] as? Double
     }
 
     private func add(alert: [String: Any]) {
@@ -558,7 +582,7 @@ final class PyroStore {
         }
 
         if t.contains("blanket") || t.contains("put out") || t.contains("extinguish") {
-            return "I lay my fire blanket over a small, contained fire like a pan fire. A person has to confirm it on the Control tab first. For anything bigger, use the extinguisher and call 911."
+            return "When I'm more than 80% sure I see a small fire, like a pan fire, I lay my fire blanket over it on my own. Tap Stop Pyro any time to halt the arm. For anything bigger, use the extinguisher and call 911."
         }
         if t.contains("spill") || t.contains("mop") {
             return "I only handle fire and smoke. Spills are still a job for the team."

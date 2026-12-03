@@ -24,19 +24,24 @@ struct ChatView: View {
                         ForEach(store.messages) { message in
                             MessageBubble(message: message)
                                 .id(message.id)
+                                .transition(.asymmetric(
+                                    insertion: .scale(scale: 0.85, anchor: message.sender == .user ? .bottomTrailing : .bottomLeading)
+                                        .combined(with: .opacity),
+                                    removal: .opacity))
                         }
                         if store.isPyroTyping {
-                            Text("Pyro is typing")
-                                .font(.system(.footnote, design: .monospaced))
-                                .foregroundStyle(Color.ink3)
-                                .padding(.leading, 36)
+                            TypingDots()
+                                .padding(.leading, 40)
                                 .id("typing")
+                                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
                         }
                         if store.messages.count <= 1 {
                             suggestionList
                         }
                     }
                     .padding(16)
+                    .animation(.spring(duration: 0.4, bounce: 0.25), value: store.messages.count)
+                    .animation(.easeOut(duration: 0.2), value: store.isPyroTyping)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.bottom)
@@ -69,10 +74,11 @@ struct ChatView: View {
             Text("Try asking")
                 .font(.footnote)
                 .foregroundStyle(Color.ink3)
-            ForEach(suggestions, id: \.self) { text in
+            ForEach(Array(suggestions.enumerated()), id: \.element) { index, text in
                 Button(text) { store.ask(text) }
                     .buttonStyle(.pyro(.quiet, fullWidth: false))
                     .font(.subheadline)
+                    .riseIn(delay: 0.1 + Double(index) * 0.06)
             }
         }
         .padding(.top, 8)
@@ -112,6 +118,29 @@ struct ChatView: View {
         guard canSend else { return }
         store.ask(draft)
         draft = ""
+    }
+}
+
+/// Three dots that bounce in turn while Pyro writes a reply.
+private struct TypingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3) { i in
+                    Circle()
+                        .fill(Color.ink2)
+                        .frame(width: 7, height: 7)
+                        .offset(y: reduceMotion ? 0 : -3 * max(0, sin(t * 6 - Double(i) * 0.7)))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .background(Color.panel, in: .capsule)
+        }
+        .accessibilityLabel("Pyro is typing")
     }
 }
 

@@ -18,17 +18,20 @@ struct EventsView: View {
                                selection: $filter)
                         .padding(.bottom, 6)
 
-                    if shown.isEmpty {
+                    if store.link == .connecting {
+                        ForEach(0..<4, id: \.self) { _ in IncidentRowSkeleton() }
+                    } else if shown.isEmpty {
                         ContentUnavailableView("No events here yet", systemImage: "flame",
                                                description: Text("Fires, smoke and stops show up here."))
                             .foregroundStyle(Color.ink2)
                             .frame(minHeight: 260)
                     } else {
-                        ForEach(shown) { incident in
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, incident in
                             IncidentRow(incident: incident, showTip: true)
                                 .padding(16)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(Color.panel, in: .rect(cornerRadius: Radius.card))
+                                .riseIn(delay: min(Double(index) * 0.05, 0.3))
                                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
                         }
                     }
@@ -42,6 +45,8 @@ struct EventsView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
                 .animation(.spring(duration: 0.35, bounce: 0.15), value: filter)
+                .animation(.spring(duration: 0.4, bounce: 0.15), value: store.incidents.map(\.id))
+                .animation(.easeOut(duration: 0.3), value: store.link)
             }
             .pyroScreen("Events")
         }

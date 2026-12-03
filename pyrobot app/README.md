@@ -17,6 +17,7 @@ Apple TV style (with a little Apple Games), in Pyro colours:
 - **Poster heroes**: Home and Control open with a moving flame gradient (`FlameBackdrop`; the live camera replaces it on Control when a JPEG frame arrives), a pill badge, a big compressed title, and a white capsule button next to a round Liquid Glass button.
 - **Liquid Glass**: the native tab bar (Home · Control · Events, with **Pyro chat as the separate round button**), glass circles, glass pickers and the glass chat composer.
 - **Apple Games touch**: "Send Pyro" stations are bright gradient tiles.
+- **Motion** (`Motion.swift`): a short flame launch intro; **fire mode** (Home and Control show a fire timeline card, Spotted → Laying → Blanket down, with a live arm-angle gauge; Events and chat get a glass fire banner; haptics when a fire starts and ends); skeleton loaders while connecting; cards rise in with a small stagger. All of it respects Reduce Motion.
 - Colours: midnight `#02070A` background, electric blue `#0297DE` for selection and links, the flame gradient (amber → cantaloupe `#FC734D` → ember) for fire and the blanket. Red only for Stop.
 - Use the pieces in `Theme.swift` (`FlameBackdrop`, `Panel`, `SectionHeader`, `HeroBadge`, `HeroTitle`, `.buttonStyle(.pyro(...))`, `GlassCircleButton`, `StepPicker`, `GradientTile`, `StatusLine`), not stock controls or system blue.
 
@@ -33,6 +34,7 @@ Full protocol: [`HARDWARE (VIVAN)/ROBOT-LINK.md`](../HARDWARE%20(VIVAN)/ROBOT-LI
 | `MyApp/PyroStore.swift` | App state, every robot command (and the not-connected toast), server messages, Pyro's chat answers |
 | `MyApp/RobotLink.swift` | `Pairing` (address + code, `pyrobot://pair` links) and the WebSocket to the Pyro Connect server |
 | `MyApp/Theme.swift` | Colours, `Panel`, buttons, `StepPicker`, `StatusLine`, toast |
+| `MyApp/Motion.swift` | Launch intro, `riseIn`, skeletons + `shimmer`, fire banner, fire timeline card, arm gauge |
 | `MyApp/ContentView.swift` | Bottom bar, sheets, toast, `pyrobot://` link handling |
 | `MyApp/HomeView.swift` | Home |
 | `MyApp/ControlView.swift` | Control tab + blanket confirm sheet |

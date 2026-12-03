@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var tab: AppTab = .home
     @State private var showSettings = false
     @State private var showPairing = false
+    @State private var showIntro = true
 
     var body: some View {
         // Native tab bar = Liquid Glass. Pyro chat sits apart as the round button (like Apple TV's search).
@@ -22,6 +23,7 @@ struct ContentView: View {
             Tab("Events", systemImage: "flame.fill", value: AppTab.events) {
                 EventsView().tint(Color.pyroBlue)
             }
+            .badge(store.firePhase != .none ? Text("!") : nil)
             Tab("Pyro", systemImage: "bubble.left.and.text.bubble.right.fill", value: AppTab.pyro, role: .prominent) {
                 ChatView().tint(Color.pyroBlue)
             }
@@ -30,16 +32,36 @@ struct ContentView: View {
         .tint(Color.ember)
         .tabBarMinimizeBehavior(.onScrollDown)
         .overlay(alignment: .top) {
-            if let toast = store.toast {
-                ToastView(toast: toast)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .onTapGesture { store.toast = nil }
-                    .id(toast.id)
+            VStack(spacing: 8) {
+                if let toast = store.toast {
+                    ToastView(toast: toast)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .onTapGesture { store.toast = nil }
+                        .id(toast.id)
+                }
+                // Fire mode: pinned on Events and chat. Home and Control show the full fire card instead.
+                if store.firePhase != .none, tab == .events || tab == .pyro {
+                    FireModeBanner { tab = .control }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
         }
         .animation(.spring(duration: 0.35, bounce: 0.2), value: store.toast)
+        .animation(.spring(duration: 0.45, bounce: 0.25), value: store.firePhase)
+        .sensoryFeedback(trigger: store.firePhase) { old, new in
+            if old == .none, new != .none { return .warning }
+            if old != .none, new == .none { return .success }
+            return new > old ? .impact(weight: .medium) : nil
+        }
+        .overlay {
+            if showIntro {
+                LaunchIntro { withAnimation(.easeInOut(duration: 0.45)) { showIntro = false } }
+                    .transition(.opacity.combined(with: .scale(scale: 1.06)))
+                    .zIndex(1)
+            }
+        }
         .sheet(isPresented: $showSettings) {
             SettingsView(showPairing: $showPairing)
         }

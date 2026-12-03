@@ -314,15 +314,20 @@ struct GradientTile: View {
     var systemImage: String
     var colors: [Color]
     var action: () -> Void
+    @State private var taps = 0
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            taps += 1
+            action()
+        } label: {
             ZStack(alignment: .bottomLeading) {
                 LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
                 Image(systemName: systemImage)
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                     .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+                    .symbolEffect(.bounce, value: taps)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(14)
                 Text(title)
@@ -336,6 +341,7 @@ struct GradientTile: View {
             .contentShape(.rect(cornerRadius: 18))
         }
         .buttonStyle(TilePressStyle())
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
     }
 }
 

@@ -12,7 +12,13 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
                     hero
+                    if store.firePhase != .none {
+                        FireProgressCard()
+                            .padding(.horizontal, 20)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     recentEvents
+                        .riseIn(delay: 0.35)
                     Text("PyroBot helps with small, contained fires only. It never replaces your extinguishers, hood system or sprinklers. For a big fire, get everyone out and call 911.")
                         .font(.footnote)
                         .foregroundStyle(Color.ink3)
@@ -22,6 +28,7 @@ struct HomeView: View {
             }
             .ignoresSafeArea(edges: .top)
             .background(Color.night.ignoresSafeArea())
+            .animation(.spring(duration: 0.5, bounce: 0.2), value: store.firePhase)
             .overlay(alignment: .top) { topBar }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -32,10 +39,12 @@ struct HomeView: View {
     private var headline: String {
         guard store.canControl else { return "Pyro isn't connected" }
         if store.manualStop { return "Pyro is stopped" }
-        return store.fireActive ? "Fire in the kitchen" : "Kitchen is clear"
+        if store.firePhase != .none { return store.firePhase == .blanketDown ? "Blanket is down" : "Fire in the kitchen" }
+        return "Kitchen is clear"
     }
 
     private var badge: String {
+        if store.firePhase == .laying { return "Laying blanket" }
         if store.fireActive { return "Fire now" }
         if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
         return store.link == .notPaired ? "Not paired" : "Offline"
@@ -55,12 +64,20 @@ struct HomeView: View {
                     .frame(width: 92, height: 92)
                     .padding(22)
                     .glassEffect(.regular.tint(Color.pyroOrange.opacity(0.25)), in: .rect(cornerRadius: 34))
-                    .shadow(color: Color.ember.opacity(0.5), radius: 30, y: 10)
+                    .shadow(color: Color.ember.opacity(store.fireActive ? 0.9 : 0.5), radius: store.fireActive ? 44 : 30, y: 10)
+                    .phaseAnimator([false, true], trigger: store.fireActive) { logo, lifted in
+                        logo.scaleEffect(lifted || !store.fireActive ? 1 : 1.06)
+                    } animation: { _ in .spring(duration: 0.35, bounce: 0.5) }
                     .padding(.bottom, 24)
+                    .riseIn()
 
                 HeroBadge(text: badge)
+                    .contentTransition(.interpolate)
+                    .riseIn(delay: 0.08)
                 HeroTitle(text: headline, color: store.fireActive ? .amber : .ink)
+                    .riseIn(delay: 0.14)
                 StatusLine()
+                    .riseIn(delay: 0.2)
 
                 if !store.canControl {
                     Text(store.notReadyReason)
@@ -76,6 +93,7 @@ struct HomeView: View {
                     }
                 }
                 .padding(.top, 6)
+                .riseIn(delay: 0.26)
             }
             .padding(.horizontal, 32)
             .padding(.bottom, 8)
@@ -128,21 +146,31 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(Array(store.incidents.prefix(6))) { incident in
-                        EventCard(incident: incident)
+                    if store.link == .connecting {
+                        ForEach(0..<3, id: \.self) { _ in EventCardSkeleton() }
+                    } else {
+                        ForEach(Array(store.incidents.prefix(6).enumerated()), id: \.element.id) { index, incident in
+                            EventCard(incident: incident)
+                                .riseIn(delay: 0.4 + Double(index) * 0.06)
+                                .scrollTransition(axis: .horizontal) { card, phase in
+                                    card.scaleEffect(phase.isIdentity ? 1 : 0.94)
+                                        .opacity(phase.isIdentity ? 1 : 0.7)
+                                }
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
-            if store.incidents.contains(where: \.isSample) {
+            if store.incidents.contains(where: \.isSample), store.link != .connecting {
                 Text("Sample events. Real ones appear once Pyro is connected.")
                     .font(.footnote)
                     .foregroundStyle(Color.ink3)
                     .padding(.horizontal, 20)
             }
         }
+        .animation(.easeOut(duration: 0.3), value: store.link)
     }
 }
 
