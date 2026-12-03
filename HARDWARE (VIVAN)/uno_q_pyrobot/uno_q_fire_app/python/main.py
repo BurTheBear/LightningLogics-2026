@@ -1,0 +1,1398 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+# SPDX-License-Identifier: MPL-2.0
+"""PyroBot Fire Vision — On-Device Local AI Fire Detection & Robot Movement Guidance.
+
+Runs natively inside Arduino App Lab on the Qualcomm Arduino UNO Q (ARM64 Linux MPU)
+and drives the STM32U585 MCU via Arduino_RouterBridge.
+
+Features:
+  - Runs custom trained PyroBot ONNX models locally on UNO Q:
+      * Fire model (yolo11s_fire.onnx / yolo11m_fire_v5.onnx):
+          0: dangerous_fire, 1: safe_candle_or_flame, 2: smoke
+      * Obstacle/person model (yolo11s_obstacles.onnx):
+          0: person, 1: furniture_obstacle, 2: kitchen_appliance, 3: dynamic_pet
+  - Supports hot-swapping & uploading local .onnx models directly onto the UNO Q.
+  - Supports BOTH:
+      1. Live USB webcam plugged into the PC (pushed over USB via pyrobot_unoq_bridge.py)
+      2. USB webcam plugged directly into the UNO Q (/dev/video2+, auto-detected)
+  - Computes real-time robot movement guidance (bearing, standoff distance, obstacle
+    avoidance, person safety hold, differential-drive L/R wheel %, autonomous 180-deg
+    fire-blanket deployment) and forwards commands to STM32U585 via Bridge.
+  - Emits AGENTS.md §5 / ROBOT-LINK.md compatible detection & navigation JSON events.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import glob
+import os
+import threading
+import time
+from datetime import datetime, UTC
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from fastapi import File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from arduino.app_bricks.web_ui import WebUI
+from arduino.app_utils import App, Bridge
+
+try:
+    import onnxruntime as ort  # type: ignore
+except Exception:
+    ort = None
+
+APP_DIR = Path(__file__).resolve().parent.parent
+MODELS_DIR = APP_DIR / "models"
+MODELS_DIR.mkdir(parents=True, exist_ok=True)
+
+DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL", "")).strip()
+DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.35"))
+AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.80"))
+DEFAULT_ZONE = os.environ.get("PYRO_ZONE", "grill").strip()
+
+# Vision-only geometry defaults (Logitech C925e ~65 deg HFOV, pan fire ~22 cm)
+CAMERA_HFOV_DEG = 65.0
+DEPLOY_TARGET_CM = 32.0
+DEPLOY_MIN_CM = 22.0
+DEPLOY_MAX_CM = 40.0
+CENTER_DEADBAND_NORM = 0.14
+PERSON_STOP_CM = 55.0
+
+UNIFIED_DEFAULT_NAMES = {
+    0: "dangerous_fire",
+    1: "safe_candle_or_flame",
+    2: "smoke",
+    3: "person",
+    4: "furniture_obstacle",
+    5: "kitchen_appliance",
+}
+FIRE_DEFAULT_NAMES = {0: "dangerous_fire", 1: "safe_candle_or_flame", 2: "smoke"}
+OBSTACLE_DEFAULT_NAMES = {0: "person", 1: "furniture_obstacle", 2: "kitchen_appliance", 3: "dynamic_pet"}
+
+
+def _categorize_unified_label(label: str) -> tuple[str, str]:
+    """Map any class label from a single unified ONNX model into (group, canonical_label).
+
+    group is 'fire' or 'obstacle'. Works with whatever class names Atharv trains into the 1 model.
+    """
+    low = str(label or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if any(k in low for k in ("candle", "safe_flame", "safe_candle", "pilot", "burner", "benign")):
+        return "fire", "safe_candle_or_flame"
+    if any(k in low for k in ("smoke", "fume")):
+        return "fire", "smoke"
+    if any(k in low for k in ("fire", "flame", "blaze", "grease", "flare")):
+        return "fire", "dangerous_fire"
+    if any(k in low for k in ("person", "human", "chef", "people", "worker", "hand")):
+        return "obstacle", "person"
+    if any(k in low for k in ("pet", "dog", "cat")):
+        return "obstacle", "dynamic_pet"
+    if any(k in low for k in ("appliance", "stove", "oven", "fryer", "grill")):
+        return "obstacle", "kitchen_appliance"
+    return "obstacle", "furniture_obstacle"
+
+# Alert state codes matching sketch/sketch.ino
+ALERT_CLEAR = 0
+ALERT_CANDLE_SAFE = 1
+ALERT_FIRE_TRACKING = 2
+ALERT_DEPLOYING = 3
+ALERT_PERSON_HOLD = 4
+ALERT_ESTOP = 5
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, val))
+
+
+def _parse_names_meta(raw: str | None, fallback: dict[int, str]) -> dict[int, str]:
+    if not raw:
+        return dict(fallback)
+    try:
+        parsed = ast.literal_eval(raw)
+        if isinstance(parsed, dict):
+            return {int(k): str(v) for k, v in parsed.items()}
+        if isinstance(parsed, list):
+            return {i: str(v) for i, v in enumerate(parsed)}
+    except Exception:
+        pass
+    return dict(fallback)
+
+
+def _numpy_nms(boxes_xyxy: np.ndarray, scores: np.ndarray, iou_th: float) -> list[int]:
+    """Pure-NumPy Non-Maximum Suppression (works even when OpenCV is built without cv2.dnn)."""
+    if len(scores) == 0:
+        return []
+    x1 = boxes_xyxy[:, 0]
+    y1 = boxes_xyxy[:, 1]
+    x2 = boxes_xyxy[:, 2]
+    y2 = boxes_xyxy[:, 3]
+    areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+    order = np.argsort(scores)[::-1]
+    keep: list[int] = []
+    while order.size > 0:
+        i = int(order[0])
+        keep.append(i)
+        if order.size == 1:
+            break
+        rest = order[1:]
+        xx1 = np.maximum(x1[i], x1[rest])
+        yy1 = np.maximum(y1[i], y1[rest])
+        xx2 = np.minimum(x2[i], x2[rest])
+        yy2 = np.minimum(y2[i], y2[rest])
+        inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+        union = areas[i] + areas[rest] - inter + 1e-6
+        iou = inter / union
+        order = rest[iou <= float(iou_th)]
+    return keep
+
+
+class OnnxYoloDetector:
+    """Lightweight local YOLO11/YOLO8 ONNX detector for Arduino UNO Q (ARM64)."""
+
+    def __init__(self, model_path: Path, default_names: dict[int, str], threads: int = 4) -> None:
+        self.path = Path(model_path)
+        self.name = self.path.name
+        self.backend = "none"
+        self.imgsz = 512
+        self.names: dict[int, str] = dict(default_names)
+        self.session: Any = None
+        self.input_name = "images"
+        self.cv_net: Any = None
+        self._lock = threading.Lock()
+        self._load(threads=threads)
+
+    def _load(self, threads: int) -> None:
+        if not self.path.is_file():
+            raise FileNotFoundError(f"Model file not found: {self.path}")
+
+        if ort is not None:
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = max(1, min(4, int(threads)))
+            opts.inter_op_num_threads = 1
+            opts.enable_mem_pattern = False
+            opts.enable_cpu_mem_arena = False
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            sess = ort.InferenceSession(str(self.path), sess_options=opts, providers=["CPUExecutionProvider"])
+            inp = sess.get_inputs()[0]
+            self.input_name = inp.name
+            shape = inp.shape
+            if len(shape) == 4 and isinstance(shape[2], int) and shape[2] > 0:
+                self.imgsz = int(shape[2])
+            meta = sess.get_modelmeta().custom_metadata_map or {}
+            self.names = _parse_names_meta(meta.get("names"), self.names)
+            self.session = sess
+            self.backend = "onnxruntime"
+        elif hasattr(cv2, "dnn"):
+            net = cv2.dnn.readNetFromONNX(str(self.path))
+            net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
+            net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
+            self.cv_net = net
+            # Infer standard input sizes from filename when using OpenCV DNN fallback
+            self.imgsz = 512 if "yolo11s_fire" in self.name.lower() else 640
+            self.backend = "opencv_dnn"
+        else:
+            raise RuntimeError("Neither onnxruntime nor cv2.dnn is available to load ONNX models.")
+
+    def _letterbox(self, bgr: np.ndarray) -> tuple[np.ndarray, float, int, int]:
+        h, w = bgr.shape[:2]
+        size = self.imgsz
+        scale = min(size / float(w), size / float(h))
+        nw, nh = int(round(w * scale)), int(round(h * scale))
+        resized = cv2.resize(bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
+        pad_x = (size - nw) // 2
+        pad_y = (size - nh) // 2
+        canvas = np.full((size, size, 3), 114, dtype=np.uint8)
+        canvas[pad_y : pad_y + nh, pad_x : pad_x + nw] = resized
+        rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+        blob = (rgb.astype(np.float32) / 255.0).transpose(2, 0, 1)[None, ...]
+        return np.ascontiguousarray(blob), scale, pad_x, pad_y
+
+    def detect(self, bgr: np.ndarray, conf_th: float = 0.35, iou_th: float = 0.45) -> tuple[list[dict[str, Any]], float]:
+        t0 = time.perf_counter()
+        orig_h, orig_w = bgr.shape[:2]
+        blob, scale, pad_x, pad_y = self._letterbox(bgr)
+
+        with self._lock:
+            if self.backend == "onnxruntime" and self.session is not None:
+                raw = self.session.run(None, {self.input_name: blob})[0]
+            elif self.backend == "opencv_dnn" and self.cv_net is not None:
+                self.cv_net.setInput(blob)
+                raw = self.cv_net.forward()
+            else:
+                return [], 0.0
+
+        arr = np.squeeze(raw, axis=0)
+        # YOLO11 output shape is [4 + num_classes, num_anchors] -> transpose to [num_anchors, 4 + num_classes]
+        if arr.ndim == 2 and arr.shape[0] < arr.shape[1]:
+            arr = arr.T
+
+        if arr.ndim != 2 or arr.shape[1] < 5:
+            return [], (time.perf_counter() - t0) * 1000.0
+
+        boxes_xywh = arr[:, :4]
+        cls_scores = arr[:, 4:]
+        cls_ids = np.argmax(cls_scores, axis=1)
+        confs = cls_scores[np.arange(len(cls_ids)), cls_ids]
+
+        mask = confs >= float(conf_th)
+        if not np.any(mask):
+            return [], (time.perf_counter() - t0) * 1000.0
+
+        boxes_xywh = boxes_xywh[mask]
+        cls_ids = cls_ids[mask]
+        confs = confs[mask]
+
+        # Convert center xywh in letterbox coords -> original frame xyxy
+        cx = (boxes_xywh[:, 0] - pad_x) / scale
+        cy = (boxes_xywh[:, 1] - pad_y) / scale
+        bw = boxes_xywh[:, 2] / scale
+        bh = boxes_xywh[:, 3] / scale
+        x1 = np.clip(cx - bw / 2.0, 0, orig_w - 1)
+        y1 = np.clip(cy - bh / 2.0, 0, orig_h - 1)
+        x2 = np.clip(cx + bw / 2.0, 0, orig_w - 1)
+        y2 = np.clip(cy + bh / 2.0, 0, orig_h - 1)
+
+        boxes_xyxy = np.stack([x1, y1, x2, y2], axis=1)
+        keep = _numpy_nms(boxes_xyxy, confs, iou_th)
+
+        detections: list[dict[str, Any]] = []
+        for idx in keep:
+            cid = int(cls_ids[idx])
+            bx1, by1, bx2, by2 = float(x1[idx]), float(y1[idx]), float(x2[idx]), float(y2[idx])
+            detections.append(
+                {
+                    "class_id": cid,
+                    "label": self.names.get(cid, f"class_{cid}"),
+                    "confidence": round(float(confs[idx]), 4),
+                    "bbox_xyxy": [round(bx1, 1), round(by1, 1), round(bx2, 1), round(by2, 1)],
+                    "center_xy": [round((bx1 + bx2) / 2.0, 1), round((by1 + by2) / 2.0, 1)],
+                    "area_ratio": round(((bx2 - bx1) * (by2 - by1)) / max(1.0, float(orig_w * orig_h)), 4),
+                }
+            )
+        detections.sort(key=lambda d: d["confidence"], reverse=True)
+        return detections, round((time.perf_counter() - t0) * 1000.0, 1)
+
+
+def _estimate_fire_standoff_cm(bbox: list[float], w: int, h: int) -> float:
+    x1, y1, x2, y2 = bbox
+    bw = max(8.0, x2 - x1)
+    bh = max(8.0, y2 - y1)
+    # Focal length estimate for 65 deg HFOV webcam
+    focal_px = (w / 2.0) / np.tan(np.deg2rad(CAMERA_HFOV_DEG / 2.0))
+    # Typical contained kitchen pan fire width ~20 cm
+    apparent_px = max(bw, bh * 0.9)
+    size_cm = (20.0 * focal_px) / apparent_px
+    # Ground-plane perspective cue (lower bottom edge = closer, down to ~14 cm at frame bottom)
+    bottom_norm = _clamp(y2 / max(1.0, float(h)), 0.15, 0.99)
+    persp_cm = 12.0 / max(0.08, (bottom_norm - 0.15))
+    fused = 0.72 * size_cm + 0.28 * persp_cm
+    return round(_clamp(fused, 15.0, 260.0), 1)
+
+
+def _estimate_person_cm(bbox: list[float], w: int, h: int) -> float:
+    x1, y1, x2, y2 = bbox
+    bh = max(12.0, y2 - y1)
+    focal_px = (w / 2.0) / np.tan(np.deg2rad(CAMERA_HFOV_DEG / 2.0))
+    # Visible torso/chest height in camera frame (~42 cm) so close people read <= 55 cm
+    return round(_clamp((42.0 * focal_px) / bh, 20.0, 400.0), 1)
+
+
+class Stm32BridgeDriver:
+    """Safe wrapper around Arduino UNO Q's Arduino_RouterBridge to STM32U585."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.connected = False
+        self.last_error: str | None = None
+        self._last_alert: int | None = None
+        self._last_drive_ts = 0.0
+
+    def _call(self, fn: str, *args: Any) -> Any:
+        with self._lock:
+            try:
+                res = Bridge.call(fn, *args)
+                self.connected = True
+                self.last_error = None
+                return res
+            except Exception as exc:
+                self.connected = False
+                self.last_error = str(exc)
+                return None
+
+    def set_drive(self, left_pct: int, right_pct: int) -> bool:
+        now = time.monotonic()
+        if (left_pct == 0 and right_pct == 0) or (now - self._last_drive_ts >= 0.10):
+            self._last_drive_ts = now
+            return bool(self._call("set_drive", int(left_pct), int(right_pct)))
+        return self.connected
+
+    def set_arm(self, angle_deg: int) -> bool:
+        return bool(self._call("set_arm", int(angle_deg)))
+
+    def set_alert(self, state_code: int) -> None:
+        if state_code != self._last_alert:
+            self._last_alert = state_code
+            self._call("set_alert", int(state_code))
+
+    def trigger_estop(self) -> None:
+        self._last_alert = ALERT_ESTOP
+        self._call("trigger_estop")
+
+    def clear_estop(self) -> bool:
+        res = self._call("clear_estop")
+        if res:
+            self._last_alert = ALERT_CLEAR
+        return bool(res)
+
+    def poll_hardware_estop(self) -> bool:
+        res = self._call("get_estop")
+        return bool(res) if res is not None else False
+
+
+class PyroBotVisionRuntime:
+    """Coordinates local ONNX models, camera inputs, movement planner, and STM32 Bridge."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self.stm32 = Stm32BridgeDriver()
+
+        self.fire_detector: OnnxYoloDetector | None = None
+        self.obstacle_detector: OnnxYoloDetector | None = None
+        self.model_error: str | None = None
+
+        self.conf_threshold = DEFAULT_CONFIDENCE
+        self.obstacle_threshold = DEFAULT_CONFIDENCE
+        self.deploy_threshold = AUTO_DEPLOY_THRESHOLD
+        self.zone = DEFAULT_ZONE
+        self.speed_limit = 0.65
+        self.motors_armed = True
+        self.auto_deploy_enabled = True
+        self.manual_stop = False
+        self.blanket_loaded = True
+        self.deploying = False
+        self.arm_angle_deg = 0
+
+        self.camera_source = "waiting_for_webcam"
+        self.frame_count = 0
+        self.last_frame_ts = 0.0
+        self.fps = 0.0
+        self.last_fire_ms = 0.0
+        self.last_obstacle_ms = 0.0
+        self.latest_annotated_jpg: bytes | None = None
+        self.latest_raw_jpg: bytes | None = None
+        self.frame_size: list[int] = [1280, 720]
+        self._pending_jpg: bytes | None = None
+        self._pending_source: str = "usb_bridge"
+        self._pending_event = threading.Event()
+        self._frame_cond = threading.Condition()
+        self._frame_seq = 0
+        self.ai_count = 0
+        self.latest_fire_dets: list[dict[str, Any]] = []
+        self.latest_obstacle_dets: list[dict[str, Any]] = []
+        self.latest_event: dict[str, Any] | None = None
+        self.event_log: list[dict[str, Any]] = []
+        self.latest_navigation: dict[str, Any] = {
+            "action": "WAITING_FOR_CAMERA",
+            "arrow": "•",
+            "direction_text": "Waiting for live webcam frames (USB bridge or UNO Q USB camera)...",
+            "throttle": 0.0,
+            "steer": 0.0,
+            "motor_left_pct": 0,
+            "motor_right_pct": 0,
+            "bearing_deg": 0.0,
+            "dx_norm": 0.0,
+            "standoff_cm": None,
+            "target_standoff_cm": DEPLOY_TARGET_CM,
+            "person_clear": True,
+            "obstacle_blocking": False,
+            "ready_to_deploy": False,
+            "arm_angle_deg": 0,
+            "is_dangerous_fire": False,
+            "confidence": 0.0,
+            "timestamp": _utc_now(),
+        }
+
+        self._load_initial_models()
+        self.stm32.poll_hardware_estop()
+        threading.Thread(target=self._ai_worker_loop, daemon=True).start()
+
+    def wait_next_frame(self, last_seq: int, annotated: bool = False, timeout: float = 0.5) -> tuple[int, bytes | None]:
+        """Instant condition-variable wake when a fresh camera frame arrives (zero polling delay)."""
+        with self._frame_cond:
+            if self._frame_seq == last_seq:
+                self._frame_cond.wait(timeout=timeout)
+            seq = self._frame_seq
+            jpg = self.latest_annotated_jpg if annotated else (self.latest_raw_jpg or self.latest_annotated_jpg)
+            return seq, jpg
+
+    def _ai_worker_loop(self) -> None:
+        """Continuously decodes & runs local ONNX fire & obstacle AI on the newest webcam frame."""
+        while True:
+            self._pending_event.wait(timeout=1.0)
+            self._pending_event.clear()
+            with self._lock:
+                raw_jpg = self._pending_jpg
+                src = self._pending_source
+                self._pending_jpg = None
+            if raw_jpg is not None:
+                try:
+                    arr = np.frombuffer(raw_jpg, dtype=np.uint8)
+                    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                    if bgr is not None:
+                        self._run_ai_on_frame(bgr, src)
+                except Exception:
+                    pass
+
+    def ingest_live_jpg(self, raw_jpg: bytes, source: str = "usb_bridge") -> dict[str, Any]:
+        """Zero-copy HD frame ingestion: stores raw JPEG immediately with ZERO re-encode overhead."""
+        now_mono = time.monotonic()
+        with self._lock:
+            if self.last_frame_ts > 0:
+                dt = max(1e-3, now_mono - self.last_frame_ts)
+                inst_fps = 1.0 / dt
+                self.fps = inst_fps if self.fps == 0 else (0.75 * self.fps + 0.25 * inst_fps)
+            self.last_frame_ts = now_mono
+            self.frame_count += 1
+            self._frame_seq += 1
+            self.camera_source = source
+            self.latest_raw_jpg = raw_jpg
+            self._pending_jpg = raw_jpg
+            self._pending_source = source
+
+        with self._frame_cond:
+            self._frame_cond.notify_all()
+        self._pending_event.set()
+        with self._lock:
+            return {
+                "ok": True,
+                "frame_count": self.frame_count,
+                "ai_count": self.ai_count,
+                "fps": round(self.fps, 1),
+                "frame_size": list(self.frame_size),
+                "inference_ms": {"fire": self.last_fire_ms, "obstacle": self.last_obstacle_ms},
+                "fire_detections": list(self.latest_fire_dets),
+                "obstacle_detections": list(self.latest_obstacle_dets),
+                "navigation": dict(self.latest_navigation),
+                "event": self.latest_event,
+            }
+
+    def _run_ai_on_frame(self, bgr: np.ndarray, source: str) -> dict[str, Any]:
+        """Run on-device ONNX fire + obstacle models, movement planner, and STM32 Bridge."""
+        self.ai_count += 1
+        if self.ai_count % 5 == 0 and self.stm32.poll_hardware_estop():
+            self.manual_stop = True
+
+        with self._lock:
+            unified_det = self.fire_detector
+            legacy_obs_det = self.obstacle_detector
+            conf_th = self.conf_threshold
+            obs_th = self.obstacle_threshold
+
+        fire_dets: list[dict[str, Any]] = []
+        obs_dets: list[dict[str, Any]] = []
+        fire_ms = 0.0
+        obs_ms = 0.0
+        if unified_det is not None:
+            raw_dets, fire_ms = unified_det.detect(bgr, conf_th=conf_th)
+            for d in raw_dets:
+                group, canonical = _categorize_unified_label(d["label"])
+                item = dict(d)
+                item["raw_label"] = d["label"]
+                item["label"] = canonical
+                if group == "fire":
+                    fire_dets.append(item)
+                else:
+                    obs_dets.append(item)
+
+        if legacy_obs_det is not None:
+            extra_obs, obs_ms = legacy_obs_det.detect(bgr, conf_th=obs_th)
+            obs_dets.extend(extra_obs)
+
+        h, w = bgr.shape[:2]
+        self.frame_size = [int(w), int(h)]
+        nav = self._compute_navigation(fire_dets, obs_dets, w, h)
+
+        # Drive STM32U585 MCU via Arduino_RouterBridge
+        if self.manual_stop:
+            self.stm32.trigger_estop()
+        else:
+            self.stm32.set_alert(int(nav.get("alert_code", ALERT_CLEAR)))
+            if self.motors_armed:
+                self.stm32.set_drive(int(nav["motor_left_pct"]), int(nav["motor_right_pct"]))
+            else:
+                self.stm32.set_drive(0, 0)
+
+            if (
+                nav["ready_to_deploy"]
+                and self.auto_deploy_enabled
+                and self.blanket_loaded
+                and nav["confidence"] >= self.deploy_threshold
+            ):
+                self._start_blanket_deploy_thread(autonomous=True)
+
+        shared_event: dict[str, Any] | None = None
+        if fire_dets:
+            # Match _compute_navigation priority: dangerous_fire > safe_candle_or_flame > smoke
+            dangerous_first = [d for d in fire_dets if d["label"] == "dangerous_fire"]
+            top = dangerous_first[0] if dangerous_first else fire_dets[0]
+            ev_type = "smoke" if top["label"] == "smoke" else "fire"
+            is_danger = top["label"] == "dangerous_fire"
+            shared_event = {
+                "type": ev_type,
+                "label": top["label"],
+                "confidence": top["confidence"],
+                "zone": self.zone,
+                "is_dangerous": is_danger,
+                "recommended_action": (
+                    "deploy_fire_blanket"
+                    if nav["ready_to_deploy"]
+                    else ("approach_fire" if is_danger else ("ignore_benign_flame" if top["label"] == "safe_candle_or_flame" else "monitor_watch"))
+                ),
+                "no_water_suppression": True,
+                "auto_deploy_blanket": self.auto_deploy_enabled,
+                "manual_estop_override": True,
+                "navigation": nav,
+                "timestamp": nav["timestamp"],
+            }
+
+        annotated = self._annotate_frame(bgr, fire_dets, obs_dets, nav)
+        with self._lock:
+            self.last_fire_ms = round(float(fire_ms), 1)
+            self.last_obstacle_ms = round(float(obs_ms), 1)
+            self.latest_fire_dets = fire_dets
+            self.latest_obstacle_dets = obs_dets
+            self.latest_navigation = nav
+            self.latest_event = shared_event
+            if annotated:
+                self.latest_annotated_jpg = annotated
+
+        return {
+            "ok": True,
+            "frame_count": self.frame_count,
+            "ai_count": self.ai_count,
+            "fps": round(self.fps, 1),
+            "inference_ms": {"fire": round(float(fire_ms), 1), "obstacle": round(float(obs_ms), 1)},
+            "fire_detections": fire_dets,
+            "obstacle_detections": obs_dets,
+            "navigation": nav,
+            "event": shared_event,
+        }
+
+    def list_available_models(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for p in sorted(MODELS_DIR.glob("*.onnx")):
+            is_active = self.fire_detector is not None and self.fire_detector.name == p.name
+            items.append(
+                {
+                    "name": p.name,
+                    "role": "unified",
+                    "size_mb": round(p.stat().st_size / (1024 * 1024), 2),
+                    "active": is_active,
+                    "active_fire": is_active,
+                    "active_obstacle": is_active,
+                }
+            )
+        return items
+
+    def _load_initial_models(self) -> None:
+        # Load the single unified on-chip .onnx model if one is installed in /app/models/
+        candidates: list[Path] = []
+        if DEFAULT_MODEL:
+            candidates.append(MODELS_DIR / DEFAULT_MODEL)
+        candidates.extend(sorted(MODELS_DIR.glob("*.onnx")))
+        for cand in candidates:
+            if cand.is_file():
+                try:
+                    self.load_fire_model(cand.name)
+                    break
+                except Exception as exc:
+                    self.model_error = str(exc)
+
+    def load_fire_model(self, filename: str) -> dict[str, Any]:
+        safe_name = Path(filename).name
+        target = MODELS_DIR / safe_name
+        det = OnnxYoloDetector(target, UNIFIED_DEFAULT_NAMES, threads=4)
+        with self._lock:
+            self.fire_detector = det
+            self.obstacle_detector = None
+            self.model_error = None
+        return {"loaded": det.name, "backend": det.backend, "imgsz": det.imgsz, "classes": det.names}
+
+    def load_obstacle_model(self, filename: str) -> dict[str, Any]:
+        # Single unified model mode: loading any model activates it as the unified model
+        return self.load_fire_model(filename)
+
+    def _compute_navigation(
+        self,
+        fire_dets: list[dict[str, Any]],
+        obs_dets: list[dict[str, Any]],
+        w: int,
+        h: int,
+    ) -> dict[str, Any]:
+        now = _utc_now()
+
+        # 1. E-STOP overrides everything
+        if self.manual_stop:
+            return {
+                "action": "ESTOP_HALT",
+                "arrow": "🛑",
+                "direction_text": "E-STOP LATCHED — all motors & fire-blanket servo locked out",
+                "throttle": 0.0,
+                "steer": 0.0,
+                "motor_left_pct": 0,
+                "motor_right_pct": 0,
+                "bearing_deg": 0.0,
+                "dx_norm": 0.0,
+                "standoff_cm": None,
+                "target_standoff_cm": DEPLOY_TARGET_CM,
+                "person_clear": True,
+                "obstacle_blocking": False,
+                "ready_to_deploy": False,
+                "arm_angle_deg": self.arm_angle_deg,
+                "is_dangerous_fire": False,
+                "confidence": 0.0,
+                "alert_code": ALERT_ESTOP,
+                "timestamp": now,
+            }
+
+        # 0. If no fire AI model is loaded on the UNO Q yet, keep motors halted and prompt user
+        if self.fire_detector is None:
+            return {
+                "action": "AWAITING_MODEL",
+                "arrow": "⬇",
+                "direction_text": "Camera connected — load Atharv's .onnx AI model onto the Arduino UNO Q to enable fire detection & robot movement.",
+                "throttle": 0.0,
+                "steer": 0.0,
+                "motor_left_pct": 0,
+                "motor_right_pct": 0,
+                "bearing_deg": 0.0,
+                "dx_norm": 0.0,
+                "standoff_cm": None,
+                "target_standoff_cm": DEPLOY_TARGET_CM,
+                "person_clear": True,
+                "obstacle_blocking": False,
+                "ready_to_deploy": False,
+                "arm_angle_deg": self.arm_angle_deg,
+                "is_dangerous_fire": False,
+                "confidence": 0.0,
+                "alert_code": ALERT_CLEAR,
+                "timestamp": now,
+            }
+
+        # 2. Check for people in safety zone (<= 55 cm)
+        person_clear = True
+        nearest_person_cm: float | None = None
+        for ob in obs_dets:
+            if ob["label"] == "person":
+                p_cm = _estimate_person_cm(ob["bbox_xyxy"], w, h)
+                if nearest_person_cm is None or p_cm < nearest_person_cm:
+                    nearest_person_cm = p_cm
+                cx_norm = (ob["center_xy"][0] / max(1.0, float(w))) - 0.5
+                if p_cm <= PERSON_STOP_CM or (abs(cx_norm) < 0.35 and ob["area_ratio"] >= 0.18):
+                    person_clear = False
+
+        # Partition fire detections
+        dangerous = [d for d in fire_dets if d["label"] == "dangerous_fire"]
+        candles = [d for d in fire_dets if d["label"] == "safe_candle_or_flame"]
+        smokes = [d for d in fire_dets if d["label"] == "smoke"]
+
+        if not person_clear:
+            return {
+                "action": "HOLD_PERSON_NEARBY",
+                "arrow": "✋",
+                "direction_text": f"HOLD — Person detected ahead (~{nearest_person_cm:.0f} cm). Motors halted & blanket blocked.",
+                "throttle": 0.0,
+                "steer": 0.0,
+                "motor_left_pct": 0,
+                "motor_right_pct": 0,
+                "bearing_deg": 0.0,
+                "dx_norm": 0.0,
+                "standoff_cm": nearest_person_cm,
+                "target_standoff_cm": DEPLOY_TARGET_CM,
+                "person_clear": False,
+                "obstacle_blocking": True,
+                "ready_to_deploy": False,
+                "arm_angle_deg": self.arm_angle_deg,
+                "is_dangerous_fire": bool(dangerous),
+                "confidence": dangerous[0]["confidence"] if dangerous else 0.0,
+                "alert_code": ALERT_PERSON_HOLD,
+                "timestamp": now,
+            }
+
+        # 3. Dangerous fire tracking & movement guidance
+        if dangerous:
+            target = dangerous[0]
+            conf = float(target["confidence"])
+            cx = float(target["center_xy"][0])
+            dx_norm = _clamp(((cx / max(1.0, float(w))) - 0.5) * 2.0, -1.0, 1.0)
+            bearing_deg = round(dx_norm * (CAMERA_HFOV_DEG / 2.0), 1)
+            standoff_cm = _estimate_fire_standoff_cm(target["bbox_xyxy"], w, h)
+
+            # Check if a solid obstacle sits in front of the center travel path
+            blocking_obs = None
+            left_mass = 0.0
+            right_mass = 0.0
+            for ob in obs_dets:
+                if ob["label"] in ("furniture_obstacle", "kitchen_appliance", "dynamic_pet"):
+                    ox1, oy1, ox2, oy2 = ob["bbox_xyxy"]
+                    ocx_norm = ((ob["center_xy"][0] / max(1.0, float(w))) - 0.5) * 2.0
+                    if ocx_norm < 0:
+                        left_mass += ob["area_ratio"]
+                    else:
+                        right_mass += ob["area_ratio"]
+                    # Blocking if lower half of frame (close) and overlaps center corridor
+                    if oy2 > h * 0.55 and abs(ocx_norm) < 0.35 and ob["area_ratio"] > 0.08:
+                        blocking_obs = ob
+
+            throttle = 0.0
+            steer = 0.0
+            ready_to_deploy = False
+            alert_code = ALERT_FIRE_TRACKING
+
+            if blocking_obs is not None and standoff_cm > DEPLOY_MAX_CM:
+                if left_mass <= right_mass:
+                    action = "AVOID_LEFT"
+                    arrow = "↖"
+                    throttle = 0.35
+                    steer = -0.60
+                    direction_text = f"OBSTACLE ({blocking_obs['label']}) AHEAD — STEER LEFT around obstacle toward fire (~{standoff_cm:.0f} cm)"
+                else:
+                    action = "AVOID_RIGHT"
+                    arrow = "↗"
+                    throttle = 0.35
+                    steer = 0.60
+                    direction_text = f"OBSTACLE ({blocking_obs['label']}) AHEAD — STEER RIGHT around obstacle toward fire (~{standoff_cm:.0f} cm)"
+            elif abs(dx_norm) > 0.36:
+                if dx_norm < 0:
+                    action = "TURN_LEFT"
+                    arrow = "↰"
+                    steer = -0.55
+                    direction_text = f"TURN LEFT {abs(bearing_deg):.0f}° to face fire (~{standoff_cm:.0f} cm away, {conf*100:.0f}% conf)"
+                else:
+                    action = "TURN_RIGHT"
+                    arrow = "↱"
+                    steer = 0.55
+                    direction_text = f"TURN RIGHT {abs(bearing_deg):.0f}° to face fire (~{standoff_cm:.0f} cm away, {conf*100:.0f}% conf)"
+            elif abs(dx_norm) > CENTER_DEADBAND_NORM:
+                throttle = 0.45 if standoff_cm > DEPLOY_MAX_CM else 0.15
+                if dx_norm < 0:
+                    action = "APPROACH_LEFT"
+                    arrow = "↖"
+                    steer = _clamp(dx_norm * 0.85, -0.55, -0.22)
+                    direction_text = f"MOVE FORWARD-LEFT {abs(bearing_deg):.0f}° toward fire (~{standoff_cm:.0f} cm → target {DEPLOY_TARGET_CM:.0f} cm)"
+                else:
+                    action = "APPROACH_RIGHT"
+                    arrow = "↗"
+                    steer = _clamp(dx_norm * 0.85, 0.22, 0.55)
+                    direction_text = f"MOVE FORWARD-RIGHT {abs(bearing_deg):.0f}° toward fire (~{standoff_cm:.0f} cm → target {DEPLOY_TARGET_CM:.0f} cm)"
+            elif standoff_cm > DEPLOY_MAX_CM:
+                action = "MOVE_FORWARD"
+                arrow = "↑"
+                dist_factor = _clamp((standoff_cm - DEPLOY_TARGET_CM) / 80.0, 0.28, 0.70)
+                throttle = round(dist_factor, 2)
+                steer = round(dx_norm * 0.5, 2)
+                direction_text = f"MOVE STRAIGHT FORWARD toward fire (~{standoff_cm:.0f} cm → stop at {DEPLOY_TARGET_CM:.0f} cm)"
+            elif standoff_cm < DEPLOY_MIN_CM:
+                action = "BACK_UP_SLIGHTLY"
+                arrow = "↓"
+                throttle = -0.28
+                steer = 0.0
+                direction_text = f"BACK UP SLIGHTLY (~{standoff_cm:.0f} cm is too close → target {DEPLOY_TARGET_CM:.0f} cm)"
+            else:
+                action = "STOP_AND_DEPLOY_BLANKET"
+                arrow = "🔥"
+                throttle = 0.0
+                steer = 0.0
+                ready_to_deploy = True
+                alert_code = ALERT_DEPLOYING
+                if self.blanket_loaded:
+                    direction_text = f"STOP & DEPLOY 14×14\" FIRE BLANKET — centered at ~{standoff_cm:.0f} cm ({conf*100:.0f}% conf)"
+                else:
+                    direction_text = f"HOLD POSITION AT ~{standoff_cm:.0f} cm — blanket already deployed (reload required)"
+
+            left_pct = int(round(_clamp((throttle + steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
+            right_pct = int(round(_clamp((throttle - steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
+
+            return {
+                "action": action,
+                "arrow": arrow,
+                "direction_text": direction_text,
+                "throttle": round(throttle, 3),
+                "steer": round(steer, 3),
+                "motor_left_pct": left_pct,
+                "motor_right_pct": right_pct,
+                "bearing_deg": bearing_deg,
+                "dx_norm": round(dx_norm, 3),
+                "standoff_cm": standoff_cm,
+                "target_standoff_cm": DEPLOY_TARGET_CM,
+                "person_clear": True,
+                "obstacle_blocking": blocking_obs is not None,
+                "ready_to_deploy": ready_to_deploy,
+                "arm_angle_deg": self.arm_angle_deg,
+                "is_dangerous_fire": True,
+                "confidence": conf,
+                "alert_code": alert_code,
+                "timestamp": now,
+            }
+
+        # 4. Safe candle / benign flame immunity
+        if candles:
+            c = candles[0]
+            return {
+                "action": "IGNORE_SAFE_FLAME",
+                "arrow": "🕯️",
+                "direction_text": f"HOLD — Benign candle / safe flame detected ({c['confidence']*100:.0f}%). Ignoring (no blanket deploy).",
+                "throttle": 0.0,
+                "steer": 0.0,
+                "motor_left_pct": 0,
+                "motor_right_pct": 0,
+                "bearing_deg": 0.0,
+                "dx_norm": 0.0,
+                "standoff_cm": None,
+                "target_standoff_cm": DEPLOY_TARGET_CM,
+                "person_clear": True,
+                "obstacle_blocking": False,
+                "ready_to_deploy": False,
+                "arm_angle_deg": self.arm_angle_deg,
+                "is_dangerous_fire": False,
+                "confidence": float(c["confidence"]),
+                "alert_code": ALERT_CANDLE_SAFE,
+                "timestamp": now,
+            }
+
+        # 5. Smoke only
+        if smokes:
+            s = smokes[0]
+            cx = float(s["center_xy"][0])
+            dx_norm = _clamp(((cx / max(1.0, float(w))) - 0.5) * 2.0, -1.0, 1.0)
+            bearing_deg = round(dx_norm * (CAMERA_HFOV_DEG / 2.0), 1)
+            steer = 0.0
+            if abs(dx_norm) > 0.22:
+                steer = -0.35 if dx_norm < 0 else 0.35
+                action = "INSPECT_SMOKE_LEFT" if dx_norm < 0 else "INSPECT_SMOKE_RIGHT"
+                arrow = "↰" if dx_norm < 0 else "↱"
+                direction_text = f"SMOKE DETECTED ({s['confidence']*100:.0f}%) — TURN {'LEFT' if dx_norm < 0 else 'RIGHT'} {abs(bearing_deg):.0f}° to inspect"
+            else:
+                action = "MONITOR_SMOKE"
+                arrow = "👁️"
+                direction_text = f"SMOKE DETECTED ({s['confidence']*100:.0f}%) — Holding & monitoring for flame"
+            left_pct = int(round(_clamp((steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
+            right_pct = int(round(_clamp((-steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
+            return {
+                "action": action,
+                "arrow": arrow,
+                "direction_text": direction_text,
+                "throttle": 0.0,
+                "steer": round(steer, 3),
+                "motor_left_pct": left_pct,
+                "motor_right_pct": right_pct,
+                "bearing_deg": bearing_deg,
+                "dx_norm": round(dx_norm, 3),
+                "standoff_cm": None,
+                "target_standoff_cm": DEPLOY_TARGET_CM,
+                "person_clear": True,
+                "obstacle_blocking": False,
+                "ready_to_deploy": False,
+                "arm_angle_deg": self.arm_angle_deg,
+                "is_dangerous_fire": False,
+                "confidence": float(s["confidence"]),
+                "alert_code": ALERT_CLEAR,
+                "timestamp": now,
+            }
+
+        # 6. Clear
+        return {
+            "action": "PATROL_CLEAR",
+            "arrow": "✓",
+            "direction_text": "KITCHEN CLEAR — No fire detected. Ready to patrol.",
+            "throttle": 0.0,
+            "steer": 0.0,
+            "motor_left_pct": 0,
+            "motor_right_pct": 0,
+            "bearing_deg": 0.0,
+            "dx_norm": 0.0,
+            "standoff_cm": None,
+            "target_standoff_cm": DEPLOY_TARGET_CM,
+            "person_clear": True,
+            "obstacle_blocking": False,
+            "ready_to_deploy": False,
+            "arm_angle_deg": self.arm_angle_deg,
+            "is_dangerous_fire": False,
+            "confidence": 0.0,
+            "alert_code": ALERT_CLEAR,
+            "timestamp": now,
+        }
+
+    def _start_blanket_deploy_thread(self, autonomous: bool) -> bool:
+        with self._lock:
+            if self.manual_stop or not self.blanket_loaded or self.deploying:
+                return False
+            self.deploying = True
+
+        def _sweep() -> None:
+            try:
+                self.stm32.set_drive(0, 0)
+                self.stm32.set_alert(ALERT_DEPLOYING)
+                for angle in range(0, 181, 15):
+                    with self._lock:
+                        if self.manual_stop:
+                            return
+                        self.arm_angle_deg = angle
+                    self.stm32.set_arm(angle)
+                    time.sleep(0.06)
+                with self._lock:
+                    if not self.manual_stop:
+                        self.arm_angle_deg = 180
+                        self.blanket_loaded = False
+                        self._push_log(
+                            "deploy",
+                            f"{'Autonomous' if autonomous else 'Manual'} 180° fire-blanket deployment complete.",
+                        )
+            finally:
+                with self._lock:
+                    self.deploying = False
+
+        threading.Thread(target=_sweep, daemon=True).start()
+        return True
+
+    def _push_log(self, level: str, message: str) -> None:
+        self.event_log.insert(0, {"level": level, "message": message, "timestamp": _utc_now()})
+        del self.event_log[30:]
+
+    def _annotate_frame(
+        self,
+        bgr: np.ndarray,
+        fire_dets: list[dict[str, Any]],
+        obs_dets: list[dict[str, Any]],
+        nav: dict[str, Any],
+    ) -> bytes:
+        vis = bgr.copy()
+        h, w = vis.shape[:2]
+
+        # Center target crosshair & alignment corridor
+        cx0 = w // 2
+        band = int(w * CENTER_DEADBAND_NORM / 2.0)
+        cv2.line(vis, (cx0 - band, 54), (cx0 - band, h - 10), (50, 90, 120), 1)
+        cv2.line(vis, (cx0 + band, 54), (cx0 + band, h - 10), (50, 90, 120), 1)
+        cv2.line(vis, (cx0, 54), (cx0, h - 10), (80, 150, 210), 1)
+
+        # Draw obstacle boxes
+        for ob in obs_dets:
+            x1, y1, x2, y2 = [int(v) for v in ob["bbox_xyxy"]]
+            color = (0, 215, 255) if ob["label"] == "person" else (222, 151, 2)
+            cv2.rectangle(vis, (x1, y1), (x2, y2), color, 2)
+            tag = f"{ob['label']} {ob['confidence']*100:.0f}%"
+            cv2.putText(vis, tag, (x1, max(20, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2, cv2.LINE_AA)
+
+        # Draw fire/candle/smoke boxes
+        for fd in fire_dets:
+            x1, y1, x2, y2 = [int(v) for v in fd["bbox_xyxy"]]
+            if fd["label"] == "dangerous_fire":
+                color = (77, 115, 252)  # #FC734D cantaloupe/ember in BGR
+            elif fd["label"] == "safe_candle_or_flame":
+                color = (0, 200, 120)
+            else:
+                color = (180, 180, 195)
+            cv2.rectangle(vis, (x1, y1), (x2, y2), color, 3)
+            tag = f"{fd['label']} {fd['confidence']*100:.0f}%"
+            cv2.putText(vis, tag, (x1, max(22, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.58, color, 2, cv2.LINE_AA)
+            if fd["label"] == "dangerous_fire":
+                tcx, tcy = int(fd["center_xy"][0]), int(fd["center_xy"][1])
+                cv2.line(vis, (cx0, h - 20), (tcx, tcy), color, 2)
+                cv2.circle(vis, (tcx, tcy), 6, color, -1)
+
+        # Top HUD banner
+        overlay = vis.copy()
+        cv2.rectangle(overlay, (0, 0), (w, 52), (10, 7, 2), -1)
+        cv2.addWeighted(overlay, 0.78, vis, 0.22, 0, vis)
+
+        banner_color = (77, 115, 252) if nav["is_dangerous_fire"] else (222, 151, 2)
+        if nav["action"] == "ESTOP_HALT":
+            banner_color = (77, 72, 229)
+        elif nav["action"] == "HOLD_PERSON_NEARBY":
+            banner_color = (0, 215, 255)
+
+        line1 = f"PYROBOT MOVE: {nav['action']}  |  L:{nav['motor_left_pct']:+d}% R:{nav['motor_right_pct']:+d}%"
+        if nav.get("standoff_cm") is not None:
+            line1 += f"  |  ~{nav['standoff_cm']:.0f} cm"
+        model_label = self.fire_detector.name if self.fire_detector else "no-model"
+        line2 = f"Model: {model_label} ({self.last_fire_ms:.0f}ms) | {self.fps:.1f} FPS | {self.camera_source}"
+        cv2.putText(vis, line1[:82], (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, banner_color, 2, cv2.LINE_AA)
+        cv2.putText(vis, line2[:90], (10, 43), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (215, 225, 235), 1, cv2.LINE_AA)
+
+        ok, jpg = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
+        return jpg.tobytes() if ok else b""
+
+    def process_frame(self, bgr: np.ndarray, source: str = "usb_bridge") -> dict[str, Any]:
+        now_mono = time.monotonic()
+        with self._lock:
+            if self.last_frame_ts > 0:
+                dt = max(1e-3, now_mono - self.last_frame_ts)
+                inst_fps = 1.0 / dt
+                self.fps = inst_fps if self.fps == 0 else (0.75 * self.fps + 0.25 * inst_fps)
+            self.last_frame_ts = now_mono
+            self.frame_count += 1
+            self.camera_source = source
+        return self._run_ai_on_frame(bgr, source)
+
+    def status_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "board": "Qualcomm Arduino UNO Q",
+                "camera_source": self.camera_source,
+                "frame_size": list(self.frame_size),
+                "frame_count": self.frame_count,
+                "fps": round(self.fps, 1),
+                "inference_ms": {"fire": self.last_fire_ms, "obstacle": self.last_obstacle_ms},
+                "fire_model": (
+                    {
+                        "name": self.fire_detector.name,
+                        "backend": self.fire_detector.backend,
+                        "imgsz": self.fire_detector.imgsz,
+                        "classes": self.fire_detector.names,
+                    }
+                    if self.fire_detector
+                    else None
+                ),
+                "obstacle_model": (
+                    {
+                        "name": self.obstacle_detector.name,
+                        "backend": self.obstacle_detector.backend,
+                        "imgsz": self.obstacle_detector.imgsz,
+                        "classes": self.obstacle_detector.names,
+                    }
+                    if self.obstacle_detector
+                    else None
+                ),
+                "model_error": self.model_error,
+                "available_models": self.list_available_models(),
+                "config": {
+                    "conf_threshold": self.conf_threshold,
+                    "obstacle_threshold": self.obstacle_threshold,
+                    "deploy_threshold": self.deploy_threshold,
+                    "zone": self.zone,
+                    "speed_limit": self.speed_limit,
+                    "motors_armed": self.motors_armed,
+                    "auto_deploy_enabled": self.auto_deploy_enabled,
+                },
+                "safety": {
+                    "manual_stop": self.manual_stop,
+                    "blanket_loaded": self.blanket_loaded,
+                    "deploying": self.deploying,
+                    "arm_angle_deg": self.arm_angle_deg,
+                    "stm32_bridge_connected": self.stm32.connected,
+                    "stm32_last_error": self.stm32.last_error,
+                },
+                "fire_detections": list(self.latest_fire_dets),
+                "obstacle_detections": list(self.latest_obstacle_dets),
+                "navigation": dict(self.latest_navigation),
+                "latest_event": self.latest_event,
+                "event_log": list(self.event_log[:12]),
+                "timestamp": _utc_now(),
+            }
+
+
+def _find_direct_usb_camera() -> str | None:
+    """Detect a real USB UVC webcam plugged directly into the UNO Q (skip Qualcomm codec nodes)."""
+    for dev in sorted(glob.glob("/dev/video*")):
+        name_file = Path("/sys/class/video4linux") / Path(dev).name / "name"
+        try:
+            dev_name = name_file.read_text(encoding="utf-8", errors="ignore").strip().lower()
+        except Exception:
+            dev_name = ""
+        if "venus" in dev_name or "codec" in dev_name or "m2m" in dev_name:
+            continue
+        cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
+        if cap.isOpened():
+            ok, frame = cap.read()
+            cap.release()
+            if ok and frame is not None:
+                return dev
+    return None
+
+
+def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) -> None:
+    """Primary robot camera loop: reads USB webcam plugged directly into Arduino UNO Q at HD MJPG."""
+
+    def _loop() -> None:
+        cap = None
+        active_dev: str | None = None
+        cam_label = "uno_q_usb"
+        while True:
+            # Pause direct V4L2 polling only if an optional PC bench bridge is actively pushing frames
+            if time.monotonic() - runtime.last_frame_ts < 2.5 and runtime.camera_source.startswith("usb_bridge"):
+                if cap is not None:
+                    cap.release()
+                    cap = None
+                    active_dev = None
+                time.sleep(0.5)
+                continue
+
+            if cap is None:
+                dev = _find_direct_usb_camera()
+                if dev:
+                    cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
+                    # Native hardware MJPG 1280x720 @ 30 FPS on UNO Q USB webcam (e.g. Logitech C925e)
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                    cap.set(cv2.CAP_PROP_FPS, 30)
+                    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    # Request raw hardware-compressed MJPG bytes (zero ARM64 CPU re-encode lag!)
+                    cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
+                    active_dev = dev
+                    name_file = Path("/sys/class/video4linux") / Path(dev).name / "name"
+                    try:
+                        hw_name = name_file.read_text(encoding="utf-8", errors="ignore").strip()
+                    except Exception:
+                        hw_name = Path(dev).name
+                    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1280)
+                    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
+                    runtime.frame_size = [w, h]
+                    cam_label = f"uno_q_usb:{hw_name} ({w}x{h})"
+                else:
+                    time.sleep(1.0)
+                    continue
+
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                cap.release()
+                cap = None
+                active_dev = None
+                time.sleep(0.5)
+                continue
+
+            # If V4L2 delivers raw MJPG bytes directly, pass through with zero CPU re-encoding
+            if frame.ndim == 2 and frame.shape[0] == 1 and frame.dtype == np.uint8:
+                raw_bytes = frame.tobytes()
+                if len(raw_bytes) > 2 and raw_bytes[0] == 0xFF and raw_bytes[1] == 0xD8:
+                    runtime.ingest_live_jpg(raw_bytes, source=cam_label)
+                    continue
+
+            ok_enc, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+            if ok_enc:
+                runtime.ingest_live_jpg(jpg.tobytes(), source=cam_label)
+
+    threading.Thread(target=_loop, daemon=True).start()
+
+
+# --- Initialize Runtime & Arduino App Lab WebUI (port 7000) ---
+runtime = PyroBotVisionRuntime()
+ui = WebUI(port=7000)
+
+
+@ui.app.get("/api/status")
+async def api_status() -> JSONResponse:
+    return JSONResponse(runtime.status_snapshot())
+
+
+@ui.app.get("/api/move")
+async def api_move() -> JSONResponse:
+    snap = runtime.status_snapshot()
+    return JSONResponse(
+        {
+            "navigation": snap["navigation"],
+            "safety": snap["safety"],
+            "fire_detections": snap["fire_detections"],
+            "obstacle_detections": snap["obstacle_detections"],
+            "timestamp": snap["timestamp"],
+        }
+    )
+
+
+@ui.app.get("/api/models")
+async def api_models() -> JSONResponse:
+    return JSONResponse({"models": runtime.list_available_models(), "models_dir": str(MODELS_DIR)})
+
+
+@ui.app.post("/api/model")
+async def api_select_model(request: Request) -> JSONResponse:
+    body = await request.json()
+    out: dict[str, Any] = {}
+    if "fire_model" in body:
+        fname = str(body["fire_model"] or "").strip()
+        if not fname:
+            with runtime._lock:
+                runtime.fire_detector = None
+                runtime.latest_fire_dets = []
+            out["fire_model"] = None
+            runtime._push_log("info", "Unloaded fire AI model (waiting for model).")
+        else:
+            try:
+                out["fire_model"] = runtime.load_fire_model(fname)
+                runtime._push_log("info", f"Loaded fire AI model: {out['fire_model']['loaded']}")
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+    if "obstacle_model" in body:
+        oname = str(body["obstacle_model"] or "").strip()
+        if not oname:
+            with runtime._lock:
+                runtime.obstacle_detector = None
+                runtime.latest_obstacle_dets = []
+            out["obstacle_model"] = None
+            runtime._push_log("info", "Unloaded obstacle AI model.")
+        else:
+            try:
+                out["obstacle_model"] = runtime.load_obstacle_model(oname)
+                runtime._push_log("info", f"Loaded obstacle AI model: {out['obstacle_model']['loaded']}")
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+    ui.send_message("state_update", runtime.status_snapshot())
+    return JSONResponse({"ok": True, **out})
+
+
+@ui.app.post("/api/models/upload")
+async def api_upload_model(file: UploadFile = File(...), role: str = "fire", activate: bool = True) -> JSONResponse:
+    safe_name = Path(file.filename or "custom_model.onnx").name
+    if not safe_name.lower().endswith(".onnx"):
+        raise HTTPException(status_code=400, detail="Only .onnx model files are supported.")
+    dest = MODELS_DIR / safe_name
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty model upload.")
+    dest.write_bytes(data)
+    loaded = None
+    if activate:
+        loaded = runtime.load_obstacle_model(safe_name) if role == "obstacle" else runtime.load_fire_model(safe_name)
+    runtime._push_log("info", f"Uploaded & saved local AI model: {safe_name} ({len(data)/(1024*1024):.1f} MB)")
+    ui.send_message("state_update", runtime.status_snapshot())
+    return JSONResponse({"ok": True, "saved": safe_name, "size_mb": round(len(data) / (1024 * 1024), 2), "loaded": loaded})
+
+
+@ui.app.post("/api/frame")
+async def api_ingest_frame(request: Request, sync: int = 0) -> JSONResponse:
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty frame payload")
+    source = request.headers.get("X-Pyro-Camera", "usb_bridge:Logitech-C925e")
+    if sync:
+        arr = np.frombuffer(raw, dtype=np.uint8)
+        bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if bgr is None:
+            raise HTTPException(status_code=400, detail="Invalid JPEG image")
+        result = await asyncio.to_thread(runtime.process_frame, bgr, source)
+    else:
+        result = runtime.ingest_live_jpg(raw, source)
+    return JSONResponse(result)
+
+
+@ui.app.get("/api/snapshot.jpg")
+async def api_snapshot(annotated: int = 0) -> Response:
+    jpg = runtime.latest_annotated_jpg if annotated else (runtime.latest_raw_jpg or runtime.latest_annotated_jpg)
+    if not jpg:
+        placeholder = np.full((360, 640, 3), (10, 7, 2), dtype=np.uint8)
+        cv2.putText(
+            placeholder,
+            "PyroBot UNO Q — Waiting for Webcam Stream...",
+            (55, 185),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (222, 151, 2),
+            2,
+            cv2.LINE_AA,
+        )
+        _, buf = cv2.imencode(".jpg", placeholder)
+        jpg = buf.tobytes()
+    return Response(content=jpg, media_type="image/jpeg")
+
+
+@ui.app.get("/api/stream.mjpg")
+async def api_mjpeg_stream(annotated: int = 0) -> StreamingResponse:
+    want_ann = bool(annotated)
+
+    async def _gen():
+        last_seq = -1
+        while True:
+            seq, jpg = await asyncio.to_thread(runtime.wait_next_frame, last_seq, want_ann, 0.5)
+            if jpg and (seq != last_seq or last_seq == -1):
+                last_seq = seq
+                yield (
+                    b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                    + str(len(jpg)).encode("ascii")
+                    + b"\r\n\r\n"
+                    + jpg
+                    + b"\r\n"
+                )
+
+    return StreamingResponse(
+        _gen(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@ui.app.post("/api/estop")
+async def api_estop() -> JSONResponse:
+    with runtime._lock:
+        runtime.manual_stop = True
+        runtime._push_log("estop", "Manual E-STOP latched — motors & blanket servo halted.")
+    runtime.stm32.trigger_estop()
+    ui.send_message("state_update", runtime.status_snapshot())
+    return JSONResponse({"ok": True, "manual_stop": True})
+
+
+@ui.app.post("/api/clear_estop")
+async def api_clear_estop() -> JSONResponse:
+    runtime.stm32.clear_estop()
+    with runtime._lock:
+        runtime.manual_stop = False
+        runtime._push_log("clear", "E-STOP cleared — PyroBot ready.")
+    ui.send_message("state_update", runtime.status_snapshot())
+    return JSONResponse({"ok": True, "manual_stop": False})
+
+
+@ui.app.post("/api/deploy_blanket")
+async def api_deploy_blanket() -> JSONResponse:
+    started = runtime._start_blanket_deploy_thread(autonomous=False)
+    ui.send_message("state_update", runtime.status_snapshot())
+    return JSONResponse({"ok": started, "deploying": runtime.deploying, "blanket_loaded": runtime.blanket_loaded})
+
+
+@ui.app.post("/api/reload_blanket")
+async def api_reload_blanket() -> JSONResponse:
+    with runtime._lock:
+        if runtime.deploying:
+            return JSONResponse({"ok": False, "error": "Deployment in progress"})
+        runtime.blanket_loaded = True
+        runtime.arm_angle_deg = 0
+        runtime._push_log("info", "Fire blanket reloaded (arm stowed at 0°).")
+    runtime.stm32.set_arm(0)
+    ui.send_message("state_update", runtime.status_snapshot())
+    return JSONResponse({"ok": True, "blanket_loaded": True, "arm_angle_deg": 0})
+
+
+@ui.app.post("/api/config")
+async def api_config(request: Request) -> JSONResponse:
+    body = await request.json()
+    with runtime._lock:
+        if "conf_threshold" in body:
+            runtime.conf_threshold = float(_clamp(float(body["conf_threshold"]), 0.10, 0.95))
+        if "deploy_threshold" in body:
+            runtime.deploy_threshold = float(_clamp(float(body["deploy_threshold"]), 0.40, 0.99))
+        if "motors_armed" in body:
+            runtime.motors_armed = bool(body["motors_armed"])
+            if not runtime.motors_armed:
+                runtime.stm32.set_drive(0, 0)
+        if "auto_deploy_enabled" in body:
+            runtime.auto_deploy_enabled = bool(body["auto_deploy_enabled"])
+        if "zone" in body:
+            runtime.zone = str(body["zone"]).strip() or DEFAULT_ZONE
+    ui.send_message("state_update", runtime.status_snapshot())
+    return JSONResponse({"ok": True, "config": runtime.status_snapshot()["config"]})
+
+
+ui.on_connect(lambda sid: ui.send_message("state_update", runtime.status_snapshot(), sid))
+_start_local_usb_camera_watcher(runtime, ui)
+
+App.run()

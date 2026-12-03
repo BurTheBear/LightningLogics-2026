@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyroBot — Arduino UNO Q Fire Vision &amp; Movement Studio</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+  <script src="./vendor/gsap.min.js" defer></script>
+  <script src="./vendor/ScrollTrigger.min.js" defer></script>
+  <script src="./vendor/lenis.min.js" defer></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <canvas id="webgl-backdrop" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="flame-badge" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12.7 2.4C12.7 2.4 17.8 6.4 17.8 12.1C17.8 15.8 15.2 19 11.7 19.6C13.1 17.9 13.5 15.5 12.2 13.6C11.4 14.9 10.2 15.4 9.2 14.8C8.3 14.3 8.1 13.1 8.6 12.1C6.8 13.4 6.2 15.6 6.9 17.8C5.4 16.4 4.6 14.4 4.6 12.2C4.6 8.3 7.5 5.4 9.5 3.6C9.5 5.7 10.6 7 11.8 7.5C11.6 5.4 12.1 3.7 12.7 2.4Z" fill="currentColor"/>
+            <circle cx="12" cy="19.5" r="2.1" fill="#0297DE"/>
+          </svg>
+        </span>
+        <div>
+          <h1>PyroBot</h1>
+          <p class="subtitle">Arduino UNO Q · Local AI Fire Vision &amp; Movement Studio</p>
+        </div>
+      </div>
+
+      <nav class="topbar-nav" aria-label="Studio sections">
+        <button type="button" class="nav-link-btn" data-scroll-target="#section-vision">Live Vision</button>
+        <button type="button" class="nav-link-btn" data-scroll-target="#section-3d">3D Twin &amp; Radar</button>
+        <button type="button" class="nav-link-btn" data-scroll-target="#section-models">AI Models</button>
+      </nav>
+
+      <div class="top-actions">
+        <span id="pill-board-link" class="pill">UNO Q: connecting…</span>
+        <span id="pill-camera" class="pill">Camera: waiting…</span>
+        <span id="pill-stm32" class="pill">STM32 Bridge: checking…</span>
+        <button type="button" id="btn-estop" class="btn btn-estop">E-STOP</button>
+        <button type="button" id="btn-clear-estop" class="btn btn-brand hidden">Clear E-STOP</button>
+      </div>
+    </header>
+
+    <main class="studio-main">
+      <!-- Command Hero & 5-Cell Live Telemetry Strip -->
+      <section class="command-hero reveal-hero">
+        <div class="hero-copy">
+          <p class="hero-eyebrow">QUALCOMM ARDUINO UNO Q · ON-DEVICE ONNX + STM32U585 BRIDGE</p>
+          <h2 class="hero-title">Live Fire Vision &amp; Autonomous Movement Studio</h2>
+        </div>
+
+        <div class="hero-telemetry" aria-label="Live telemetry summary">
+          <div class="telemetry-cell">
+            <span class="label">Action State</span>
+            <strong id="hero-action">WAITING</strong>
+          </div>
+          <div class="telemetry-cell telemetry-cell-wide">
+            <span class="label">Movement Command</span>
+            <strong id="hero-direction">Connecting to UNO Q…</strong>
+          </div>
+          <div class="telemetry-cell">
+            <span class="label">Target Standoff</span>
+            <strong id="hero-standoff">—</strong>
+          </div>
+          <div class="telemetry-cell">
+            <span class="label">Vision Rate</span>
+            <strong id="hero-fps">0.0 FPS</strong>
+          </div>
+          <div class="telemetry-cell">
+            <span class="label">Active Fire Model</span>
+            <strong id="hero-model-name">Loading…</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 1: Live Vision + Movement Guidance -->
+      <section id="section-vision" class="ops-grid reveal-hero">
+        <article class="card video-card">
+          <div class="card-head">
+            <div class="card-head-title">
+              <h2>Live Webcam Feed</h2>
+              <div class="hud-mode-switcher" role="group" aria-label="Vision HUD display mode">
+                <button type="button" class="hud-mode-btn active" data-hud-mode="optical" aria-pressed="true">Optical HUD</button>
+                <button type="button" class="hud-mode-btn" data-hud-mode="raw" aria-pressed="false">Clean Feed</button>
+              </div>
+            </div>
+            <div class="metrics-inline">
+              <span id="metric-fps">0.0 FPS</span>
+              <span id="metric-ms">AI: Standby</span>
+            </div>
+          </div>
+
+          <div class="video-wrap" data-hud-mode="optical">
+            <img id="live-stream" src="/api/stream.mjpg" alt="Live PyroBot Webcam Stream" />
+            <canvas id="vision-hud-canvas"></canvas>
+            <div id="vision-status-overlay">Connect USB webcam to Arduino UNO Q (or run bench USB bridge)…</div>
+          </div>
+
+          <div class="det-strip">
+            <div>
+              <span class="label">Fire Detections</span>
+              <div id="fire-tags" class="tags"><span class="tag muted">None</span></div>
+            </div>
+            <div>
+              <span class="label">Obstacles &amp; People</span>
+              <div id="obs-tags" class="tags"><span class="tag muted">Clear</span></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card move-card" id="move-card">
+          <div class="card-head">
+            <h2>Where to Move PyroBot</h2>
+            <span id="nav-action-code" class="badge">WAITING</span>
+          </div>
+
+          <div class="move-hero">
+            <div id="nav-arrow" class="move-arrow">•</div>
+            <div>
+              <div id="nav-text" class="move-text">Connecting to webcam and local AI model…</div>
+              <div id="nav-sub" class="move-sub">Target standoff: 32 cm · Single-servo 180° fire blanket</div>
+            </div>
+          </div>
+
+          <div class="stats-row">
+            <div class="stat">
+              <span class="label">Left Wheels</span>
+              <strong id="motor-left">0%</strong>
+              <div class="bar"><div id="bar-left" class="bar-fill"></div></div>
+            </div>
+            <div class="stat">
+              <span class="label">Right Wheels</span>
+              <strong id="motor-right">0%</strong>
+              <div class="bar"><div id="bar-right" class="bar-fill"></div></div>
+            </div>
+            <div class="stat">
+              <span class="label">Standoff</span>
+              <strong id="nav-standoff">—</strong>
+            </div>
+            <div class="stat">
+              <span class="label">Bearing</span>
+              <strong id="nav-bearing">0°</strong>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <label class="toggle">
+              <input type="checkbox" id="chk-motors" checked />
+              <span>Send drive to STM32 motors</span>
+            </label>
+            <label class="toggle">
+              <input type="checkbox" id="chk-autodeploy" checked />
+              <span>Auto-deploy blanket (&ge;80%)</span>
+            </label>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" id="btn-deploy" class="btn btn-ember magnetic-btn">Deploy 180° Blanket</button>
+            <button type="button" id="btn-reload" class="btn btn-ghost magnetic-btn">Reload Blanket (0°)</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- Section 2: 3D Digital Twin + Spatial Kitchen Radar -->
+      <section id="section-3d" class="spatial-grid reveal-section">
+        <article class="card twin-card">
+          <div class="card-head">
+            <h2>3D PyroBot Digital Twin</h2>
+            <div class="cam-presets" role="group" aria-label="Digital twin camera presets">
+              <button type="button" class="cam-preset-btn active" data-preset="hero" aria-pressed="true">Hero</button>
+              <button type="button" class="cam-preset-btn" data-preset="chase" aria-pressed="false">Chase</button>
+              <button type="button" class="cam-preset-btn" data-preset="overhead" aria-pressed="false">Overhead</button>
+            </div>
+          </div>
+
+          <div id="three-twin-stage" class="stage-3d"></div>
+
+          <div class="stage-footer">
+            <span id="twin-arm-readout" class="stage-readout">Arm: 0° · Blanket Loaded</span>
+            <span id="twin-drive-readout" class="stage-readout">Drive: L 0% · R 0%</span>
+          </div>
+        </article>
+
+        <article class="card radar-card">
+          <div class="card-head">
+            <h2>Spatial Kitchen Radar &amp; Path</h2>
+            <span class="badge">65° FOV · 32 cm TARGET</span>
+          </div>
+
+          <div id="three-radar-stage" class="stage-3d"></div>
+
+          <div class="stage-footer">
+            <span id="radar-bearing" class="stage-readout">Bearing: 0°</span>
+            <span id="radar-standoff" class="stage-readout">Standoff: —</span>
+            <span id="radar-clearance" class="stage-readout">Clearance: Path Clear</span>
+          </div>
+        </article>
+      </section>
+
+      <!-- Section 3: Local ONNX AI Model Manager + Safety & Hardware Event Log -->
+      <section id="section-models" class="engineering-grid reveal-section">
+        <article class="card model-card">
+          <div class="card-head">
+            <h2>Unified Local AI Model on Arduino UNO Q</h2>
+            <div class="card-head-actions">
+              <span id="model-backend" class="badge">ONNX</span>
+              <button type="button" id="btn-refresh-models" class="btn btn-ghost btn-sm">Refresh</button>
+            </div>
+          </div>
+
+          <div class="model-selects">
+            <div class="field">
+              <label for="sel-fire-model">Active Unified On-Chip Model (Fire + Humans + Obstacles)</label>
+              <select id="sel-fire-model"></select>
+            </div>
+            <select id="sel-obs-model" class="hidden" aria-hidden="true"></select>
+          </div>
+
+          <div class="field">
+            <span class="label">On-Chip Models Installed in /app/models/</span>
+            <div id="model-cards-list" class="model-cards-list">
+              <span class="muted small">Ready for Atharv&apos;s unified .onnx AI model…</span>
+            </div>
+          </div>
+
+          <div class="slider-grid">
+            <div class="field">
+              <label for="rng-conf">Detection Confidence Threshold: <strong id="val-conf">35%</strong></label>
+              <input type="range" id="rng-conf" min="15" max="90" value="35" />
+            </div>
+            <div class="field">
+              <label for="rng-deploy">Auto-Deploy Threshold: <strong id="val-deploy">80%</strong></label>
+              <input type="range" id="rng-deploy" min="50" max="95" value="80" />
+            </div>
+          </div>
+
+          <div id="dropzone-model" class="upload-box dropzone">
+            <label class="label" for="file-model">Drag &amp; drop Atharv&apos;s unified .onnx AI model to load onto Arduino UNO Q</label>
+            <div class="upload-row">
+              <input type="file" id="file-model" accept=".onnx" />
+              <select id="sel-upload-role" class="hidden" aria-hidden="true">
+                <option value="unified" selected>Unified model</option>
+              </select>
+              <button type="button" id="btn-upload" class="btn btn-brand magnetic-btn">Load Onto UNO Q</button>
+            </div>
+            <div id="upload-status" class="muted small"></div>
+          </div>
+        </article>
+
+        <article class="card log-card">
+          <div class="card-head">
+            <h2>Safety &amp; Hardware Event Log</h2>
+          </div>
+          <ul id="event-log" class="log-list">
+            <li class="muted">Waiting for events…</li>
+          </ul>
+        </article>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

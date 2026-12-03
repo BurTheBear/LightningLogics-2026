@@ -50,8 +50,8 @@ export function answerSources(lang: L, o: { question: string; docIds: string[]; 
 }
 
 const A = {
-  en: { log: "Open the incident log", map: "Show the kitchen map", robot: "Open robot control", settings: "Robot settings", demo: "Run the live fire demo", handoff: "Write the shift handoff", report: "Weekly owner report", training: "Start staff training" },
-  es: { log: "Abrir el registro", map: "Ver el mapa de la cocina", robot: "Abrir control del robot", settings: "Ajustes del robot", demo: "Ver la demo de fuego", handoff: "Escribir la entrega de turno", report: "Reporte semanal", training: "Empezar capacitación" },
+  en: { log: "Open the incident log", map: "Show the kitchen map", robot: "Open robot control", unoq: "Open UNO Q AI Studio", settings: "Robot settings", demo: "Run the live fire demo", handoff: "Write the shift handoff", report: "Weekly owner report", training: "Start staff training" },
+  es: { log: "Abrir el registro", map: "Ver el mapa de la cocina", robot: "Abrir control del robot", unoq: "Abrir UNO Q AI Studio", settings: "Ajustes del robot", demo: "Ver la demo de fuego", handoff: "Escribir la entrega de turno", report: "Reporte semanal", training: "Empezar capacitación" },
 };
 
 /** Up to 3 next-step buttons that fit the question and answer. */
@@ -62,6 +62,8 @@ export function answerActions(lang: L, question: string, answer: string): Answer
   const add = (a: AnswerAction) => {
     if (out.length < 3 && !out.some((x) => x.id === a.id)) out.push(a);
   };
+  if (/arduino|uno ?q|onnx|model|where.*move|movement|navigation|camera|webcam|modelo|c[aá]mara/i.test(both))
+    add({ id: "unoq", kind: "link", label: t.unoq, href: "/dashboard/uno-q" });
   if (/e-?stop|stop (pyro|the robot)|camera|live|connect|robot control|deploy now|reload|paro|c[aá]mara|en vivo/i.test(question))
     add({ id: "robot", kind: "link", label: t.robot, href: "/dashboard/robot" });
   if (/incident|log|happened|fire at|tonight|confirmed|registro|pas[oó]|esta noche/i.test(both))

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Gamepad2 } from "lucide-react";
+import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Gamepad2, Cpu } from "lucide-react";
 import { GlobalEstop, RobotModePill } from "@/components/dashboard/robot-estop";
 import { LogoMark } from "@/components/brand/logo";
 import { stationName } from "@/lib/demo-data";
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 const nav = [
   { href: "/dashboard", label: "Assistant", icon: MessagesSquare },
   { href: "/dashboard/robot", label: "Robot control", icon: Gamepad2 },
+  { href: "/dashboard/uno-q", label: "UNO Q AI Studio", icon: Cpu },
   { href: "/dashboard/overview", label: "Overview", icon: LayoutGrid },
   { href: "/dashboard/incidents", label: "Incidents", icon: ShieldAlert },
   { href: "/dashboard/settings", label: "Robot settings", icon: SlidersHorizontal },

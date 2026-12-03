@@ -63,6 +63,7 @@ import {
 } from "@/lib/pyro-memory";
 import { speakAllEnabled } from "@/lib/pyro-voice";
 import { useRobot } from "@/lib/robot";
+import { buildLiveFireReply, fetchUnoQSnapshot, formatUnoQContext, sendUnoQCommand } from "@/lib/uno-q-live";
 
 /* ------------------------------------------------------------------ */
 /* Demo script. Suggestions play canned replies. Anything else people  */
@@ -76,6 +77,7 @@ type PlanStep = { title: string; done: boolean; sub: string[] };
 type Reply = {
   heading?: string;
   paragraphs: string[];
+  snapshotUrl?: string;
   status?: { icon: "ok" | "warn"; text: string }[];
   plan?: PlanStep[];
   link?: { href: string; label: string };
@@ -397,6 +399,36 @@ export function AssistantChat() {
     if (text) post(text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [robot.alerts]);
+  const seenUnoQFire = useRef(false);
+  useEffect(() => {
+    const id = window.setInterval(async () => {
+      const snap = await fetchUnoQSnapshot(700);
+      if (!snap) return;
+      const onFire = Boolean(snap.navigation.is_dangerous_fire);
+      if (onFire && !seenUnoQFire.current && proactive) {
+        seenUnoQFire.current = true;
+        setAlertActive(true);
+        const liveReply = buildLiveFireReply(snap, lang);
+        setMessages((m) => [
+          ...m,
+          {
+            id: nextId(),
+            role: "assistant",
+            reply: { ...liveReply, link: { href: "/dashboard/uno-q", label: "Open UNO Q AI Studio" } },
+            demo: false,
+            proactive: true,
+            sources: [{ id: "unoq", label: "Arduino UNO Q (live)" }],
+          },
+        ]);
+        if (speakAllEnabled()) say(liveReply.paragraphs.join(" "));
+      } else if (!onFire) {
+        seenUnoQFire.current = false;
+      }
+    }, 2500);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang, proactive]);
+
   const tips = useRef(0);
   useEffect(() => {
     if (!proactive || thinking || messages.length === 0 || tips.current >= 1) return;
@@ -506,8 +538,8 @@ export function AssistantChat() {
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
     setInput("");
     setThinking(true);
-    if (!scriptId) {
-      void askFreeAi(clean, spoken);
+    if (!scriptId || scriptId === "kitchen-clear") {
+      void askFreeAi(clean, spoken, scriptId);
       return;
     }
     // Long enough to read as real work (thinking orbs are not for < 2 s waits).
@@ -518,7 +550,7 @@ export function AssistantChat() {
     }, 2200);
   }
 
-  async function askFreeAi(text: string, spoken: boolean) {
+  async function askFreeAi(text: string, spoken: boolean, fallbackScriptId?: ScriptId) {
     const gen = chatGen.current;
     const current = () => gen === chatGen.current;
     const turns: ChatTurn[] = [...aiHistory.current, { role: "user", content: text }];
@@ -537,15 +569,71 @@ export function AssistantChat() {
       }
     };
     try {
+      const unoq = await fetchUnoQSnapshot(800);
+      // Direct hardware E-STOP relay to the connected Arduino UNO Q
+      if (unoq && /\b(e-?stop|emergency stop|stop pyro|halt pyro|stop the robot)\b/i.test(text)) {
+        const ok = await sendUnoQCommand("/api/estop");
+        if (ok && current()) {
+          const msg =
+            lang === "es"
+              ? "Paro de emergencia activado en el Arduino UNO Q. Motores y brazo de manta detenidos inmediatamente."
+              : "Emergency stop latched on the Arduino UNO Q. Drive motors and 180° fire-blanket arm are halted immediately.";
+          show(msg, {
+            sources: [{ id: "unoq", label: "Arduino UNO Q (live)" }],
+            actions: [{ id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" }],
+          });
+          if (spoken || speakAllEnabled()) say(msg);
+          return;
+        }
+      }
+
+      // Live Arduino UNO Q camera & local AI model fire/status/movement check (instant, no 1 GB wait)
+      const asksLiveFeed =
+        fallbackScriptId === "kitchen-clear" ||
+        /(is there (a )?fire|any fire|see(s)? (a )?fire|detect.*fire|kitchen clear|what.*camera|camera.*see|live feed|where.*(move|go|drive)|robot.*mov|hay fuego|ves fuego|despejada|c[aá]mara)/i.test(
+          text,
+        );
+      if (unoq && asksLiveFeed && current()) {
+        const liveReply = buildLiveFireReply(unoq, lang);
+        setThinking(false);
+        setLoadStatus(null);
+        setMessages((m) => [
+          ...m,
+          {
+            id: replyId,
+            role: "assistant",
+            reply: liveReply,
+            demo: false,
+            sources: [{ id: "unoq", label: "Arduino UNO Q (live feed & model)" }],
+            actions: [
+              { id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" },
+              { id: "robot", kind: "link", label: lang === "es" ? "Abrir control del robot" : "Open robot control", href: "/dashboard/robot" },
+            ],
+          },
+        ]);
+        aiHistory.current = [...turns, { role: "assistant", content: liveReply.paragraphs.join("\n\n") }];
+        if (spoken || speakAllEnabled()) say(liveReply.paragraphs.join(" "));
+        return;
+      }
+
+      if (fallbackScriptId && !unoq && current()) {
+        setThinking(false);
+        setLoadStatus(null);
+        setMessages((m) => [...m, { id: replyId, role: "assistant", reply: script[fallbackScriptId].reply, demo: true }]);
+        if (spoken || speakAllEnabled()) say(script[fallbackScriptId].reply.paragraphs[0], "en-US");
+        return;
+      }
+
       const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
       const { safetyCheck } = await import("@/lib/pyro-safety");
       const hit = safetyCheck(text, lang); // dangerous questions get a fixed, checked answer
       safety = hit !== null;
       if (!isLoaded() && !safety) setLoadStatus(t.starting);
       const notes = getKitchenNotes();
+      const unoqContext = formatUnoQContext(unoq);
       const { text: answer, docIds } = await answerPyro(
         turns,
-        [kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n"),
+        [unoqContext, kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n"),
         (partial) => current() && show(partial),
         ({ progress }) => {
           if (current() && progress < 1) setLoadStatus(t.downloading(Math.round(progress * 100)));
@@ -554,8 +642,10 @@ export function AssistantChat() {
       );
       if (!current()) return;
       const final = answer || t.noAnswer;
+      const baseSources = answerSources(lang, { question: text, docIds, safety, usedNotes: notes.length > 0 && !safety });
+      const sources = unoq && !safety ? [{ id: "unoq", label: "Arduino UNO Q (live)" }, ...baseSources].slice(0, 4) : baseSources;
       show(final, {
-        sources: answerSources(lang, { question: text, docIds, safety, usedNotes: notes.length > 0 && !safety }),
+        sources,
         actions: answerActions(lang, text, final),
       });
       aiHistory.current = [...turns, { role: "assistant", content: final }];
@@ -1002,6 +1092,12 @@ function AssistantMessage({
         )}
 
         {reply.heading && <h3 className="pt-1 text-[19px] font-semibold tracking-[-0.01em]">{reply.heading}</h3>}
+        {reply.snapshotUrl && (
+          <div className="max-w-[440px] overflow-hidden rounded-xl border border-line bg-black">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={reply.snapshotUrl} alt="Live frame from Arduino UNO Q camera" className="aspect-video w-full object-contain" />
+          </div>
+        )}
         {reply.paragraphs.map((p, i) => (
           <p key={i} className="max-w-[68ch]">{p}</p>
         ))}
