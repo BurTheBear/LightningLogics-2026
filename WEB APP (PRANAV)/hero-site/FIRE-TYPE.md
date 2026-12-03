@@ -13,7 +13,7 @@ When the robot reports a fire, the Pyro Connect server (the laptop) looks at a f
 Every tip ends with: *If it is spreading or not out, get everyone out and call 911.*
 
 ## Safety rules
-- **Information only.** The guess never triggers, enables, gates or blocks the blanket arm, drive, stop or e-stop. A person still confirms every deploy.
+- **Information only.** The guess never triggers, enables, gates or blocks the blanket arm, drive, stop or e-stop. The rover deploys the blanket on its own fire confidence, never on the fire type.
 - Always labelled **"AI guess, not verified"**.
 - Never slows the relay: the model runs in a **worker thread**, one frame at a time, at most **one classification at a time**, each frame with a timeout. Any error or timeout counts as `unknown`.
 - Measured on a MacBook (Apple Silicon) with the real model: drive→ack round-trips stayed under 5 ms during a classification. The worker uses about 2 CPU cores for about 3 s per fire, and the server process used about 600–780 MB RAM with the model loaded.

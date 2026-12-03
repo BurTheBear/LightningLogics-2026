@@ -25,7 +25,7 @@ function describe(i: Incident, lang: Lang): string {
       i.status === "Dismissed"
         ? "descartado (falsa alarma)"
         : i.kind === "Fire" && i.action.startsWith("Fire blanket")
-          ? `apagado con la manta contra incendios después de que ${i.confirmedBy} confirmó`
+          ? `Pyro lo apagó solo con la manta contra incendios; ${i.confirmedBy} lo revisó`
           : i.kind === "Fire"
             ? `brazo detenido con el paro manual por ${i.confirmedBy}`
             : i.status === "Watching"
@@ -38,7 +38,7 @@ function describe(i: Incident, lang: Lang): string {
     i.status === "Dismissed"
       ? "dismissed (false alarm)"
       : i.kind === "Fire" && i.action.startsWith("Fire blanket")
-        ? `smothered with the fire blanket after ${i.confirmedBy} confirmed`
+        ? `smothered by Pyro with the fire blanket on its own, checked by ${i.confirmedBy}`
         : i.kind === "Fire"
           ? `arm stopped with the manual stop by ${i.confirmedBy}`
           : i.status === "Watching"

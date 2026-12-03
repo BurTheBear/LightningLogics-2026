@@ -249,7 +249,7 @@ const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> 
     reply: {
       paragraphs: [
         "On my way. Pyro is in the center aisle, so the fryers are about 15 seconds away. I'll watch the fryer station with the camera for flame and smoke.",
-        "If I see fire, I'll stop and ask the fryer station to confirm before the arm lays the fire blanket.",
+        "If I'm more than 80% sure it's a fire, I'll lay the fire blanket on my own and alert the fryer station. Hit Stop Pyro any time to halt the arm.",
       ],
       status: [{ icon: "ok", text: "Fryers: no events tonight" }],
       link: { href: "/dashboard/overview", label: "Watch Pyro on the kitchen map" },

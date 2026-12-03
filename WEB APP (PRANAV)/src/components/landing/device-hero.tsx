@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const tags = [
   { icon: Flame, label: "Fire-blanket arm" },
   { icon: Eye, label: "AI vision" },
-  { icon: Hand, label: "Human confirm" },
+  { icon: Hand, label: "Manual E-stop" },
 ];
 
 /**

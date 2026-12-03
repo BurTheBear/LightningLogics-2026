@@ -61,7 +61,7 @@ export function IncidentTable() {
                 "Type",
                 "Station",
                 "What Pyro did",
-                "Confirmed by",
+                "Checked by",
                 "AI confidence",
                 "Status",
               ].map((h) => (

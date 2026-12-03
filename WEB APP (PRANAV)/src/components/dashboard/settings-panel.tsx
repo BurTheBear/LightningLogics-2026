@@ -113,9 +113,9 @@ function Segmented({ defaultValue, label }: { defaultValue: (typeof levels)[numb
 function SupervisorSettings() {
   return (
     <>
-      <Section title="Safety" desc="Pyro always asks a person before it lays the fire blanket.">
-        <Row label="A person confirms every fire blanket" hint="Pyro stops and asks before the arm lays the blanket.">
-          <Toggle defaultOn locked label="A person confirms every fire blanket" />
+      <Section title="Safety" desc="Above 80% fire confidence, Pyro lays the fire blanket on its own.">
+        <Row label="Pyro lays the blanket on its own" hint="Anyone can hit Stop Pyro or the red E-stop to halt the arm.">
+          <Toggle defaultOn locked label="Pyro lays the blanket on its own" />
         </Row>
       </Section>
 

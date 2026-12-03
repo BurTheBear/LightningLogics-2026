@@ -27,7 +27,7 @@ export function kitchenContext(user: DemoUser, live: Incident[] = []): string {
     .map(
       (i) =>
         `- ${i.day} ${i.time}, ${i.zone}: ${i.kind} (${percent(i.confidence)} sure). ${i.action}. ` +
-        `Confirmed by ${i.confirmedBy}. ${i.status}.`,
+        `Checked by ${i.confirmedBy}. ${i.status}.`,
     )
     .join("\n");
 

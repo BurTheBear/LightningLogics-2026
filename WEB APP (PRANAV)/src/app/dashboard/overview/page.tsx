@@ -60,7 +60,7 @@ export default function OverviewPage() {
                   <span className={`absolute -left-[25px] top-1.5 size-2 rounded-full ${i.kind === "Fire" ? "bg-alert" : i.kind === "Smoke" ? "bg-warn" : "bg-ink-2"}`} />
                   <p className="tabular text-[12.5px] text-ink-3">{i.time} · {i.zone}</p>
                   <p className="text-[14.5px] font-medium text-ink">{i.kind}: {i.action}</p>
-                  <p className="text-[13.5px] text-ink-2">Confirmed by {i.confirmedBy}</p>
+                  <p className="text-[13.5px] text-ink-2">Checked by {i.confirmedBy}</p>
                 </li>
               ))}
             </ol>

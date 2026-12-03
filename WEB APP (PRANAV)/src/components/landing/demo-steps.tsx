@@ -15,9 +15,9 @@ const steps = [
   {
     img: "/images/demo-confirm.jpg",
     alt: "Demo still: PyroBot waits at a safe distance while the companion app shows 'Confirmed, deploying arm'",
-    title: "Halts. Waits for a person.",
-    tag: "Human confirm",
-    body: "Pyro stops at a safe standoff and asks the station on the app. Nothing moves until someone taps confirm.",
+    title: "Halts at a safe distance.",
+    tag: "Over 80% sure",
+    body: "Pyro stops at a safe standoff and alerts the station on the app. Over 80% sure, it deploys on its own. Anyone can hit the E-stop."
   },
   {
     img: "/images/demo-smother.jpg",

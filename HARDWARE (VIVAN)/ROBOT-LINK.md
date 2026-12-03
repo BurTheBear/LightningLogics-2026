@@ -50,8 +50,8 @@ All JSON text frames.
 | `{"type":"command","cmd":"stop"}` | — | Motors to zero (normal stop). |
 | `{"type":"command","cmd":"estop"}` | `reason` | **Emergency stop.** Latches: nothing moves until cleared. |
 | `{"type":"command","cmd":"clear_estop"}` | — | Clear the stop. Apps only show this to a **supervisor**. |
-| `{"type":"request_confirm_token","action":"deploy_blanket"}` | — | Ask for a one-time token after a person tapped confirm. |
-| `{"type":"command","cmd":"deploy_blanket"}` | `confirmationToken` | Lay the blanket (arm 0° → 180°). |
+| `{"type":"request_confirm_token","action":"deploy_blanket"}` | — | Ask for a one-time token before a person lays the blanket by hand. |
+| `{"type":"command","cmd":"deploy_blanket"}` | `confirmationToken` | Lay the blanket by hand (arm 0° → 180°). The rover also deploys on its own, see §6. |
 | `{"type":"command","cmd":"confirm_extinguished"}` | `extinguished` true/false | A person says whether the fire is out. |
 | `{"type":"command","cmd":"sensitivity"}` | `level` low / medium / high | Detection sensitivity. |
 | `{"type":"command","cmd":"vision_mode"}` | `mode` rgb / thermal / detection | Camera view. |
@@ -72,13 +72,13 @@ All JSON text frames.
 | `deadman_brake` | The server braked because drive messages stopped. |
 | `fire_type` | Optional AI guess of the fire type, sent once after a fire starts: `fireType` grease / electrical / oven_microwave / combustible / unknown, `agreement` (e.g. `"4/5"` frames agreed), `frames`, `model` (`"simulator"` with `--sim`), `timestamp`, `note` = `"AI guess, not verified"`. The last one is also in `status.fireType` (or `null`). Apps that don't know it ignore it. |
 
-> **`fire_type` is information only.** The server makes it from camera frames it already receives (no rover change needed). It never triggers, enables, gates or blocks `deploy_blanket`, drive, stop or e-stop; a person still confirms every deploy. Details: `WEB APP (PRANAV)/hero-site/FIRE-TYPE.md`.
+> **`fire_type` is information only.** The server makes it from camera frames it already receives (no rover change needed). It never triggers, enables, gates or blocks `deploy_blanket`, drive, stop or e-stop. The rover deploys on its own fire confidence, not on the fire type. Details: `WEB APP (PRANAV)/hero-site/FIRE-TYPE.md`.
 
 ## 6. Rover requirements (what the robot code must do)
 
 1. **Dead-man brake**: stop the motors if no `drive` arrives for **650 ms** (the server does this too; do it on the robot as well in case Wi-Fi drops).
 2. **E-stop**: a physical switch on the robot that cuts motor and servo power, *and* obey `estop` from the server. Send `{"type":"estop"}` up when the physical switch is pressed.
-3. **Blanket arm only on a person's confirm.** Deploy only when the server relays `deploy_blanket`. **No autonomous deploy.** `uno_q_client.py` currently has `AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80`, which must stay off for the demo. AGENTS.md requires a human confirm every time.
+3. **Autonomous blanket deploy.** The rover lays the blanket **on its own** when on-device fire confidence is above `AUTO_DEPLOY_CONFIDENCE_THRESHOLD` (80%), the blanket is loaded and no stop is latched (`uno_q_client.py`). It also deploys when the server relays a manual `deploy_blanket`. A latched stop / E-stop blocks both. No person has to confirm.
 4. **No water**, ever. The blanket is only for small, contained fires like a pan fire.
 5. Send `telemetry` at least **2× per second** (`status`, `batteryPct`, `fireActive`, `confidence`, `blanketLoaded`, `armAngleDeg`).
 6. Send camera frames as binary JPEG (or `camera_frame` base64), 640×360, about 5–10 fps.
@@ -86,6 +86,6 @@ All JSON text frames.
 
 ## 7. Known gaps (to fix before a real kitchen)
 
-- The server accepts `deploy_blanket` **without** a token (it only checks one if sent). Both apps always send one; the server should reject a deploy without one.
+- The server accepts a manual `deploy_blanket` **without** a token (it only checks one if sent). Both apps always send one.
 - Plain `ws://` on the local network. Fine for a demo; a real kitchen needs TLS and per-device pairing.
 - One shared pairing code for everyone. Roles (supervisor vs chef) are enforced in the apps only, not by the server.

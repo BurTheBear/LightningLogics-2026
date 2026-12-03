@@ -13,7 +13,7 @@ const PyroScene = dynamic(() => import("./pyro-scene"), { ssr: false });
 const steps = [
   { at: 0, title: "Patrols the aisles", body: "Pyro drives the kitchen floor between stations, camera on." },
   { at: 0.22, title: "Spots a pan fire", body: "AI vision flags flame at the grill and sends an alert to that station." },
-  { at: 0.4, title: "Waits for a person", body: "Nothing happens until a chef or supervisor taps confirm." },
+  { at: 0.4, title: "Checks it's sure", body: "Over 80% sure it's a fire, Pyro deploys on its own. Anyone can hit the E-stop." },
   { at: 0.56, title: "Lays the fire blanket", body: "The arm swings out and drops the blanket over the pan, cutting off the air." },
   { at: 0.8, title: "Backs off and reports", body: "The fire is out. Pyro logs what happened and returns to patrol." },
 ];

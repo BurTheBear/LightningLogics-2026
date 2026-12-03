@@ -14,18 +14,20 @@ struct ContentView: View {
         // Native tab bar = Liquid Glass. Pyro chat sits apart as the round button (like Apple TV's search).
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house.fill", value: AppTab.home) {
-                HomeView(tab: $tab, showSettings: $showSettings, showPairing: $showPairing)
+                HomeView(tab: $tab, showSettings: $showSettings, showPairing: $showPairing).tint(Color.pyroBlue)
             }
             Tab("Control", systemImage: "dpad.fill", value: AppTab.control) {
-                ControlView(showPairing: $showPairing)
+                ControlView(showPairing: $showPairing).tint(Color.pyroBlue)
             }
             Tab("Events", systemImage: "flame.fill", value: AppTab.events) {
-                EventsView()
+                EventsView().tint(Color.pyroBlue)
             }
             Tab("Pyro", systemImage: "bubble.left.and.text.bubble.right.fill", value: AppTab.pyro, role: .prominent) {
-                ChatView()
+                ChatView().tint(Color.pyroBlue)
             }
         }
+        // Selected tab icon is flame red; screens keep the blue tint.
+        .tint(Color.ember)
         .tabBarMinimizeBehavior(.onScrollDown)
         .overlay(alignment: .top) {
             if let toast = store.toast {

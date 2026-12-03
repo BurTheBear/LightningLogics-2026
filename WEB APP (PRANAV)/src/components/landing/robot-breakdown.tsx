@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
  */
 const parts = [
   { id: "blanket", name: "14×14\" fire blanket", spec: "Rolled on the rear deck", body: "Laid over a small pan fire, it cuts off the oxygen. No water, so no burning grease gets thrown around.", x: 27, y: 18, s: 2.2 },
-  { id: "arm", name: "3D-printed servo arm", spec: "Printed in-house · hobby servos", body: "Swings out over the pan and releases the blanket, but only after a person taps confirm.", x: 55, y: 16, s: 2.0 },
+  { id: "arm", name: "3D-printed servo arm", spec: "Printed in-house · hobby servos", body: "Swings out over the pan and releases the blanket on its own once the AI is over 80% sure.", x: 55, y: 16, s: 2.0 },
   { id: "board", name: "Qualcomm Arduino UNO Q", spec: "Local on-board AI", body: "Runs Pyro's vision on the robot itself, so there's no cloud delay. The blue LED grid shows its status.", x: 47, y: 37, s: 2.6 },
   { id: "camera", name: "On-board camera", spec: "Direct local feed", body: "Watches the stove ahead and streams straight to the board, not over the internet.", x: 72, y: 44, s: 2.8 },
   { id: "estop", name: "Manual stop button", spec: "Instant hard cutoff", body: "Built right onto the deck. One press stops the motors and the arm immediately.", x: 62, y: 50, s: 3.0 },

@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     template: "%s · PyroBot",
   },
   description:
-    "PyroBot watches your kitchen for small pan fires, lays a fire blanket over them after a person confirms, and keeps your supervisor and chefs in the loop.",
+    "PyroBot watches your kitchen for small pan fires, lays a fire blanket over them on its own, and keeps your supervisor and chefs in the loop.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -31,7 +31,7 @@ An AI safety robot for restaurant kitchens that **finds and handles fires and sp
 | **Web app** | Dashboard for the **restaurant supervisor** and the **chefs**. Each role has different settings for configuring the bot (zones, schedules, alerts, sensitivity, etc.). |
 | **AI assistant** | Chat/voice assistant that connects the robot and the web app — staff can ask it things like "Is the kitchen clear?" or "Send the bot to station 3." |
 
-> ⚠️ Safety note for agents: real fire suppression is dangerous. Keep the fire-blanket arm for **small, contained demo fires** only (e.g. a pan fire), never suggest replacing real extinguishers or hood/sprinkler systems, and always add a manual stop / human-confirm step before the arm deploys the blanket. The robot does **not** spray water — water makes grease fires worse.
+> ⚠️ Safety note for agents: real fire suppression is dangerous. Keep the fire-blanket arm for **small, contained demo fires** only (e.g. a pan fire), never suggest replacing real extinguishers or hood/sprinkler systems, and always keep a manual stop (E-stop) that halts the arm. **The blanket deploys autonomously**: above 80% fire confidence the rover lays it on its own, no person has to confirm (team decision, Dec 2). The robot does **not** spray water — water makes grease fires worse.
 
 ## 3. Team & folder map
 
@@ -115,7 +115,7 @@ Rules:
 - **Server:** `WEB APP (PRANAV)/hero-site/server/index.mjs`. **Rover client:** `…/server/uno_q_client.py`. **Simulated rover:** `…/server/roverSimulator.mjs`.
 - **Quick pair:** `cd "WEB APP (PRANAV)/hero-site" && npm run pair` (add `-- --sim` for the fake rover). It prints a QR code; scan it with the iPhone Camera and the app opens already paired (`pyrobot://pair?host=…&code=…`).
 - **Until the rover is online, the apps don't pretend:** every control shows a "Can't control Pyro right now" toast.
-- Safety rules in the link: drive is hold-to-move with a 650 ms dead-man brake, the stop latches until a supervisor clears it, and the blanket only deploys after a person confirms (never automatically).
+- Safety rules in the link: drive is hold-to-move with a 650 ms dead-man brake, the stop latches until a supervisor clears it, and the blanket deploys **autonomously** above 80% fire confidence (staff can also lay it by hand; the E-stop blocks it).
 
 Detection event (JSON) from AI VISION, carried inside a fire `alert`:
 

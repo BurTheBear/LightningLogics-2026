@@ -199,7 +199,7 @@ struct ControlView: View {
                             .foregroundStyle(Color.ink)
                         Text(laid
                              ? "Is the fire out?"
-                             : "Only for a small, contained fire like a pan fire. A person confirms every time.")
+                             : "Pyro lays it on its own when it's over 80% sure. Lay it by hand here for a small pan fire.")
                             .font(.subheadline)
                             .foregroundStyle(Color.ink2)
                     }

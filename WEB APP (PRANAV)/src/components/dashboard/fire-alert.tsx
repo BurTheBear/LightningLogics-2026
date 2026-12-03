@@ -1,20 +1,19 @@
 "use client";
 
 // A live (simulated) fire alert: what staff see when Pyro spots a small fire.
-// Pyro stops and waits. Nothing happens until a person taps Confirm; then the
-// arm lays the fire blanket, with a manual stop the whole time. Used in the
-// assistant chat and in the Story tab's live demo.
+// Above 80% confidence Pyro lays the fire blanket on its own; staff see it
+// happen and can hit the manual stop the whole time. Used in the assistant chat.
 
 import { useEffect, useRef, useState } from "react";
 import { BorderBeam } from "border-beam";
 import { CircleCheck, CircleDashed, Flame, OctagonX } from "lucide-react";
-import { demoUsers, zones, type DemoUser, type ZoneId } from "@/lib/demo-data";
+import { zones, type DemoUser, type ZoneId } from "@/lib/demo-data";
 import { logLiveFire } from "@/lib/live-events";
 import { speechLang, type Lang } from "@/lib/pyro-lang";
 import { speak } from "@/lib/use-voice";
 import { cn } from "@/lib/utils";
 
-export type AlertOutcome = "out" | "dismissed" | "stopped";
+export type AlertOutcome = "out" | "stopped";
 type Stage = "alert" | "deploying" | "smothering" | AlertOutcome;
 
 const ZONE_ES: Partial<Record<ZoneId, string>> = { grill: "Parrilla", fryers: "Freidoras", prep: "Preparación", pass: "Pase", dish: "Lavado", walkin: "Cámara fría" };
@@ -25,54 +24,44 @@ function strings(lang: Lang, zone: string, who: string) {
   return lang === "es"
     ? {
         heading: `${zone} · Fuego pequeño detectado`,
-        ask: "¿Colocar la manta contra incendios de 14×14 in?",
-        confirm: "Confirmar",
-        dismiss: "Descartar",
         stop: "Paro manual",
         steps: [
           "Detectado por la IA a bordo",
           "Pyro se detuvo a distancia segura, brazo retraído",
-          "Esperando a que una persona confirme",
+          "Más de 80% seguro: coloca la manta solo",
           "El brazo coloca la manta",
           "Fuego apagado y registrado",
         ],
         said: {
-          alert: `Pyro detectó un fuego pequeño en ${zone}. ¿Coloco la manta? Toca Confirmar.`,
-          deploying: `${who} confirmó. El brazo está colocando la manta.`,
+          alert: `Pyro detectó un fuego pequeño en ${zone}. Voy a colocar la manta.`,
+          deploying: "El brazo está colocando la manta. Usa el paro manual si hace falta.",
           out: "Fuego apagado. Lo registré. Recuerden revisar la manta.",
-          dismissed: "Alerta descartada. Sigo vigilando.",
           stopped: "Brazo detenido con el paro manual. Sigo vigilando.",
         },
         result: {
-          out: `Fuego apagado. Registrado: confirmado por ${who}.`,
-          dismissed: `Descartado por ${who}. Pyro sigue vigilando.`,
+          out: "Fuego apagado y registrado. Pyro colocó la manta solo.",
           stopped: `Brazo detenido por ${who}. Pyro sigue vigilando.`,
         },
         sure: "seguro",
       }
     : {
         heading: `${zone} · Small fire detected`,
-        ask: "Deploy the 14×14 in fire blanket?",
-        confirm: "Confirm",
-        dismiss: "Dismiss",
         stop: "Manual stop",
         steps: [
           "Spotted by the on-board AI",
           "Pyro stopped at a safe distance, arm retracted",
-          "Waiting for a person to confirm",
+          "Over 80% sure: lays the blanket on its own",
           "Arm lays the fire blanket",
           "Fire out and logged",
         ],
         said: {
-          alert: `Pyro spotted a small fire at the ${zone.toLowerCase()}. Should I deploy the blanket? Tap Confirm.`,
-          deploying: `${who} confirmed. The arm is laying the blanket.`,
+          alert: `Pyro spotted a small fire at the ${zone.toLowerCase()}. Laying the blanket now.`,
+          deploying: "The arm is laying the blanket. Hit the manual stop if you need to.",
           out: "Fire's out. I've logged it. Remember to check the blanket.",
-          dismissed: "Alert dismissed. I'll keep watching.",
           stopped: "Arm stopped with the manual stop. I'll keep watching.",
         },
         result: {
-          out: `Fire out. Logged, confirmed by ${who}.`,
-          dismissed: `Dismissed by ${who}. Pyro keeps watching.`,
+          out: "Fire out and logged. Pyro laid the blanket on its own.",
           stopped: `Arm stopped by ${who}. Pyro keeps watching.`,
         },
         sure: "sure",
@@ -84,7 +73,6 @@ const photo: Record<Stage, string> = {
   deploying: "/images/demo-confirm.jpg",
   smothering: "/images/demo-smother.jpg",
   out: "/images/demo-smother.jpg",
-  dismissed: "/images/demo-detect.jpg",
   stopped: "/images/demo-confirm.jpg",
 };
 
@@ -92,7 +80,6 @@ export function FireAlert({
   zone = "grill",
   lang,
   user,
-  anyoneCanConfirm = false,
   narrate = false,
   stacked = false,
   onDone,
@@ -100,8 +87,6 @@ export function FireAlert({
   zone?: ZoneId;
   lang: Lang;
   user: DemoUser;
-  /** Story demo: let whoever is watching confirm. */
-  anyoneCanConfirm?: boolean;
   /** Read each step aloud. */
   narrate?: boolean;
   /** Photo on top instead of beside the text (for narrow columns). */
@@ -109,21 +94,12 @@ export function FireAlert({
   onDone?: (outcome: AlertOutcome) => void;
 }) {
   const [stage, setStage] = useState<Stage>("alert");
-  const [by, setBy] = useState(user.firstName);
+  const [by, setBy] = useState("Pyro");
   const timers = useRef<number[]>([]);
   const zoneLabel = lang === "es" ? ZONE_ES[zone] ?? zone : zones.find((z) => z.id === zone)?.name ?? zone;
   const t = strings(lang, zoneLabel, by);
-  const canAct = anyoneCanConfirm || user.role === "Supervisor" || user.station === zone;
-  const stationChef = demoUsers.find((u) => u.station === zone);
-  const supervisor = demoUsers.find((u) => u.role === "Supervisor");
 
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
-  useEffect(() => {
-    if (narrate) speak(t.said.alert, speechLang(lang));
-    // Only when the alert first appears.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   function finish(outcome: AlertOutcome, name: string) {
     timers.current.forEach((id) => window.clearTimeout(id));
     setStage(outcome);
@@ -132,20 +108,27 @@ export function FireAlert({
     onDone?.(outcome);
   }
 
-  function confirm() {
-    const name = user.firstName;
-    setBy(name);
+  function deploy() {
+    const name = "Pyro";
     setStage("deploying");
     if (narrate) speak(strings(lang, zoneLabel, name).said.deploying, speechLang(lang));
     timers.current.push(window.setTimeout(() => setStage("smothering"), 1800));
     timers.current.push(window.setTimeout(() => finish("out", name), 3800));
   }
 
+  useEffect(() => {
+    if (narrate) speak(t.said.alert, speechLang(lang));
+    // Pyro deploys on its own: no one has to confirm.
+    timers.current.push(window.setTimeout(deploy, 1600));
+    // Only when the alert first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const stepDone = (i: number) =>
     stage === "out" ? true : stage === "smothering" ? i < 4 : stage === "deploying" ? i < 3 : i < 2;
   const stepActive = (i: number) =>
     (stage === "alert" && i === 2) || (stage === "deploying" && i === 3) || (stage === "smothering" && i === 3);
-  const finished = stage === "out" || stage === "dismissed" || stage === "stopped";
+  const finished = stage === "out" || stage === "stopped";
   const working = stage === "deploying" || stage === "smothering";
 
   return (
@@ -183,38 +166,9 @@ export function FireAlert({
               ))}
             </ol>
 
-            {stage === "alert" && (
-              <div className="space-y-2">
-                <p className="text-[15px] font-medium text-ink">{t.ask}</p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={confirm}
-                    disabled={!canAct}
-                    className="press rounded-full bg-ember px-4 py-1.5 text-[14px] font-semibold text-on-ink hover:bg-ember/85 disabled:opacity-40"
-                  >
-                    {t.confirm}
-                  </button>
-                  <button
-                    onClick={() => finish("dismissed", user.firstName)}
-                    disabled={!canAct}
-                    className="press rounded-full border border-line px-4 py-1.5 text-[14px] font-medium text-ink hover:bg-ink/[0.05] disabled:opacity-40"
-                  >
-                    {t.dismiss}
-                  </button>
-                </div>
-                {!canAct && (
-                  <p className="text-[13px] text-ink-2">
-                    {lang === "es"
-                      ? `Solo ${stationChef?.firstName ?? "el chef de la estación"} (${zoneLabel}) o ${supervisor?.firstName ?? "el supervisor"} (Supervisor) pueden confirmar. Cambia de persona desde tu avatar.`
-                      : `Only ${stationChef?.firstName ?? "the station chef"} (${zoneLabel}) or ${supervisor?.firstName ?? "the supervisor"} (Supervisor) can confirm. Switch people from your avatar.`}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {working && (
+            {(stage === "alert" || working) && (
               <button
-                onClick={() => finish("stopped", user.firstName)}
+                onClick={() => { setBy(user.firstName); finish("stopped", user.firstName); }}
                 className="press inline-flex items-center gap-1.5 rounded-full border border-ember px-3.5 py-1.5 text-[13.5px] font-semibold text-ember hover:bg-ember-soft"
               >
                 <OctagonX className="size-4" /> {t.stop}

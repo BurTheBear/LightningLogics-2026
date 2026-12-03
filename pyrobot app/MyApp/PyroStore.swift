@@ -336,7 +336,7 @@ final class PyroStore {
         command("clear_estop")
     }
 
-    /// Only call this after a person confirmed on screen. Asks the server for a one-time
+    /// Manual deploy (the rover also deploys on its own above 80%). Call after the on-screen confirm. Asks the server for a one-time
     /// confirm token first, then sends the deploy command with it (see `handle`).
     func deployBlanket() {
         guard ensureCanControl() else { return }

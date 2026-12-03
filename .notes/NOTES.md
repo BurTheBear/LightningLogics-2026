@@ -21,6 +21,7 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 - Landing page passed taste-skill fixes (contrast, heading scale, buttons, tap size, no-JS labels). ~68 checker FAILs left, mostly by-design scroll stories.
 
 ## Recent changes
+- 2026-12-02 – **Team decision: the blanket deploys autonomously** (rover, >80% confidence, E-stop blocks it; no person confirms). Docs (AGENTS.md, ROBOT-LINK.md, README, FIRE-TYPE.md), dashboard copy + fire alert (auto-deploys, manual stop only) and iOS copy updated. iOS selected tab icon is now flame red (`Color.ember`).
 - 2026-12-02 – iOS redesign, Apple TV style + a bit of Apple Games: native Liquid Glass tab bar (Pyro chat = separate round button, `TabRole.prominent`), flame `FlameBackdrop` poster heroes, white capsule + glass circle buttons, gradient station tiles. Pieces in `Theme.swift` (f4d48b1). Website: Talk to Pyro bubbles flattened; design-hook ignores added for generated `public/` copies (bb9962a).
 - 2026-12-02 – Merged from `feat/fire-type-guess`: server-side **fire type AI guess** (info only). `hero-site/server/fireType.mjs` (+ worker) runs local SigLIP on 5 camera frames when a fire starts, votes, broadcasts `fire_type`; iOS shows a chip + safety tip on fire events. Docs: `hero-site/FIRE-TYPE.md`. Run `npm run warm-fire-type` once before the demo.
   - **For Atharv:** standalone stopgap, not a replacement for your detector; your detection JSON is unchanged.
@@ -54,7 +55,6 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 
 ## Open issues
 - Atharv's AI VISION folder is empty (only AGENTS.md).
-- Shreyansh's homepage copy + uno_q_client.py describe autonomous blanket deploy at 80% confidence; conflicts with the human-confirm rule.
-- Server accepts deploy_blanket without a confirm token.
+- Server accepts a manual deploy_blanket without a confirm token (apps always send one).
 - Rover doesn't support goto/patrol/dock yet (apps show 'Pyro can't do that yet').
 - iOS simulator: no Simulator.app GUI; build with CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- and launch com.atreyagroup.pyrobot via simctl; first frame takes ~15s.

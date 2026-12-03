@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Robot control, kept to what staff actually do:
- * everyone: see the camera, E-stop, pause Pyro, lay the fire blanket (with a confirm).
+ * everyone: see the camera, E-stop, pause Pyro, lay the fire blanket by hand (with a confirm). Pyro also lays it on its own above 80%.
  * Dana (supervisor): clear an E-stop and connect the real robot.
  * Priya (chef): keep Pyro away from her station during a rush.
  */
