@@ -49,6 +49,42 @@
         ],
         "createdAt": "2026-12-01T00:21:40.270Z",
         "reason": "Shreyansh's homepage copy"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/public/index.html"
+        ],
+        "createdAt": "2026-12-03T03:51:01.203Z",
+        "reason": "Claude: static scan only; served page with its CSS scans clean (0 findings). Build copy of hero-site/index.html"
+      },
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/public/talk.html"
+        ],
+        "createdAt": "2026-12-03T03:51:01.218Z",
+        "reason": "Claude: static scan only; served page scans clean after bubbles were flattened. Same call as hero-site/talk.html"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/public/talk.html"
+        ],
+        "createdAt": "2026-12-03T03:51:01.231Z",
+        "reason": "Thinking indicator animates only while Pyro is composing a reply (same as hero-site/talk.html)"
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "WEB APP (PRANAV)/public/connect.html"
+        ],
+        "createdAt": "2026-12-03T03:51:01.244Z",
+        "reason": "Live camera <img> gets its src from the feed; connectApp checks for no src on purpose (same as hero-site/connect.html)"
       }
     ]
   }

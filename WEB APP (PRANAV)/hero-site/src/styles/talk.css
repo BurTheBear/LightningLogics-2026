@@ -627,10 +627,9 @@ html {
 }
 
 .talk-msg-bubble {
+  /* Flat tinted fill, no border/shadow: a bubble inside the chat panel, not a card inside a card. */
   padding: 11px 14px;
   border-radius: 14px;
-  border: 1px solid var(--talk-line);
-  box-shadow: var(--talk-catchlight);
   font-size: 0.875rem;
   line-height: 1.52;
   color: var(--talk-ink);
@@ -646,7 +645,6 @@ html {
 .talk-msg--user .talk-msg-bubble,
 .talk-msg[data-role="user"] .talk-msg-bubble {
   background: rgba(237, 234, 228, 0.11);
-  border-color: rgba(237, 234, 228, 0.20);
   border-bottom-right-radius: 4px;
 }
 
@@ -695,8 +693,6 @@ html {
 .talk-msg--safety .talk-msg-bubble,
 .talk-msg[data-safety="water-on-grease"] .talk-msg-bubble {
   background: rgba(34, 17, 9, 0.86);
-  border-color: var(--talk-flame-line);
-  box-shadow: var(--talk-catchlight);
   color: #FFF3EC;
 }
 
@@ -712,8 +708,6 @@ html {
 .talk-msg--safety[data-safety="emergency"] .talk-msg-bubble,
 .talk-msg[data-safety="emergency"] .talk-msg-bubble {
   background: rgba(36, 12, 14, 0.90);
-  border-color: var(--talk-red-line);
-  box-shadow: var(--talk-catchlight);
   color: #FEE2E2;
 }
 
