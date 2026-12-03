@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Home: is the kitchen OK, is Pyro ready, what happened last.
+/// Home: is the kitchen OK, is Pyro ready, what happened last. Apple TV-style poster hero.
 struct HomeView: View {
     @Environment(PyroStore.self) private var store
     @Binding var tab: AppTab
@@ -10,29 +10,24 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    statusPanel
+                VStack(alignment: .leading, spacing: 32) {
+                    hero
                     recentEvents
                     Text("PyroBot helps with small, contained fires only. It never replaces your extinguishers, hood system or sprinklers. For a big fire, get everyone out and call 911.")
                         .font(.footnote)
                         .foregroundStyle(Color.ink3)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .pyroScreen("PyroBot")
-            .inlineTitle()
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Settings", systemImage: "gearshape") { showSettings = true }
-                        .tint(Color.ink2)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 24)
                 }
             }
+            .ignoresSafeArea(edges: .top)
+            .background(Color.night.ignoresSafeArea())
+            .overlay(alignment: .top) { topBar }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 
-    // MARK: The one bright element: the kitchen's state
+    // MARK: Hero
 
     private var headline: String {
         guard store.canControl else { return "Pyro isn't connected" }
@@ -40,100 +35,206 @@ struct HomeView: View {
         return store.fireActive ? "Fire in the kitchen" : "Kitchen is clear"
     }
 
-    private var statusPanel: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(headline)
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(store.fireActive ? Color.pyroOrange : Color.ink)
-                    .contentTransition(.opacity)
-                StatusLine()
-            }
-
-            if !store.canControl {
-                Text(store.notReadyReason)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.ink2)
-            }
-
-            if store.link == .notPaired {
-                Button("Pair the robot") { showPairing = true }
-                    .buttonStyle(.pyro(.primary))
-            } else if store.fireActive {
-                Button {
-                    tab = .control
-                } label: {
-                    Label("Go to controls", systemImage: "flame")
-                }
-                .buttonStyle(.pyro(.accent))
-            } else {
-                Button("Open controls") { tab = .control }
-                    .buttonStyle(.pyro(.primary))
-            }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.panel, in: .rect(cornerRadius: Radius.card))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.card)
-                .strokeBorder(store.fireActive ? Color.pyroOrange.opacity(0.6) : Color.line)
-        )
-        .animation(.easeOut(duration: 0.2), value: headline)
+    private var badge: String {
+        if store.fireActive { return "Fire now" }
+        if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
+        return store.link == .notPaired ? "Not paired" : "Offline"
     }
 
-    // MARK: Recent events
+    private var heat: Double {
+        if store.fireActive { return 1 }
+        return store.canControl ? 0.4 : 0.15
+    }
 
-    private var recentEvents: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Recent events")
-                    .font(.headline)
-                    .foregroundStyle(Color.ink)
-                Spacer()
-                Button("See all") { tab = .events }
-                    .font(.subheadline)
-                    .tint(Color.pyroBlue)
-            }
-            Panel(padding: 0) {
-                VStack(spacing: 0) {
-                    let recent = Array(store.incidents.prefix(3))
-                    ForEach(recent) { incident in
-                        IncidentRow(incident: incident)
-                            .padding(16)
-                        if incident.id != recent.last?.id {
-                            Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 36)
-                        }
+    private var hero: some View {
+        ZStack(alignment: .bottom) {
+            FlameBackdrop(heat: heat)
+
+            VStack(spacing: 16) {
+                PyroFace()
+                    .frame(width: 92, height: 92)
+                    .padding(22)
+                    .glassEffect(.regular.tint(Color.pyroOrange.opacity(0.25)), in: .rect(cornerRadius: 34))
+                    .shadow(color: Color.ember.opacity(0.5), radius: 30, y: 10)
+                    .padding(.bottom, 24)
+
+                HeroBadge(text: badge)
+                HeroTitle(text: headline, color: store.fireActive ? .amber : .ink)
+                StatusLine()
+
+                if !store.canControl {
+                    Text(store.notReadyReason)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.ink2)
+                        .multilineTextAlignment(.center)
+                }
+
+                HStack(spacing: 14) {
+                    mainButton
+                    GlassCircleButton(systemImage: "bubble.left.and.text.bubble.right.fill", label: "Ask Pyro") {
+                        tab = .pyro
                     }
                 }
+                .padding(.top, 6)
             }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 8)
+        }
+        .frame(height: 640)
+        .animation(.easeOut(duration: 0.3), value: headline)
+    }
+
+    @ViewBuilder
+    private var mainButton: some View {
+        if store.link == .notPaired {
+            Button { showPairing = true } label: {
+                Label("Pair the robot", systemImage: "qrcode.viewfinder")
+            }
+            .buttonStyle(.pyro(.primary))
+        } else if store.fireActive {
+            Button { tab = .control } label: {
+                Label("Go to controls", systemImage: "flame.fill")
+            }
+            .buttonStyle(.pyro(.accent))
+        } else {
+            Button { tab = .control } label: {
+                Label("Open controls", systemImage: "play.fill")
+            }
+            .buttonStyle(.pyro(.primary))
+        }
+    }
+
+    /// "PyroBot" large title + glass settings circle, floating over the hero (Apple TV "Home" + avatar).
+    private var topBar: some View {
+        HStack {
+            Text("PyroBot")
+                .font(.largeTitle.weight(.bold))
+                .foregroundStyle(Color.ink)
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
+            Spacer()
+            GlassCircleButton(systemImage: "gearshape.fill", label: "Settings", size: 48) {
+                showSettings = true
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+
+    // MARK: Recent events (Apple TV row)
+
+    private var recentEvents: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: "Recent events") { tab = .events }
+                .padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(Array(store.incidents.prefix(6))) { incident in
+                        EventCard(incident: incident)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
             if store.incidents.contains(where: \.isSample) {
                 Text("Sample events. Real ones appear once Pyro is connected.")
                     .font(.footnote)
                     .foregroundStyle(Color.ink3)
+                    .padding(.horizontal, 20)
             }
         }
     }
 }
 
-/// One line in an event list: a dot for the kind, what happened, when.
+// MARK: - Event pieces
+
+extension Incident {
+    var symbol: String {
+        switch kind {
+        case .fire: isDetection || fireType != nil ? "flame.fill" : "flame"
+        case .smoke: "smoke.fill"
+        case .stop: "stop.fill"
+        case .info: "info.circle.fill"
+        }
+    }
+
+    /// Poster colours per kind: flame for fire, red for stop, ash for smoke.
+    var posterColors: [Color] {
+        switch kind {
+        case .fire: [.amber, .pyroOrange, .ember, .emberDeep]
+        case .stop: [Color(hex: 0xF2686C), .stopRed, Color(hex: 0x5C1214)]
+        case .smoke, .info: [Color(hex: 0x8A949B), Color(hex: 0x3B4248), Color(hex: 0x15191C)]
+        }
+    }
+}
+
+/// Poster-style card for the Home row.
+struct EventCard: View {
+    var incident: Incident
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(colors: incident.posterColors, startPoint: .topTrailing, endPoint: .bottomLeading)
+                Image(systemName: incident.symbol)
+                    .font(.system(size: 64, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.22))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(14)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(incident.kind.rawValue.uppercased())
+                        .font(.system(size: 30, weight: .black))
+                        .fontWidth(.compressed)
+                        .foregroundStyle(.white)
+                    Text(incident.place)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                .padding(14)
+            }
+            .frame(width: 236, height: 140)
+            .clipShape(.rect(cornerRadius: 18))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(incident.note)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(2, reservesSpace: true)
+                Text(incident.date, format: .relative(presentation: .named))
+                    .font(.caption)
+                    .foregroundStyle(Color.ink3)
+                if let type = incident.fireType {
+                    FireTypeChip(type: type, agreement: nil)
+                }
+            }
+            .frame(width: 236, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One row in the Events list: a poster tile for the kind, what happened, when.
 struct IncidentRow: View {
     var incident: Incident
     /// Show the one-line safety tip for the guessed fire type (Events screen).
     var showTip = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Circle()
-                .fill(incident.tint)
-                .frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: incident.symbol)
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 60, height: 60)
+                .background(LinearGradient(colors: incident.posterColors, startPoint: .topTrailing, endPoint: .bottomLeading),
+                            in: .rect(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(incident.kind.rawValue) · \(incident.place)")
-                        .font(.body.weight(.medium))
+                        .font(.headline)
                         .foregroundStyle(Color.ink)
                     Spacer(minLength: 8)
                     Text(incident.date, format: .relative(presentation: .named))
-                        .font(.system(.caption, design: .monospaced))
+                        .font(.caption)
                         .foregroundStyle(Color.ink3)
                 }
                 Text(incident.note)
@@ -141,7 +242,7 @@ struct IncidentRow: View {
                     .foregroundStyle(Color.ink2)
                 if let type = incident.fireType {
                     FireTypeChip(type: type, agreement: incident.fireTypeAgreement)
-                        .padding(.top, 4)
+                        .padding(.top, 6)
                     if showTip {
                         Text(FireTypeGuess.tip(type))
                             .font(.footnote)
@@ -164,11 +265,11 @@ struct FireTypeChip: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(FireTypeGuess.label(type))
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(type == "unknown" ? Color.ink2 : Color.pyroOrange)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Color.panelHigh, in: Capsule())
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.pyroOrange.opacity(type == "unknown" ? 0.08 : 0.15), in: Capsule())
             Text(agreement.map { "AI guess, not verified · \($0) frames" } ?? "AI guess, not verified")
                 .font(.caption2)
                 .foregroundStyle(Color.ink3)

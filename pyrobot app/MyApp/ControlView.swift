@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Direct robot controls. Every button goes through PyroStore, which shows a
 /// "Can't control Pyro right now" toast until the robot is paired and online.
+/// Look: Apple TV detail page (the live camera is the poster) + Apple Games tiles.
 struct ControlView: View {
     @Environment(PyroStore.self) private var store
     @Binding var showPairing: Bool
@@ -9,62 +10,115 @@ struct ControlView: View {
     @State private var stopTaps = 0
 
     var body: some View {
-        @Bindable var store = store
-
         NavigationStack {
-            VStack(spacing: 0) {
-                // Always on screen: what Pyro is doing + the one main button.
-                VStack(spacing: 12) {
-                    StatusLine()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    mainButton
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-
-                ScrollView {
-                    VStack(spacing: 12) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    hero
+                    VStack(alignment: .leading, spacing: 28) {
                         if !store.canControl { notReadyPanel }
-                        cameraPanel
                         drivePanel
                         blanketPanel
-                        stationsPanel
+                        stations
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 32)
                 }
             }
-            .pyroScreen("Control")
+            .ignoresSafeArea(edges: .top)
+            .background(Color.night.ignoresSafeArea())
+            .overlay(alignment: .topLeading) {
+                Text("Control")
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(Color.ink)
+                    .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $confirmBlanket) {
                 BlanketConfirmSheet(place: "the fire Pyro is facing") {
                     confirmBlanket = false
                     store.deployBlanket()
                 }
-                .presentationDetents([.height(340)])
+                .presentationDetents([.height(380)])
             }
         }
     }
 
-    // MARK: Main button
+    // MARK: Hero: live camera as the poster
+
+    private var title: String {
+        guard store.canControl else { return "Pyro is offline" }
+        if store.manualStop { return "Pyro is stopped" }
+        return store.fireActive ? "Fire ahead" : "Pyro is watching"
+    }
+
+    /// The robot camera as a picture (nil until a real JPEG frame arrives; the simulator sends drawings).
+    private var cameraImage: Image? {
+        store.cameraFrame.flatMap { Image(jpeg: $0) }
+    }
+
+    private var hero: some View {
+        ZStack(alignment: .bottom) {
+            if let image = cameraImage {
+                image
+                    .resizable()
+                    .scaledToFill()
+                    .frame(height: 520)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(stops: [
+                            .init(color: .black.opacity(0.35), location: 0),
+                            .init(color: .clear, location: 0.3),
+                            .init(color: .night.opacity(0.8), location: 0.75),
+                            .init(color: .night, location: 1),
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+                    .accessibilityLabel("Live camera from Pyro")
+            } else {
+                FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
+                Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.ink2)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .glassEffect(.regular, in: .capsule)
+                    .frame(maxHeight: .infinity)
+            }
+
+            VStack(spacing: 14) {
+                HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : "Camera off") : "Live camera")
+                HeroTitle(text: title, color: store.fireActive ? .amber : .ink)
+                StatusLine()
+                mainButton
+                    .padding(.top, 4)
+            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 4)
+        }
+        .frame(height: 520)
+        .animation(.easeOut(duration: 0.3), value: title)
+    }
 
     /// No robot: pair it. Running: stop it. Stopped: start it again.
     @ViewBuilder
     private var mainButton: some View {
         if !store.canControl {
-            Button("Pair the robot") { showPairing = true }
-                .buttonStyle(.pyro(.primary))
+            Button { showPairing = true } label: {
+                Label("Pair the robot", systemImage: "qrcode.viewfinder")
+            }
+            .buttonStyle(.pyro(.primary))
         } else if store.manualStop {
             Button {
                 store.clearStop()
             } label: {
                 Label("Start Pyro", systemImage: "play.fill")
-                    .font(.headline)
             }
             .buttonStyle(.pyro(.go))
             if store.role != .supervisor {
                 Text("Only a supervisor can start Pyro again.")
                     .font(.footnote)
-                    .foregroundStyle(Color.ink3)
+                    .foregroundStyle(Color.ink2)
             }
         } else {
             Button {
@@ -72,7 +126,6 @@ struct ControlView: View {
                 store.emergencyStop()
             } label: {
                 Label("Stop Pyro", systemImage: "stop.fill")
-                    .font(.headline)
             }
             .buttonStyle(.pyro(.danger))
             .sensoryFeedback(.warning, trigger: stopTaps)
@@ -82,72 +135,47 @@ struct ControlView: View {
     // MARK: Panels
 
     private var notReadyPanel: some View {
-        Panel {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Pyro isn't ready")
-                    .font(.headline)
-                    .foregroundStyle(Color.ink)
-                Text(store.notReadyReason)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.ink2)
-                if case .failed(let why) = store.link {
-                    Text(why)
-                        .font(.footnote)
-                        .foregroundStyle(Color.ink3)
-                }
-            }
-            if case .failed = store.link {
+        Panel(title: "Pyro isn't ready") {
+            Text(store.notReadyReason)
+                .font(.subheadline)
+                .foregroundStyle(Color.ink2)
+            if case .failed(let why) = store.link {
+                Text(why)
+                    .font(.footnote)
+                    .foregroundStyle(Color.ink3)
                 Button("Try again") { store.connect() }
                     .buttonStyle(.pyro(.quiet))
             }
         }
     }
 
-    private var cameraPanel: some View {
-        ZStack {
-            Color.panel
-            if let frame = store.cameraFrame, let image = Image(jpeg: frame) {
-                image
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                VStack(spacing: 6) {
-                    Image(systemName: "video.slash")
-                        .font(.system(size: 18))
-                    Text(store.canControl ? "Waiting for the camera" : "No camera feed")
-                        .font(.footnote)
-                }
-                .foregroundStyle(Color.ink3)
-            }
-        }
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.line))
-        .accessibilityLabel(store.cameraFrame == nil ? "No camera feed" : "Live camera from Pyro")
-    }
-
     private var drivePanel: some View {
         @Bindable var store = store
-        return Panel(title: "Drive · hold an arrow") {
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                GridRow {
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    DriveButton(direction: .forward)
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                }
-                GridRow {
-                    DriveButton(direction: .left)
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    DriveButton(direction: .right)
-                }
-                GridRow {
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    DriveButton(direction: .back)
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+        return VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: "Drive")
+            Text("Hold an arrow to move. Let go and Pyro stops.")
+                .font(.subheadline)
+                .foregroundStyle(Color.ink2)
+            GlassEffectContainer(spacing: 12) {
+                Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+                    GridRow {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        DriveButton(direction: .forward)
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    }
+                    GridRow {
+                        DriveButton(direction: .left)
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        DriveButton(direction: .right)
+                    }
+                    GridRow {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        DriveButton(direction: .back)
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
-
             StepPicker(options: DriveSpeed.allCases.map { ($0.rawValue, $0) }, selection: $store.speed)
                 .accessibilityLabel("Speed")
         }
@@ -156,54 +184,83 @@ struct ControlView: View {
     @ViewBuilder
     private var blanketPanel: some View {
         let laid = store.blanketLoaded == false
-        Panel(title: "Fire blanket") {
-            Text(laid
-                 ? "The blanket is down. Is the fire out?"
-                 : "Only for a small, contained fire like a pan fire. A person confirms every time.")
-                .font(.subheadline)
-                .foregroundStyle(Color.ink2)
-
-            if laid {
-                HStack(spacing: 8) {
-                    Button("Yes, it's out") { store.confirmFireOut(true) }
-                        .buttonStyle(.pyro(.primary))
-                    Button("Not yet") { store.confirmFireOut(false) }
-                        .buttonStyle(.pyro(.quiet))
+        VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: "Fire blanket")
+            Panel {
+                HStack(alignment: .top, spacing: 14) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 60, height: 60)
+                        .background(LinearGradient.flame, in: .rect(cornerRadius: 14))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(laid ? "Blanket is down" : "Ready to lay")
+                            .font(.headline)
+                            .foregroundStyle(Color.ink)
+                        Text(laid
+                             ? "Is the fire out?"
+                             : "Only for a small, contained fire like a pan fire. A person confirms every time.")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.ink2)
+                    }
                 }
-            } else {
-                Button {
-                    if store.canControl { confirmBlanket = true } else { store.deployBlanket() }
-                } label: {
-                    Label("Lay the fire blanket", systemImage: "flame")
+                if laid {
+                    HStack(spacing: 10) {
+                        Button("Yes, it's out") { store.confirmFireOut(true) }
+                            .buttonStyle(.pyro(.primary))
+                        Button("Not yet") { store.confirmFireOut(false) }
+                            .buttonStyle(.pyro(.quiet))
+                    }
+                } else {
+                    Button {
+                        if store.canControl { confirmBlanket = true } else { store.deployBlanket() }
+                    } label: {
+                        Label("Lay the fire blanket", systemImage: "flame.fill")
+                    }
+                    .buttonStyle(.pyro(.accent))
                 }
-                .buttonStyle(.pyro(.accent))
             }
         }
     }
 
-    private var stationsPanel: some View {
-        Panel(title: "Send Pyro") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Zone.allCases) { zone in
-                        Button(zone.rawValue) { store.go(to: zone) }
-                            .buttonStyle(.pyro(.quiet, fullWidth: false))
+    // MARK: Send Pyro (Apple Games category tiles)
+
+    private func tileColors(_ zone: Zone) -> (String, [Color]) {
+        switch zone {
+        case .grill: ("flame.fill", [.pyroOrange, .ember])
+        case .fryers: ("frying.pan.fill", [.amber, Color(hex: 0xE0782A)])
+        case .stove: ("stove.fill", [Color(hex: 0xE5484D), Color(hex: 0x8E1C20)])
+        case .prep: ("fork.knife", [Color(hex: 0x3AA9E8), Color(hex: 0x0B5E92)])
+        case .dish: ("drop.fill", [Color(hex: 0x5B6770), Color(hex: 0x262D33)])
+        }
+    }
+
+    private var stations: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: "Send Pyro")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(Zone.allCases) { zone in
+                    let look = tileColors(zone)
+                    GradientTile(title: zone.rawValue, systemImage: look.0, colors: look.1) {
+                        store.go(to: zone)
                     }
                 }
+                GradientTile(title: "Patrol", systemImage: "arrow.triangle.2.circlepath",
+                             colors: [Color(hex: 0x4B5560), Color(hex: 0x1C2227)]) {
+                    store.startPatrol()
+                }
             }
-            HStack(spacing: 8) {
-                Button("Patrol") { store.startPatrol() }
-                    .buttonStyle(.pyro(.quiet))
-                Button("Back to dock") { store.dock() }
-                    .buttonStyle(.pyro(.quiet))
+            Button { store.dock() } label: {
+                Label("Back to dock", systemImage: "bolt.fill")
             }
+            .buttonStyle(.pyro(.quiet))
         }
     }
 }
 
 // MARK: - Pieces
 
-/// Press and hold to drive; let go to stop.
+/// Press and hold to drive; let go to stop. A round Liquid Glass key that glows blue while held.
 private struct DriveButton: View {
     @Environment(PyroStore.self) private var store
     var direction: DriveDirection
@@ -211,12 +268,16 @@ private struct DriveButton: View {
 
     var body: some View {
         Image(systemName: direction.symbol)
-            .font(.system(size: 22, weight: .semibold))
+            .font(.system(size: 26, weight: .bold))
             .foregroundStyle(pressing ? Color.night : Color.ink)
-            .frame(width: 76, height: 64)
-            .background(pressing ? Color.pyroBlue : Color.panelHigh, in: .rect(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line))
-            .contentShape(.rect)
+            .frame(width: 78, height: 78)
+            .background {
+                if pressing { Circle().fill(Color.pyroBlue) }
+            }
+            .glassEffect(.regular.interactive(), in: .circle)
+            .scaleEffect(pressing ? 0.94 : 1)
+            .animation(.spring(duration: 0.2, bounce: 0.3), value: pressing)
+            .contentShape(.circle)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
@@ -252,8 +313,13 @@ struct BlanketConfirmSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Image(systemName: "flame.fill")
+                .font(.system(size: 30, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 64, height: 64)
+                .background(LinearGradient.flame, in: .rect(cornerRadius: 16))
             Text("Lay the fire blanket?")
-                .font(.title3.weight(.semibold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(Color.ink)
             Text("Pyro will lower its arm over \(place). Only for a small, contained fire like a pan fire. Keep hands clear. For a bigger fire, use the extinguisher, get everyone out and call 911.")
                 .font(.subheadline)
@@ -266,9 +332,8 @@ struct BlanketConfirmSheet: View {
             Button("Cancel") { dismiss() }
                 .buttonStyle(.pyro(.quiet))
         }
-        .padding(24)
+        .padding(28)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.panel.ignoresSafeArea())
         .presentationBackground(Color.panel)
     }
 }

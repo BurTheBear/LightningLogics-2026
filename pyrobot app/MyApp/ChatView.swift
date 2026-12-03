@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(PyroStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
 
@@ -48,21 +47,21 @@ struct ChatView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { composer }
-            .pyroScreen("Pyro")
-            .inlineTitle()
+            .background(alignment: .top) {
+                FlameBackdrop(heat: 0.25)
+                    .frame(height: 360)
+                    .mask(LinearGradient(colors: [.black, .black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom))
+                    .opacity(0.7)
+                    .ignoresSafeArea()
+            }
+            .pyroScreen("Ask Pyro")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                        .tint(Color.ink2)
-                }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New chat") { store.newChat() }
-                        .tint(Color.pyroBlue)
+                    Button("New chat", systemImage: "square.and.pencil") { store.newChat() }
                         .disabled(store.messages.count <= 1)
                 }
             }
         }
-        .presentationBackground(Color.night)
     }
 
     private var suggestionList: some View {
@@ -73,6 +72,7 @@ struct ChatView: View {
             ForEach(suggestions, id: \.self) { text in
                 Button(text) { store.ask(text) }
                     .buttonStyle(.pyro(.quiet, fullWidth: false))
+                    .font(.subheadline)
             }
         }
         .padding(.top, 8)
@@ -86,17 +86,19 @@ struct ChatView: View {
                 .focused($composerFocused)
                 .onSubmit(send)
                 .foregroundStyle(Color.ink)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Color.panel, in: .rect(cornerRadius: Radius.card))
-                .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.line))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 13)
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
 
             Button(action: send) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(canSend ? Color.night : Color.ink3)
-                    .frame(width: 44, height: 44)
-                    .background(canSend ? Color.pyroBlue : Color.panelHigh, in: .rect(cornerRadius: 12))
+                    .frame(width: 48, height: 48)
+                    .background {
+                        if canSend { Circle().fill(LinearGradient.flame) }
+                    }
+                    .glassEffect(.regular.interactive(), in: .circle)
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
@@ -104,7 +106,6 @@ struct ChatView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Color.night)
     }
 
     private func send() {
@@ -123,9 +124,9 @@ private struct MessageBubble: View {
             if isUser { Spacer(minLength: 48) }
             if !isUser {
                 PyroFace()
-                    .padding(4)
-                    .frame(width: 28, height: 28)
-                    .background(Color.panel, in: .rect(cornerRadius: 8))
+                    .padding(5)
+                    .frame(width: 32, height: 32)
+                    .glassEffect(.regular, in: .circle)
             }
 
             Text(message.text)
@@ -133,7 +134,7 @@ private struct MessageBubble: View {
                 .foregroundStyle(isUser ? Color.night : Color.ink)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(isUser ? Color.pyroBlue : Color.panel, in: .rect(cornerRadius: Radius.card))
+                .background(isUser ? Color.pyroBlue : Color.panel, in: .rect(cornerRadius: 20))
                 .textSelection(.enabled)
 
             if !isUser { Spacer(minLength: 48) }

@@ -3,7 +3,7 @@
 SwiftUI app to **control PyroBot**. Open `Untitled Project.xcodeproj` in Xcode and press Run.
 
 ## Screens
-Bottom bar: **Home · Control · Events**, plus the **Pyro** button (chat).
+Tab bar: **Home · Control · Events**, plus the round **Pyro** button (chat).
 - **Home**: is the kitchen clear, is Pyro connected (status line), recent events.
 - **Control**: one button pinned at the top (**Pair the robot** with no robot, red **Stop Pyro** while running, green **Start Pyro** after a stop; only a supervisor can start), live camera, hold-to-drive arrows with Slow / Normal / Fast, fire blanket (our own confirm screen first, then "Is the fire out?"), send to a station / patrol / dock (planned on the rover).
 - **Events**: fire / smoke / stop history. Fire events can show a small **fire type chip** ("Grease fire", "Electrical", "Oven or microwave", "Paper or cloth", "Unknown type") labelled **AI guess, not verified**, plus one safety tip. It comes from the server's `fire_type` message (see `WEB APP (PRANAV)/hero-site/FIRE-TYPE.md`), is information only, and never controls the blanket, driving or stop.
@@ -13,7 +13,12 @@ Bottom bar: **Home · Control · Events**, plus the **Pyro** button (chat).
 **Until the robot is connected, nothing pretends to move:** every control shows a "Can't control Pyro right now" toast with the reason.
 
 ## Look
-Midnight `#02070A` background (60%), electric blue `#0297DE` for primary actions and selection (30%), cantaloupe `#FC734D` for fire and the blanket (10%). Red only for Stop. No stock sliders or system blue: use `Panel`, `.buttonStyle(.pyro(...))`, `StepPicker` and `StatusLine` from `Theme.swift`.
+Apple TV style (with a little Apple Games), in Pyro colours:
+- **Poster heroes**: Home and Control open with a moving flame gradient (`FlameBackdrop`; the live camera replaces it on Control when a JPEG frame arrives), a pill badge, a big compressed title, and a white capsule button next to a round Liquid Glass button.
+- **Liquid Glass**: the native tab bar (Home · Control · Events, with **Pyro chat as the separate round button**), glass circles, glass pickers and the glass chat composer.
+- **Apple Games touch**: "Send Pyro" stations are bright gradient tiles.
+- Colours: midnight `#02070A` background, electric blue `#0297DE` for selection and links, the flame gradient (amber → cantaloupe `#FC734D` → ember) for fire and the blanket. Red only for Stop.
+- Use the pieces in `Theme.swift` (`FlameBackdrop`, `Panel`, `SectionHeader`, `HeroBadge`, `HeroTitle`, `.buttonStyle(.pyro(...))`, `GlassCircleButton`, `StepPicker`, `GradientTile`, `StatusLine`), not stock controls or system blue.
 
 ## Connecting to the robot (quick pair)
 1. Laptop, phone and robot on the same Wi-Fi.

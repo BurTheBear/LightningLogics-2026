@@ -1,47 +1,32 @@
 import SwiftUI
 
-enum AppTab: Hashable, CaseIterable {
-    case home, control, events
-
-    var title: String {
-        switch self {
-        case .home: "Home"
-        case .control: "Control"
-        case .events: "Events"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .home: "house"
-        case .control: "dpad"
-        case .events: "list.bullet"
-        }
-    }
+enum AppTab: Hashable {
+    case home, control, events, pyro
 }
 
 struct ContentView: View {
     @State private var store = PyroStore()
     @State private var tab: AppTab = .home
-    @State private var showPyro = false
     @State private var showSettings = false
     @State private var showPairing = false
 
     var body: some View {
-        Group {
-            switch tab {
-            case .home: HomeView(tab: $tab, showSettings: $showSettings, showPairing: $showPairing)
-            case .control: ControlView(showPairing: $showPairing)
-            case .events: EventsView()
+        // Native tab bar = Liquid Glass. Pyro chat sits apart as the round button (like Apple TV's search).
+        TabView(selection: $tab) {
+            Tab("Home", systemImage: "house.fill", value: AppTab.home) {
+                HomeView(tab: $tab, showSettings: $showSettings, showPairing: $showPairing)
+            }
+            Tab("Control", systemImage: "dpad.fill", value: AppTab.control) {
+                ControlView(showPairing: $showPairing)
+            }
+            Tab("Events", systemImage: "flame.fill", value: AppTab.events) {
+                EventsView()
+            }
+            Tab("Pyro", systemImage: "bubble.left.and.text.bubble.right.fill", value: AppTab.pyro, role: .prominent) {
+                ChatView()
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            BottomBar(tab: $tab, onPyro: { showPyro = true })
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
-                .background(Color.night.ignoresSafeArea(edges: .bottom))
-        }
+        .tabBarMinimizeBehavior(.onScrollDown)
         .overlay(alignment: .top) {
             if let toast = store.toast {
                 ToastView(toast: toast)
@@ -52,17 +37,7 @@ struct ContentView: View {
                     .id(toast.id)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: store.toast)
-        .sheet(isPresented: $showPyro) {
-            ChatView()
-                .presentationDragIndicator(.visible)
-                .overlay(alignment: .top) {
-                    // Toasts must show over the chat sheet too.
-                    if let toast = store.toast {
-                        ToastView(toast: toast).padding(16).id(toast.id)
-                    }
-                }
-        }
+        .animation(.spring(duration: 0.35, bounce: 0.2), value: store.toast)
         .sheet(isPresented: $showSettings) {
             SettingsView(showPairing: $showPairing)
         }
@@ -81,56 +56,6 @@ struct ContentView: View {
         .tint(Color.pyroBlue)
         .preferredColorScheme(.dark)
         .environment(store)
-    }
-}
-
-// MARK: - Bottom bar
-
-private struct BottomBar: View {
-    @Binding var tab: AppTab
-    var onPyro: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(AppTab.allCases, id: \.self) { item in
-                    let on = tab == item
-                    Button {
-                        tab = item
-                    } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 18, weight: .medium))
-                                .frame(height: 22)
-                            Text(item.title)
-                                .font(.caption2.weight(on ? .semibold : .regular))
-                        }
-                        .foregroundStyle(on ? Color.pyroBlue : Color.ink3)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(on ? Color.panelHigh : Color.clear, in: .rect(cornerRadius: 12))
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(item.title)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(4)
-            .background(Color.panel, in: .rect(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.line))
-            .animation(.easeOut(duration: 0.15), value: tab)
-
-            Button(action: onPyro) {
-                PyroFace()
-                    .frame(width: 26, height: 26)
-                    .frame(width: 56, height: 56)
-                    .background(Color.panel, in: .rect(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.line))
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Ask Pyro")
-        }
     }
 }
 

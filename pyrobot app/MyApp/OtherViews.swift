@@ -13,25 +13,23 @@ struct EventsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
                     StepPicker(options: [("All", nil), ("Fire", .fire), ("Smoke", .smoke), ("Stops", .stop)],
                                selection: $filter)
+                        .padding(.bottom, 6)
 
                     if shown.isEmpty {
-                        Text("No events here yet.")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.ink3)
-                            .frame(maxWidth: .infinity, minHeight: 120)
+                        ContentUnavailableView("No events here yet", systemImage: "flame",
+                                               description: Text("Fires, smoke and stops show up here."))
+                            .foregroundStyle(Color.ink2)
+                            .frame(minHeight: 260)
                     } else {
-                        Panel(padding: 0) {
-                            VStack(spacing: 0) {
-                                ForEach(shown) { incident in
-                                    IncidentRow(incident: incident, showTip: true).padding(16)
-                                    if incident.id != shown.last?.id {
-                                        Rectangle().fill(Color.line).frame(height: 1).padding(.leading, 36)
-                                    }
-                                }
-                            }
+                        ForEach(shown) { incident in
+                            IncidentRow(incident: incident, showTip: true)
+                                .padding(16)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.panel, in: .rect(cornerRadius: Radius.card))
+                                .transition(.opacity.combined(with: .scale(scale: 0.98)))
                         }
                     }
 
@@ -41,8 +39,9 @@ struct EventsView: View {
                             .foregroundStyle(Color.ink3)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
+                .animation(.spring(duration: 0.35, bounce: 0.15), value: filter)
             }
             .pyroScreen("Events")
         }
@@ -96,14 +95,14 @@ struct SettingsView: View {
                             dismiss()
                             showPairing = true
                         }
-                        .buttonStyle(.pyro(.primary))
+                        .buttonStyle(.pyro(.brand))
                         if store.pairing != nil {
                             Button("Forget this robot") { store.forgetRobot() }
                                 .buttonStyle(.pyro(.quiet))
                         }
                     }
                 }
-                .padding(16)
+                .padding(20)
             }
             .pyroScreen("Settings")
             .inlineTitle()
@@ -133,44 +132,48 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Panel(title: "Fastest way") {
-                        step(1, "On the team laptop, in WEB APP (PRANAV)/hero-site, run:")
-                        Text("npm run pair")
-                            .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(Color.ink)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.night, in: .rect(cornerRadius: Radius.control))
-                            .textSelection(.enabled)
-                        step(2, "Point this iPhone's Camera at the QR code it prints.")
-                        step(3, "Tap the PyroBot link. The app opens already paired.")
-                        Text("The phone and laptop must be on the same Wi-Fi.")
-                            .font(.footnote)
-                            .foregroundStyle(Color.ink3)
+                VStack(alignment: .leading, spacing: 26) {
+                    Text("Pair the robot")
+                        .font(.largeTitle.weight(.bold))
+                        .foregroundStyle(Color.ink)
+                        .padding(.top, 8)
+
+                    VStack(alignment: .leading, spacing: 22) {
+                        feature("terminal.fill", "Start the server",
+                                "On the team laptop, in WEB APP (PRANAV)/hero-site, run npm run pair.")
+                        feature("qrcode.viewfinder", "Scan the QR code",
+                                "Point this iPhone's Camera at the code it prints.")
+                        feature("link", "Tap the PyroBot link",
+                                "The app opens already paired. Phone and laptop must be on the same Wi-Fi.")
                     }
 
-                    Panel(title: "Or type it in") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Or type it in")
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(Color.ink)
                         field("Laptop address", text: $host, prompt: "192.168.1.20:8787")
                         field("Pairing code", text: $code, prompt: "A1B2C3")
-                        Button("Connect") {
-                            store.pair(Pairing(host: host, code: code))
-                            dismiss()
-                        }
-                        .buttonStyle(.pyro(.primary))
-                        .disabled(!canConnect)
-                        .opacity(canConnect ? 1 : 0.5)
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 28)
+                .padding(.bottom, 24)
             }
-            .pyroScreen("Pair the robot")
-            .inlineTitle()
+            .safeAreaInset(edge: .bottom) {
+                Button("Connect") {
+                    store.pair(Pairing(host: host, code: code))
+                    dismiss()
+                }
+                .buttonStyle(.pyro(.brand))
+                .disabled(!canConnect)
+                .opacity(canConnect ? 1 : 0.45)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 12)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.night.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .tint(Color.ink2)
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
             }
             .onAppear {
@@ -181,15 +184,22 @@ struct PairingView: View {
         .presentationBackground(Color.night)
     }
 
-    private func step(_ n: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(n)")
-                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+    /// Apple TV "Welcome" feature row: blue icon, bold title, grey text.
+    private func feature(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            Image(systemName: symbol)
+                .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(Color.pyroBlue)
-                .frame(width: 16, alignment: .leading)
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(Color.ink)
+                .frame(width: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Color.ink)
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -206,10 +216,9 @@ struct PairingView: View {
                 .textInputAutocapitalization(.never)
                 .keyboardType(.URL)
                 #endif
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(Color.night, in: .rect(cornerRadius: Radius.control))
-                .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.line))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 50)
+                .background(Color.panel, in: .rect(cornerRadius: Radius.control))
         }
     }
 }
