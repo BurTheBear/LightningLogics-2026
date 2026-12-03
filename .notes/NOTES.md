@@ -21,7 +21,7 @@ PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogi
 - Landing page passed taste-skill fixes (contrast, heading scale, buttons, tap size, no-JS labels). ~68 checker FAILs left, mostly by-design scroll stories.
 
 ## Recent changes
-- 2026-12-02 – Branch `feat/fire-type-guess` (not merged/pushed): server-side **fire type AI guess** (info only). `hero-site/server/fireType.mjs` (+ worker) runs local SigLIP on 5 camera frames when a fire starts, votes, broadcasts `fire_type`; iOS shows a chip + safety tip on fire events. Docs: `hero-site/FIRE-TYPE.md`. Run `npm run warm-fire-type` once before the demo.
+- 2026-12-02 – Merged from `feat/fire-type-guess`: server-side **fire type AI guess** (info only). `hero-site/server/fireType.mjs` (+ worker) runs local SigLIP on 5 camera frames when a fire starts, votes, broadcasts `fire_type`; iOS shows a chip + safety tip on fire events. Docs: `hero-site/FIRE-TYPE.md`. Run `npm run warm-fire-type` once before the demo.
   - **For Atharv:** standalone stopgap, not a replacement for your detector; your detection JSON is unchanged.
   - **For Abhi / Vivan:** the only contract change is ONE new optional server→operator message (`fire_type`, ROBOT-LINK.md §5) + `status.fireType`. No firmware / uno_q_client.py change. It never gates deploy/drive/stop.
 - 2026-11-30 – iOS app (pyrobot app/) rebuilt control-first: Home/Control/Events + Pyro chat, real WebSocket link to Pyro Connect server, 'Can't control Pyro right now' toast until rover online, QR quick pair (`npm run pair` in hero-site), red-bar bug fixed (df03ed8..89846c2)
