@@ -136,7 +136,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     const pollUnoQ = async () => {
       if (!active || inFlight || ws.current) return;
       inFlight = true;
-      const snap = await fetchUnoQSnapshot(900);
+      const snap = await fetchUnoQSnapshot(3200);
       inFlight = false;
       if (!active || ws.current) return;
       if (snap) {
@@ -144,6 +144,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
         const nav = snap.navigation;
         const safety = snap.safety;
         const base = getSavedUnoQUrl();
+        const streamUrl = `${base}/api/stream.mjpg`;
         const statusText = safety.manual_stop
           ? "estop_latched"
           : safety.deploying
@@ -166,13 +167,13 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             blanketLoaded: safety.blanket_loaded,
             deploying: safety.deploying,
             deployProgress: safety.deploying ? Math.round((safety.arm_angle_deg / 180) * 100) : safety.blanket_loaded ? 0 : 100,
-            batteryPct: null,
+            batteryPct: snap.battery?.measured && snap.battery.percent != null ? snap.battery.percent : null,
             ledBarOn: safety.stm32_bridge_connected,
             armAngleDeg: safety.arm_angle_deg,
           },
           camera:
             snap.frame_count > 0
-              ? { src: s.camera.src || `${base}/api/stream.mjpg`, fps: snap.fps, at: Date.now() }
+              ? { src: s.camera.src === streamUrl ? s.camera.src : streamUrl, fps: snap.fps, at: Date.now() }
               : { src: null, fps: 0, at: null },
         }));
       } else {
@@ -191,7 +192,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       }
     };
     void pollUnoQ();
-    const id = window.setInterval(() => void pollUnoQ(), 750);
+    const id = window.setInterval(() => void pollUnoQ(), 1200);
     return () => {
       active = false;
       window.clearInterval(id);

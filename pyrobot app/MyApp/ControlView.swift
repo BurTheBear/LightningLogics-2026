@@ -231,9 +231,52 @@ struct ControlView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
 
-            StepPicker(options: DriveSpeed.allCases.map { ($0.rawValue, $0) }, selection: $store.speed)
+            StepPicker(options: DriveSpeed.allCases.map { ("\($0.rawValue) \($0.percentLabel)", $0) }, selection: $store.speed)
                 .accessibilityLabel("Speed")
+
+            HStack(spacing: 12) {
+                Image(systemName: (store.batteryPct ?? 100) <= 20 ? "battery.25percent" : "battery.75percent")
+                    .foregroundStyle((store.batteryPct ?? 100) <= 20 ? Color.stopRed : Color.okGreen)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Battery power")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.ink2)
+                    Text(batteryReadout)
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button {
+                    store.checkBattery()
+                } label: {
+                    Label("Check", systemImage: "bolt.batteryblock.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.surface, in: .capsule)
+                        .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            .background(Color.card.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         }
+    }
+
+    private var batteryReadout: String {
+        if let pct = store.batteryPct {
+            if let v = store.batteryVoltageV {
+                return String(format: "%d%% · %.2fV", pct, v)
+            }
+            return "\(pct)%"
+        }
+        if let v = store.batteryVoltageV {
+            return String(format: "USB %.2fV · wire A1", v)
+        }
+        return store.canControl ? "Tap Check" : "Connect to read"
     }
 
     @ViewBuilder

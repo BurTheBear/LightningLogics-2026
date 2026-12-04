@@ -365,6 +365,14 @@ class Stm32BridgeDriver:
         res = self._call("get_estop")
         return bool(res) if res is not None else False
 
+    def read_battery_mv(self) -> int | None:
+        res = self._call("get_battery_mv")
+        try:
+            mv = int(res)
+            return mv if mv > 0 else None
+        except Exception:
+            return None
+
 
 class AtharvSceneVerifier:
     """Atharv's v5 INT8 multi-task fire/candle/smoke scene verifier (e.g. swin_small_224_v5_int8.onnx)."""
@@ -497,6 +505,16 @@ class PyroBotVisionRuntime:
         self.last_obstacle_ms = 0.0
         self.last_verifier_ms = 0.0
         self.latest_scene_verifier: dict[str, Any] | None = None
+        self._battery_cache: dict[str, Any] = {
+            "measured": False,
+            "percent": None,
+            "voltage_v": None,
+            "source": "checking",
+            "status": "unknown",
+            "low_battery": False,
+            "note": "Tap Check Battery or wire 2S divider to A1",
+        }
+        self._battery_last_ts = 0.0
         self.latest_annotated_jpg: bytes | None = None
         self.latest_raw_jpg: bytes | None = None
         self.frame_size: list[int] = [1280, 720]
@@ -1266,7 +1284,94 @@ class PyroBotVisionRuntime:
             self._frame_cond.notify_all()
         return self._run_ai_on_frame(bgr, source)
 
+    def read_battery_status(self, force: bool = False) -> dict[str, Any]:
+        """Read real battery charge from STM32 A1 2S divider or Linux /sys/class/power_supply."""
+        now = time.monotonic()
+        if not force and (now - self._battery_last_ts) < 5.0 and self._battery_last_ts > 0:
+            return dict(self._battery_cache)
+        self._battery_last_ts = now
+
+        # 1. Try STM32U585 A1 ADC (2S 18650 pack: 6.0V = 0% -> 8.4V = 100%)
+        mv = self.stm32.read_battery_mv()
+        if mv is not None and 4500 <= mv <= 9500:
+            volts = round(mv / 1000.0, 2)
+            pct = int(round(_clamp((volts - 6.0) / (8.4 - 6.0) * 100.0, 0.0, 100.0)))
+            info = {
+                "measured": True,
+                "percent": pct,
+                "voltage_v": volts,
+                "source": "stm32_a1_2s_18650",
+                "status": "low" if pct <= 20 else "ok",
+                "low_battery": pct <= 20,
+                "note": f"2S 18650 pack ({volts:.2f}V · {pct}%)",
+            }
+            self._battery_cache = info
+            return dict(info)
+
+        # 2. Try UNO Q Linux /sys/class/power_supply/* (e.g. battery / USB-C PD telemetry)
+        ps_root = Path("/sys/class/power_supply")
+        if ps_root.is_dir():
+            for dev in sorted(ps_root.iterdir()):
+                cap_f = dev / "capacity"
+                volt_f = dev / "voltage_now"
+                stat_f = dev / "status"
+                if cap_f.is_file():
+                    try:
+                        pct = int(cap_f.read_text(encoding="utf-8").strip())
+                        volts = (
+                            round(int(volt_f.read_text(encoding="utf-8").strip()) / 1_000_000.0, 2)
+                            if volt_f.is_file()
+                            else None
+                        )
+                        st = stat_f.read_text(encoding="utf-8").strip().lower() if stat_f.is_file() else "ok"
+                        info = {
+                            "measured": True,
+                            "percent": pct,
+                            "voltage_v": volts,
+                            "source": f"linux:{dev.name}",
+                            "status": st,
+                            "low_battery": pct <= 20,
+                            "note": f"{dev.name} ({pct}%{f' · {volts:.2f}V' if volts else ''})",
+                        }
+                        self._battery_cache = info
+                        return dict(info)
+                    except Exception:
+                        pass
+            # Check if USB-C external power supply voltage is exposed
+            for dev in sorted(ps_root.iterdir()):
+                volt_f = dev / "voltage_now"
+                if volt_f.is_file():
+                    try:
+                        volts = round(int(volt_f.read_text(encoding="utf-8").strip()) / 1_000_000.0, 2)
+                        if volts > 1.0:
+                            info = {
+                                "measured": False,
+                                "percent": None,
+                                "voltage_v": volts,
+                                "source": f"usb_power:{dev.name}",
+                                "status": "usb_powered",
+                                "low_battery": False,
+                                "note": f"USB-C power ({volts:.2f}V) — wire 2S battery divider to pin A1 for pack %",
+                            }
+                            self._battery_cache = info
+                            return dict(info)
+                    except Exception:
+                        pass
+
+        info = {
+            "measured": False,
+            "percent": None,
+            "voltage_v": None,
+            "source": "unwired_a1",
+            "status": "external_power",
+            "low_battery": False,
+            "note": "No battery sense wire on pin A1 (wire 3:1 divider from 2S 18650 pack to A1 for live %)",
+        }
+        self._battery_cache = info
+        return dict(info)
+
     def status_snapshot(self) -> dict[str, Any]:
+        battery_info = self.read_battery_status(force=False)
         with self._lock:
             return {
                 "board": "Qualcomm Arduino UNO Q",
@@ -1274,6 +1379,7 @@ class PyroBotVisionRuntime:
                 "frame_size": list(self.frame_size),
                 "frame_count": self.frame_count,
                 "fps": round(self.fps, 1),
+                "battery": battery_info,
                 "inference_ms": {
                     "fire": self.last_fire_ms,
                     "obstacle": self.last_obstacle_ms,
@@ -1453,12 +1559,24 @@ async def _fast_static_cache_headers(request: Request, call_next: Any) -> Respon
         resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
     elif p.startswith("/js/") or p in ("/app.js", "/style.css"):
         resp.headers["Cache-Control"] = "public, max-age=300"
+    resp.headers["Access-Control-Allow-Private-Network"] = "true"
     return resp
+
+
+@ui.app.get("/api/health")
+async def api_health() -> JSONResponse:
+    return JSONResponse({"ok": True, "board": "Qualcomm Arduino UNO Q", "fps": round(runtime.fps, 1), "timestamp": _utc_now()})
 
 
 @ui.app.get("/api/status")
 async def api_status() -> JSONResponse:
     return JSONResponse(runtime.status_snapshot())
+
+
+@ui.app.get("/api/battery")
+async def api_battery() -> JSONResponse:
+    info = await asyncio.to_thread(runtime.read_battery_status, True)
+    return JSONResponse({"ok": True, "battery": info, "timestamp": _utc_now()})
 
 
 @ui.app.get("/api/move")
@@ -1681,6 +1799,8 @@ async def api_config(request: Request) -> JSONResponse:
             runtime.deploy_threshold = float(_clamp(float(body["deploy_threshold"]), 0.40, 0.99))
         if "fire_confirm_seconds" in body:
             runtime.fire_confirm_seconds = float(_clamp(float(body["fire_confirm_seconds"]), 0.0, 30.0))
+        if "speed_limit" in body:
+            runtime.speed_limit = float(_clamp(float(body["speed_limit"]), 0.20, 1.0))
         if "motors_armed" in body:
             runtime.motors_armed = bool(body["motors_armed"])
             if not runtime.motors_armed:

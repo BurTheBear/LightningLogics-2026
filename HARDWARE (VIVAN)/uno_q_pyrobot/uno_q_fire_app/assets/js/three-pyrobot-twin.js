@@ -1,59 +1,63 @@
 import * as THREE from "three";
 
 /**
- * PyroBot 3D Digital Twin — Studio-Grade Offline Three.js Module
+ * PyroBot 3D Digital Twin — Photorealistic Offline Freenove 4WD + UNO Q Module
  *
  * Contract:
  *   export function initRobotTwin(container)
  *   -> { update(state), setCameraPreset(preset), dispose() }
  *
  * 100% offline: uses only core Three.js (`import * as THREE from "three"`)
- * with custom damped pointer-drag orbit, procedural PBR studio environment,
- * custom GLSL volumetric fire & floor guidance shaders, and optional window.gsap
- * camera preset choreography.
+ * with photorealistic Freenove 4WD + Qualcomm Arduino UNO Q hardware geometry,
+ * PMREM studio softbox IBL, ACESFilmicToneMapping, anti-aliased GLSL radar floor,
+ * volumetric GLSL flame + embers, animated trajectory ribbon, obstacle/person
+ * pillars, damped pointer orbit/zoom, and optional window.gsap camera presets.
  */
 
 const COLORS = {
   bg: 0x02070a,
-  floor: 0x040c11,
+  floor: 0x040b10,
   brand: 0x0297de,
   brandBright: 0x45c8ff,
   ember: 0xfc734d,
-  emberDeep: 0xe6411c,
-  amber: 0xfbbf24,
+  amber: 0xf59e0b,
   estop: 0xe5484d,
   emerald: 0x22d3a8,
-  pcbTeal: 0x094e5a,
-  carbon: 0x111a21,
-  gunmetal: 0x1c2832,
-  titanium: 0x5c7180,
-  silver: 0xcbd8e2,
+  gunmetal: 0x1a2630,
+  titanium: 0x627786,
+  silver: 0xd8e3ec,
+  brass: 0xd6ad50,
+  freenoveYellow: 0xf4c41c,
+  batteryBlue: 0x1d70d8,
+  safetyYellow: 0xf5c400,
+  estopCrimson: 0xd91c24,
 };
 
-// Coordinate convention (1 world unit ≈ 10 cm):
-//   Rover faces -Z (forward), +X is rover right, -X is rover left, +Y is up.
+// True-to-life 1 world unit = 10 cm (10× meters from buildRobot.ts).
+// Rover faces -Z (forward), +X is rover right, -X is rover left, +Y is up.
 const DEPLOY_RING_Z = -3.15;
-const DEPLOY_RING_RADIUS = 1.12;
-const MAX_WHEEL_RAD_PER_SEC = 13.5;
+const DEPLOY_RING_RADIUS = 1.15;
+const MAX_WHEEL_RAD_PER_SEC = 14.0;
+const WHEEL_RADIUS = 0.325;
 
 const CAMERA_PRESETS = {
   hero: {
-    azimuth: 1.88,
-    polar: 1.08,
-    radius: 8.4,
-    target: { x: 0.0, y: 0.68, z: -1.65 },
+    azimuth: 2.12,
+    polar: 1.07,
+    radius: 7.35,
+    target: { x: 0.0, y: 0.92, z: -1.15 },
   },
   chase: {
     azimuth: 0.0,
-    polar: 1.14,
-    radius: 6.6,
-    target: { x: 0.0, y: 0.92, z: -2.25 },
+    polar: 1.12,
+    radius: 6.35,
+    target: { x: 0.0, y: 1.05, z: -1.85 },
   },
   overhead: {
     azimuth: 0.0,
     polar: 0.14,
-    radius: 11.4,
-    target: { x: 0.0, y: 0.0, z: -2.05 },
+    radius: 10.6,
+    target: { x: 0.0, y: 0.0, z: -1.75 },
   },
 };
 
@@ -72,168 +76,302 @@ function normalizeAngleDelta(from, to) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Procedural Offline PBR Textures                                           */
+/*  Procedural PBR Textures (Woven Carbon, Contact AO, UNO Q PCB, Blanket)    */
 /* -------------------------------------------------------------------------- */
 
-function createCarbonTexture() {
-  const size = 128;
+function createCarbonTextures() {
+  const size = 256;
+  const cell = 16;
+
+  const diffCanvas = document.createElement("canvas");
+  diffCanvas.width = size;
+  diffCanvas.height = size;
+  const dCtx = diffCanvas.getContext("2d");
+
+  const bumpCanvas = document.createElement("canvas");
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext("2d");
+
+  const roughCanvas = document.createElement("canvas");
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext("2d");
+
+  if (dCtx && bCtx && rCtx) {
+    dCtx.fillStyle = "#0b1117";
+    dCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = "#505050";
+    bCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = "#787878";
+    rCtx.fillRect(0, 0, size, size);
+
+    for (let y = 0; y < size; y += cell) {
+      for (let x = 0; x < size; x += cell) {
+        const alt = ((x / cell + y / cell) & 1) === 0;
+
+        // Diffuse 2x2 twill carbon weave
+        const dg = alt
+          ? dCtx.createLinearGradient(x, y, x + cell, y + cell)
+          : dCtx.createLinearGradient(x + cell, y, x, y + cell);
+        dg.addColorStop(0, "#1d2a34");
+        dg.addColorStop(0.5, "#111a21");
+        dg.addColorStop(1, "#090f14");
+        dCtx.fillStyle = dg;
+        dCtx.fillRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+
+        // Height / bump weave ridges
+        const bg = alt
+          ? bCtx.createLinearGradient(x, y, x + cell, y)
+          : bCtx.createLinearGradient(x, y, x, y + cell);
+        bg.addColorStop(0, "#4a4a4a");
+        bg.addColorStop(0.5, "#dcdcdc");
+        bg.addColorStop(1, "#4a4a4a");
+        bCtx.fillStyle = bg;
+        bCtx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+
+        // Directional roughness variation across weave strands
+        rCtx.fillStyle = alt ? "#484848" : "#707070";
+        rCtx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+
+  for (const tex of [map, bumpMap, roughnessMap]) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(5, 7);
+    tex.anisotropy = 4;
+  }
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  return { map, bumpMap, roughnessMap };
+}
+
+function createContactShadowTexture() {
+  const size = 256;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
-
-  ctx.fillStyle = "#0e151b";
-  ctx.fillRect(0, 0, size, size);
-
-  const cell = 16;
-  for (let y = 0; y < size; y += cell) {
-    for (let x = 0; x < size; x += cell) {
-      const alt = ((x / cell + y / cell) & 1) === 0;
-      const g = ctx.createLinearGradient(x, y, x + cell, y + cell);
-      if (alt) {
-        g.addColorStop(0, "#1a252e");
-        g.addColorStop(0.5, "#10181f");
-        g.addColorStop(1, "#0b1116");
-      } else {
-        g.addColorStop(0, "#0b1116");
-        g.addColorStop(0.5, "#17222b");
-        g.addColorStop(1, "#1e2c36");
-      }
-      ctx.fillStyle = g;
-      ctx.fillRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
-    }
+  if (ctx) {
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.5);
+    g.addColorStop(0, "rgba(0, 0, 0, 0.88)");
+    g.addColorStop(0.48, "rgba(0, 0, 0, 0.55)");
+    g.addColorStop(0.78, "rgba(0, 0, 0, 0.16)");
+    g.addColorStop(1, "rgba(0, 0, 0, 0.0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
   }
-
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 7);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createUnoQPcbTexture() {
-  const w = 256;
-  const h = 320;
+  const w = 512;
+  const h = 432;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
+  if (ctx) {
+    // Authentic matte dark-navy / Arduino teal-slate UNO Q solder mask
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, "#0a2f3d");
+    bg.addColorStop(0.5, "#08222e");
+    bg.addColorStop(1, "#051923");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
 
-  // Deep Arduino dark-teal solder mask
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, "#0b5c69");
-  bg.addColorStop(0.5, "#074752");
-  bg.addColorStop(1, "#053640");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
+    // Precision copper/teal differential traces
+    ctx.strokeStyle = "rgba(74, 206, 224, 0.25)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 16; i++) {
+      const y = 52 + i * 21;
+      ctx.beginPath();
+      ctx.moveTo(46, y);
+      ctx.lineTo(188, y);
+      ctx.lineTo(212, y + (i % 2 === 0 ? 10 : -10));
+      ctx.lineTo(466, y + (i % 2 === 0 ? 10 : -10));
+      ctx.stroke();
+    }
 
-  // Subtle copper/gold bus traces
-  ctx.strokeStyle = "rgba(84, 210, 224, 0.28)";
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 14; i++) {
-    const x = 36 + i * 13;
-    ctx.beginPath();
-    ctx.moveTo(x, 22);
-    ctx.lineTo(x, 96);
-    ctx.lineTo(x + (i % 2 === 0 ? 8 : -8), 118);
-    ctx.lineTo(x + (i % 2 === 0 ? 8 : -8), 290);
-    ctx.stroke();
+    // Gold-plated ENIG header pads along north/south UNO rails
+    for (let i = 0; i < 16; i++) {
+      const x = 62 + i * 24;
+      for (const vy of [26, h - 26]) {
+        ctx.fillStyle = "#e0be70";
+        ctx.beginPath();
+        ctx.arc(x, vy, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#04161e";
+        ctx.beginPath();
+        ctx.arc(x, vy, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Crisp silkscreen perimeter & labels
+    ctx.strokeStyle = "rgba(226, 244, 255, 0.68)";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+
+    ctx.fillStyle = "rgba(236, 249, 255, 0.94)";
+    ctx.font = "bold 24px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("ARDUINO UNO Q", 26, 60);
+    ctx.font = "600 15px monospace";
+    ctx.fillStyle = "rgba(164, 226, 242, 0.85)";
+    ctx.fillText("DRAGONWING QRB2210 · STM32U585", 26, h - 46);
   }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
 
-  // Gold plated vias
-  ctx.fillStyle = "#d9b466";
-  for (let i = 0; i < 16; i++) {
-    ctx.beginPath();
-    ctx.arc(20, 32 + i * 16, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(w - 20, 32 + i * 16, 3.2, 0, Math.PI * 2);
-    ctx.fill();
+function createUnoQMatrixTexture() {
+  const w = 260;
+  const h = 160;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#050b11";
+    ctx.fillRect(0, 0, w, h);
+    const cols = 13;
+    const rows = 8;
+    const dx = w / cols;
+    const dy = h / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        // Subtle crisp telemetry wave across the 8×13 UNO Q LED matrix
+        const wave = Math.sin(c * 0.55) * 2.2 + 3.5;
+        const lit = Math.abs(r - wave) < 1.35 || (r === 0 || r === rows - 1 ? c % 3 === 0 : false);
+        ctx.fillStyle = lit ? "#ffffff" : "#15232e";
+        ctx.beginPath();
+        ctx.arc((c + 0.5) * dx, (r + 0.5) * dy, lit ? 5.2 : 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
-
-  // Crisp white silkscreen markings
-  ctx.strokeStyle = "rgba(230, 246, 252, 0.72)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(10, 10, w - 20, h - 20);
-
-  ctx.fillStyle = "rgba(234, 246, 252, 0.9)";
-  ctx.font = "bold 20px monospace";
-  ctx.textAlign = "center";
-  ctx.fillText("ARDUINO UNO Q", w / 2, 46);
-  ctx.font = "600 12px monospace";
-  ctx.fillStyle = "rgba(175, 228, 240, 0.85)";
-  ctx.fillText("QUALCOMM · STM32U5", w / 2, 66);
-  ctx.fillText("PYROBOT VISION", w / 2, h - 24);
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createFireBlanketTexture() {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    // Authentic EN 1869 woven E-glass silver-ivory herringbone fiberglass sheet
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, "#e2e9ee");
+    grad.addColorStop(0.5, "#c9d4dc");
+    grad.addColorStop(1, "#e7eef2");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Fine herringbone fiberglass weave
+    ctx.strokeStyle = "rgba(32, 46, 58, 0.13)";
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < size; i += 8) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.stroke();
+    }
+
+    // Quilted diagonal thermal stitching
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = 2.2;
+    for (let i = -size; i < size * 2; i += 48) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + size, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(i + size, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+    }
+
+    // Mitered cantaloupe (#FC734D) stitched heat-resistant overlock perimeter hem
+    ctx.strokeStyle = "#fc734d";
+    ctx.lineWidth = 28;
+    ctx.strokeRect(14, 14, size - 28, size - 28);
+
+    ctx.strokeStyle = "#162129";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([9, 7]);
+    ctx.strokeRect(36, 36, size - 72, size - 72);
+    ctx.setLineDash([]);
+
+    // Crimson heat-resistant corner pull tabs
+    ctx.fillStyle = "#d91c24";
+    const tab = 38;
+    ctx.fillRect(8, 8, tab, tab);
+    ctx.fillRect(size - 8 - tab, 8, tab, tab);
+    ctx.fillRect(8, size - 8 - tab, tab, tab);
+    ctx.fillRect(size - 8 - tab, size - 8 - tab, tab, tab);
+
+    // Crisp EN 1869 center fire-blanket badge
+    ctx.fillStyle = "rgba(12, 22, 29, 0.9)";
+    ctx.fillRect(size / 2 - 142, size / 2 - 40, 284, 80);
+    ctx.strokeStyle = "#fc734d";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(size / 2 - 142, size / 2 - 40, 284, 80);
+
+    ctx.fillStyle = "#fc734d";
+    ctx.font = "bold 24px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText('PYRO · 14"×14"', size / 2, size / 2 - 12);
+    ctx.fillStyle = "#e6f2f8";
+    ctx.font = "600 16px monospace";
+    ctx.fillText("EN 1869 FIBERGLASS SHIELD", size / 2, size / 2 + 16);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createEstopCollarTexture() {
   const size = 256;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
-
-  // Aluminized fiberglass woven silver base
-  const grad = ctx.createLinearGradient(0, 0, size, size);
-  grad.addColorStop(0, "#cfdbe3");
-  grad.addColorStop(0.5, "#b3c2cc");
-  grad.addColorStop(1, "#dce6ed");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-
-  // Fine fiberglass weave grid
-  ctx.strokeStyle = "rgba(30, 48, 60, 0.14)";
-  ctx.lineWidth = 1;
-  for (let i = 0; i < size; i += 6) {
+  if (ctx) {
+    ctx.fillStyle = "#f5c400";
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = "#161a1f";
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, size);
+    ctx.arc(128, 128, 118, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(size, i);
-    ctx.stroke();
+
+    ctx.fillStyle = "#12161b";
+    ctx.font = "bold 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("EMERGENCY", 128, 34);
+    ctx.fillText("STOP", 128, 224);
   }
-
-  // Quilted diagonal thermal stitching
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
-  ctx.lineWidth = 1.5;
-  for (let i = -size; i < size * 2; i += 32) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + size, size);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(i + size, 0);
-    ctx.lineTo(i, size);
-    ctx.stroke();
-  }
-
-  // High-visibility cantaloupe (#FC734D) stitched perimeter & corner tabs
-  ctx.strokeStyle = "#fc734d";
-  ctx.lineWidth = 20;
-  ctx.strokeRect(10, 10, size - 20, size - 20);
-
-  ctx.strokeStyle = "#18242c";
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 5]);
-  ctx.strokeRect(24, 24, size - 48, size - 48);
-  ctx.setLineDash([]);
-
-  // Center thermal emblem & spec label
-  ctx.fillStyle = "rgba(252, 115, 77, 0.9)";
-  ctx.fillRect(size / 2 - 58, size / 2 - 16, 116, 32);
-  ctx.fillStyle = "#081217";
-  ctx.font = "bold 15px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText('14" × 14" SHIELD', size / 2, size / 2);
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -246,32 +384,32 @@ function createFloorLabelTexture(text, accentHex = "#0297de") {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = accentHex;
+    ctx.globalAlpha = 0.58;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(26, h / 2);
+    ctx.lineTo(92, h / 2);
+    ctx.moveTo(w - 92, h / 2);
+    ctx.lineTo(w - 26, h / 2);
+    ctx.stroke();
 
-  ctx.clearRect(0, 0, w, h);
-  ctx.strokeStyle = accentHex;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(32, h / 2);
-  ctx.lineTo(96, h / 2);
-  ctx.moveTo(w - 96, h / 2);
-  ctx.lineTo(w - 32, h / 2);
-  ctx.stroke();
-
-  ctx.globalAlpha = 0.92;
-  ctx.fillStyle = "#d9f0fb";
-  ctx.font = "600 28px monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, w / 2, h / 2);
-
+    ctx.globalAlpha = 0.94;
+    ctx.fillStyle = "#ddf2fc";
+    ctx.font = "600 26px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, w / 2, h / 2);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Offline Procedural Studio Environment Map (PMREM)                         */
+/*  Procedural Studio Softbox Environment Map (PMREM IBL)                     */
 /* -------------------------------------------------------------------------- */
 
 function buildStudioEnvironment(renderer) {
@@ -281,7 +419,14 @@ function buildStudioEnvironment(renderer) {
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x030a0f);
 
-  const makePanel = (color, intensity, w, h, pos, rot) => {
+  const makePanel = (
+    color,
+    intensity,
+    w,
+    h,
+    pos,
+    rot,
+  ) => {
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(color).multiplyScalar(intensity),
       side: THREE.DoubleSide,
@@ -292,21 +437,23 @@ function buildStudioEnvironment(renderer) {
     envScene.add(mesh);
   };
 
-  // Overhead softbox diffuser strip
-  makePanel(0xd8f1ff, 2.2, 16, 4.5, [0, 9.5, -1], [Math.PI / 2, 0, 0]);
-  // Cool electric-blue architectural rim strip
-  makePanel(0x0297de, 2.8, 12, 3.2, [-9, 4.0, -5], [0, Math.PI / 2.4, 0]);
-  // Crisp warm-silver studio kicker strip
-  makePanel(0xc8e4f5, 1.9, 10, 3.0, [9.5, 4.5, 4], [0, -Math.PI / 2.2, 0]);
-  // Subtle ember horizon accent
-  makePanel(0xfc734d, 0.95, 8, 2.0, [2, 2.2, -10], [0, 0, 0]);
+  // Overhead Cartier-style softbox light strip
+  makePanel(0xe2f4ff, 2.5, 16, 4.4, [0, 9.6, -1], [Math.PI / 2, 0, 0]);
+  // Secondary zenith accent strip for crisp beveled edge reflections
+  makePanel(0xffffff, 1.8, 12, 1.6, [0, 8.2, 4.5], [Math.PI / 2.3, 0, 0]);
+  // Cool electric-blue #0297DE rim strip
+  makePanel(COLORS.brand, 3.0, 12, 3.4, [-9.2, 4.0, -5], [0, Math.PI / 2.4, 0]);
+  // Crisp warm-silver studio kicker
+  makePanel(0xd0e8f8, 2.1, 10, 3.2, [9.5, 4.5, 4], [0, -Math.PI / 2.2, 0]);
+  // Subtle cantaloupe ember horizon accent
+  makePanel(COLORS.ember, 0.9, 8, 2.0, [2, 2.2, -10], [0, 0, 0]);
 
   const rt = pmrem.fromScene(envScene, 0.04);
 
   envScene.traverse((obj) => {
-    if (obj.isMesh) {
+    if (obj instanceof THREE.Mesh) {
       obj.geometry.dispose();
-      obj.material.dispose();
+      if (obj.material instanceof THREE.Material) obj.material.dispose();
     }
   });
   pmrem.dispose();
@@ -314,16 +461,15 @@ function buildStudioEnvironment(renderer) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Architectural Studio Stage (Backdrop + Reflective Hairline Grid)          */
+/*  Anti-Aliased GLSL Studio Stage (Gradient Dome + Obsidian Radar Floor)     */
 /* -------------------------------------------------------------------------- */
 
 function createStudioStage() {
   const group = new THREE.Group();
 
-  // Subtle gradient sky dome so the dark stage has luxury depth
   const skyUniforms = {
-    uTopColor: { value: new THREE.Color(0x02070a) },
-    uHorizonColor: { value: new THREE.Color(0x061621) },
+    uTopColor: { value: new THREE.Color(COLORS.bg) },
+    uHorizonColor: { value: new THREE.Color(0x061722) },
     uFireHeat: { value: 0.0 },
   };
   const skyMat = new THREE.ShaderMaterial({
@@ -345,11 +491,11 @@ function createStudioStage() {
       varying vec3 vWorldPos;
       void main() {
         vec3 dir = normalize(vWorldPos);
-        float h = clamp(dir.y * 1.6 + 0.15, 0.0, 1.0);
+        float h = clamp(dir.y * 1.65 + 0.14, 0.0, 1.0);
         vec3 col = mix(uHorizonColor, uTopColor, smoothstep(0.0, 0.72, h));
         float frontGlow = pow(max(0.0, -dir.z), 3.0) * (1.0 - smoothstep(0.0, 0.55, abs(dir.y)));
-        col += vec3(0.01, 0.10, 0.16) * frontGlow * 0.65;
-        col += vec3(0.32, 0.09, 0.03) * frontGlow * uFireHeat * 0.55;
+        col += vec3(0.01, 0.11, 0.18) * frontGlow * 0.72;
+        col += vec3(0.35, 0.10, 0.03) * frontGlow * uFireHeat * 0.58;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -357,26 +503,26 @@ function createStudioStage() {
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(42, 32, 20), skyMat);
   group.add(skyDome);
 
-  // Matte-satin dark obsidian floor disc receiving crisp shadows & specular bounce
+  // Sleek obsidian clearcoat studio floor receiving soft shadows & specular bounce
   const floorGeo = new THREE.CircleGeometry(24, 96);
   floorGeo.rotateX(-Math.PI / 2);
   const floorMat = new THREE.MeshPhysicalMaterial({
     color: COLORS.floor,
-    metalness: 0.35,
-    roughness: 0.42,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.28,
-    reflectivity: 0.65,
+    metalness: 0.38,
+    roughness: 0.38,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.24,
+    reflectivity: 0.72,
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // Screen-space anti-aliased hairline architectural grid + subtle telemetry sweep
+  // Anti-aliased GLSL polar + architectural hairline radar floor shader
   const gridUniforms = {
     uTime: { value: 0 },
-    uMinorColor: { value: new THREE.Color(0x0c2432) },
-    uMajorColor: { value: new THREE.Color(0x164a66) },
+    uMinorColor: { value: new THREE.Color(0x0b2331) },
+    uMajorColor: { value: new THREE.Color(0x164c69) },
     uAccentColor: { value: new THREE.Color(COLORS.brand) },
     uFireHeat: { value: 0.0 },
   };
@@ -408,31 +554,33 @@ function createStudioStage() {
 
       void main() {
         float dist = length(vPos.xz - vec2(0.0, -1.2));
-        float fade = 1.0 - smoothstep(4.5, 16.5, dist);
+        float fade = 1.0 - smoothstep(4.6, 16.5, dist);
         if (fade <= 0.001) discard;
 
-        float minor = gridLine(vPos.xz * 2.0, 0.95) * 0.42;
-        float major = gridLine(vPos.xz * 0.5, 1.25) * 0.85;
+        float minor = gridLine(vPos.xz * 2.0, 0.92) * 0.36;
+        float major = gridLine(vPos.xz * 0.5, 1.2) * 0.80;
 
-        // Precision center forward axis hairline
+        // Forward centerline hairline
         float axisZ = 1.0 - smoothstep(0.0, max(fwidth(vPos.x) * 1.4, 0.012), abs(vPos.x));
-        axisZ *= step(vPos.z, 1.6) * step(-11.0, vPos.z) * 0.42;
+        axisZ *= step(vPos.z, 1.6) * step(-11.5, vPos.z) * 0.44;
 
-        // Subtle architectural range rings centered on rover
+        // Concentric polar range rings + radial spokes
         float r = length(vPos.xz);
-        float ring3 = 1.0 - smoothstep(0.0, max(fwidth(r) * 1.5, 0.018), abs(r - 3.15));
-        float ring6 = 1.0 - smoothstep(0.0, max(fwidth(r) * 1.5, 0.018), abs(r - 6.2));
-        float rings = (ring3 * 0.28 + ring6 * 0.18);
+        float fwR = max(fwidth(r) * 1.45, 0.016);
+        float ring3 = 1.0 - smoothstep(0.0, fwR, abs(r - 3.15));
+        float ring6 = 1.0 - smoothstep(0.0, fwR, abs(r - 6.2));
+        float ring9 = 1.0 - smoothstep(0.0, fwR, abs(r - 9.2));
+        float rings = ring3 * 0.34 + ring6 * 0.22 + ring9 * 0.14;
 
-        // Slow subtle radar pulse wave expanding forward
-        float pulseRadius = mod(uTime * 1.45, 10.5);
-        float pulse = exp(-abs(r - pulseRadius) * 3.8) * 0.22 * step(vPos.z, 0.6);
+        // Soft expanding radar scan sweep ring
+        float pulseRadius = mod(uTime * 1.45, 10.8);
+        float pulse = exp(-abs(r - pulseRadius) * 4.0) * 0.25 * step(vPos.z, 0.7);
 
         vec3 col = uMinorColor * minor + uMajorColor * major;
-        vec3 accent = mix(uAccentColor, vec3(0.99, 0.45, 0.30), uFireHeat * 0.55);
+        vec3 accent = mix(uAccentColor, vec3(0.99, 0.45, 0.30), uFireHeat * 0.58);
         col += accent * (axisZ + rings + pulse);
 
-        float alpha = clamp((minor + major + axisZ + rings + pulse) * fade, 0.0, 0.82);
+        float alpha = clamp((minor + major + axisZ + rings + pulse) * fade, 0.0, 0.84);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -446,163 +594,385 @@ function createStudioStage() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Procedural PyroBot 4WD Rover (Car-Style 4-Wheel Rover)                    */
+/*  Accurate Physical Freenove 4WD + PyroBot Hardware Builder (10× metric)    */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Exact laser-cut Freenove 4WD acrylic deck silhouette from hero-site buildRobot.ts,
+ * scaled 10× (1 world unit = 10 cm) and mapped so -Z is forward.
+ */
+function createFreenoveDeckGeometry(isUpper) {
+  const shape = new THREE.Shape();
+  // After rotateX(-PI/2), shape (x, y) maps to world (x, 0, -y).
+  // buildRobot.ts uses +Z forward -> passing [x * 10, z_robot * 10] puts front at -Z!
+  const pt = (x, zRobot) => [x * 10, zRobot * 10];
+
+  const pts = isUpper
+    ? [
+        pt(-0.056, -0.134),
+        pt(0.056, -0.134),
+        pt(0.074, -0.114),
+        pt(0.074, -0.042),
+        pt(0.068, -0.025),
+        pt(0.068, 0.042),
+        pt(0.074, 0.062),
+        pt(0.074, 0.118),
+        pt(0.058, 0.142),
+        pt(-0.058, 0.142),
+        pt(-0.074, 0.118),
+        pt(-0.074, 0.062),
+        pt(-0.068, 0.042),
+        pt(-0.068, -0.025),
+        pt(-0.074, -0.042),
+        pt(-0.074, -0.114),
+      ]
+    : [
+        pt(-0.058, -0.138),
+        pt(0.058, -0.138),
+        pt(0.076, -0.116),
+        pt(0.076, -0.104),
+        pt(0.058, -0.098),
+        pt(0.058, -0.046),
+        pt(0.076, -0.036),
+        pt(0.076, 0.034),
+        pt(0.058, 0.044),
+        pt(0.058, 0.098),
+        pt(0.084, 0.118),
+        pt(0.084, 0.142),
+        pt(0.064, 0.158),
+        pt(-0.064, 0.158),
+        pt(-0.084, 0.142),
+        pt(-0.084, 0.118),
+        pt(-0.058, 0.098),
+        pt(-0.058, 0.044),
+        pt(-0.076, 0.034),
+        pt(-0.076, -0.036),
+        pt(-0.058, -0.046),
+        pt(-0.058, -0.098),
+        pt(-0.076, -0.104),
+        pt(-0.076, -0.116),
+      ];
+
+  const cornerRadius = 0.052;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n];
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    const vpx = prev[0] - curr[0];
+    const vpy = prev[1] - curr[1];
+    const dp = Math.hypot(vpx, vpy);
+    const vnx = next[0] - curr[0];
+    const vny = next[1] - curr[1];
+    const dn = Math.hypot(vnx, vny);
+    const r = Math.min(cornerRadius, dp * 0.36, dn * 0.36);
+    const ax = curr[0] + (vpx / dp) * r;
+    const ay = curr[1] + (vpy / dp) * r;
+    const bx = curr[0] + (vnx / dn) * r;
+    const by = curr[1] + (vny / dn) * r;
+    if (i === 0) shape.moveTo(ax, ay);
+    else shape.lineTo(ax, ay);
+    shape.quadraticCurveTo(curr[0], curr[1], bx, by);
+  }
+  shape.closePath();
+
+  const addSlot = (cx, czRobot, w, d) => {
+    const hw = w * 5;
+    const hd = d * 5;
+    const sx = cx * 10;
+    const sy = czRobot * 10;
+    const hole = new THREE.Path();
+    hole.moveTo(sx - hw, sy - hd);
+    hole.lineTo(sx + hw, sy - hd);
+    hole.lineTo(sx + hw, sy + hd);
+    hole.lineTo(sx - hw, sy + hd);
+    hole.closePath();
+    shape.holes.push(hole);
+  };
+
+  if (isUpper) {
+    addSlot(0, -0.018, 0.032, 0.018);
+    addSlot(0, 0.084, 0.028, 0.008);
+    for (const sx of [-0.056, 0.056]) {
+      addSlot(sx, 0.054, 0.0052, 0.028);
+      addSlot(sx, -0.046, 0.0052, 0.028);
+    }
+  } else {
+    addSlot(0, -0.018, 0.032, 0.018);
+    addSlot(0, 0.118, 0.034, 0.01);
+    for (const mz of [0.072, -0.074]) {
+      for (const side of [-1, 1]) {
+        addSlot(side * 0.05, mz, 0.0042, 0.018);
+        addSlot(side * 0.038, mz, 0.0042, 0.018);
+      }
+    }
+  }
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.046,
+    bevelEnabled: true,
+    bevelThickness: 0.011,
+    bevelSize: 0.0105,
+    bevelSegments: 2,
+    curveSegments: 5,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+/** Realistic Freenove Ø65mm rubber off-road traction wheel with 5-spoke yellow deep-dish rim & chevron lugs */
 function createWheelAssembly(isLeft, mats) {
   const wheelGroup = new THREE.Group();
+  const tireRadius = WHEEL_RADIUS;
+  const tireWidth = 0.32;
+  const sideSign = isLeft ? -1 : 1;
 
-  const tireRadius = 0.46;
-  const tireWidth = 0.38;
-
-  // Main rubber carcass (oriented along X axle)
-  const tireGeo = new THREE.CylinderGeometry(tireRadius, tireRadius, tireWidth, 28);
+  // Rounded rubber off-road tire carcass
+  const tireGeo = new THREE.CylinderGeometry(tireRadius - 0.014, tireRadius - 0.014, tireWidth, 32);
   tireGeo.rotateZ(Math.PI / 2);
   const tire = new THREE.Mesh(tireGeo, mats.rubber);
   tire.castShadow = true;
   tire.receiveShadow = true;
   wheelGroup.add(tire);
 
-  // Subtle chamfered tire shoulders
-  const shoulderGeo = new THREE.TorusGeometry(tireRadius - 0.03, 0.04, 10, 28);
+  const shoulderGeo = new THREE.TorusGeometry(tireRadius - 0.035, 0.032, 10, 32);
   shoulderGeo.rotateY(Math.PI / 2);
   const shOuter = new THREE.Mesh(shoulderGeo, mats.rubber);
-  shOuter.position.x = (isLeft ? -1 : 1) * (tireWidth * 0.46);
+  shOuter.position.x = sideSign * (tireWidth * 0.44);
   const shInner = shOuter.clone();
   shInner.position.x = -shOuter.position.x;
   wheelGroup.add(shOuter, shInner);
 
-  // 16 grooved directional rubber tread lugs so spin speed is unmistakable
-  const lugCount = 16;
-  const lugGeo = new THREE.BoxGeometry(tireWidth * 0.88, 0.055, 0.075);
+  // 24 staggered chevron rubber tread lugs batched into ONE InstancedMesh per wheel
+  const lugCount = 24;
+  const lugGeo = new THREE.BoxGeometry(0.124, 0.028, 0.052);
+  const lugsInst = new THREE.InstancedMesh(lugGeo, mats.tread, lugCount * 2);
+  const dummy = new THREE.Object3D();
+  const lugOrbit = tireRadius - 0.012;
+  let idx = 0;
   for (let i = 0; i < lugCount; i++) {
-    const angle = (i / lugCount) * Math.PI * 2;
-    const lug = new THREE.Mesh(lugGeo, mats.tread);
-    lug.position.set(
-      0,
-      Math.cos(angle) * (tireRadius + 0.012),
-      Math.sin(angle) * (tireRadius + 0.012)
-    );
-    lug.rotation.x = angle;
-    lug.castShadow = true;
-    wheelGroup.add(lug);
+    const aL = (i / lugCount) * Math.PI * 2;
+    const aR = aL + Math.PI / lugCount;
+
+    dummy.position.set(-0.074, Math.cos(aL) * lugOrbit, Math.sin(aL) * lugOrbit);
+    dummy.rotation.set(aL, 0.26, 0);
+    dummy.updateMatrix();
+    lugsInst.setMatrixAt(idx++, dummy.matrix);
+
+    dummy.position.set(0.074, Math.cos(aR) * lugOrbit, Math.sin(aR) * lugOrbit);
+    dummy.rotation.set(aR, -0.26, 0);
+    dummy.updateMatrix();
+    lugsInst.setMatrixAt(idx++, dummy.matrix);
   }
+  lugsInst.instanceMatrix.needsUpdate = true;
+  lugsInst.castShadow = true;
+  wheelGroup.add(lugsInst);
 
-  // Deep-dish anodized alloy rim barrel
-  const rimGeo = new THREE.CylinderGeometry(tireRadius * 0.64, tireRadius * 0.64, tireWidth * 1.03, 24);
-  rimGeo.rotateZ(Math.PI / 2);
-  const rim = new THREE.Mesh(rimGeo, mats.gunmetal);
-  wheelGroup.add(rim);
+  // Bright Freenove yellow deep-dish rim barrel + outer beveled flange
+  const rimBarrelGeo = new THREE.CylinderGeometry(0.222, 0.222, tireWidth * 0.96, 28, 1, true);
+  rimBarrelGeo.rotateZ(Math.PI / 2);
+  wheelGroup.add(new THREE.Mesh(rimBarrelGeo, mats.freenoveYellow));
 
-  const sideSign = isLeft ? -1 : 1;
+  const rimLipGeo = new THREE.TorusGeometry(0.214, 0.016, 10, 28);
+  rimLipGeo.rotateY(Math.PI / 2);
+  const outerLip = new THREE.Mesh(rimLipGeo, mats.freenoveYellow);
+  outerLip.position.x = sideSign * (tireWidth * 0.47);
+  const innerLip = outerLip.clone();
+  innerLip.position.x = -outerLip.position.x;
+  wheelGroup.add(outerLip, innerLip);
 
-  // Machined brushed-silver outer rim lip
-  const lipGeo = new THREE.TorusGeometry(tireRadius * 0.62, 0.024, 10, 28);
-  lipGeo.rotateY(Math.PI / 2);
-  const lip = new THREE.Mesh(lipGeo, mats.machinedSilver);
-  lip.position.x = sideSign * (tireWidth * 0.51);
-  wheelGroup.add(lip);
+  // Shaded recessed dark inner dish creating deep open-window contrast behind the 5 spokes
+  const innerDishGeo = new THREE.CylinderGeometry(0.205, 0.205, 0.025, 24);
+  innerDishGeo.rotateZ(Math.PI / 2);
+  const innerDish = new THREE.Mesh(innerDishGeo, mats.darkArmor);
+  innerDish.position.x = -sideSign * 0.075;
+  wheelGroup.add(innerDish);
 
-  // 5 sculpted machined spokes
-  const spokeGeo = new THREE.BoxGeometry(0.045, tireRadius * 0.54, 0.068);
+  // 5 flared-root Freenove yellow star spokes
+  const spokeShape = new THREE.Shape();
+  spokeShape.moveTo(-0.036, 0.068);
+  spokeShape.lineTo(0.036, 0.068);
+  spokeShape.lineTo(0.029, 0.136);
+  spokeShape.lineTo(0.025, 0.208);
+  spokeShape.lineTo(-0.025, 0.208);
+  spokeShape.lineTo(-0.029, 0.136);
+  spokeShape.closePath();
+  const spokeGeo = new THREE.ExtrudeGeometry(spokeShape, {
+    depth: 0.044,
+    bevelEnabled: true,
+    bevelThickness: 0.005,
+    bevelSize: 0.004,
+    bevelSegments: 1,
+  });
+  spokeGeo.translate(0, 0, -0.022);
+  spokeGeo.rotateY(Math.PI / 2);
+
   for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const spoke = new THREE.Mesh(spokeGeo, mats.titanium);
-    spoke.position.set(
-      sideSign * (tireWidth * 0.47),
-      Math.cos(a) * (tireRadius * 0.28),
-      Math.sin(a) * (tireRadius * 0.28)
-    );
-    spoke.rotation.x = a;
+    const spoke = new THREE.Mesh(spokeGeo, mats.freenoveYellow);
+    spoke.position.x = sideSign * 0.02;
+    spoke.rotation.x = (i * Math.PI * 2) / 5;
     wheelGroup.add(spoke);
   }
 
-  // Electric-blue anodized center-lock hub cap
-  const capGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.08, 12);
-  capGeo.rotateZ(Math.PI / 2);
-  const cap = new THREE.Mesh(capGeo, mats.brandAnodized);
-  cap.position.x = sideSign * (tireWidth * 0.51);
-  wheelGroup.add(cap);
+  // Yellow central hub boss + white nylon D-shaft tip + machined stainless hex axle locknut
+  const hubBossGeo = new THREE.CylinderGeometry(0.074, 0.078, 0.168, 20);
+  hubBossGeo.rotateZ(Math.PI / 2);
+  const hubBoss = new THREE.Mesh(hubBossGeo, mats.freenoveYellow);
+  hubBoss.position.x = sideSign * 0.022;
+  wheelGroup.add(hubBoss);
+
+  const dShaftTipGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.19, 12);
+  dShaftTipGeo.rotateZ(Math.PI / 2);
+  const dShaftTip = new THREE.Mesh(dShaftTipGeo, mats.whiteNylon);
+  dShaftTip.position.x = sideSign * 0.028;
+  wheelGroup.add(dShaftTip);
+
+  const hexNutGeo = new THREE.CylinderGeometry(0.035, 0.036, 0.032, 6);
+  hexNutGeo.rotateZ(Math.PI / 2);
+  const hexNut = new THREE.Mesh(hexNutGeo, mats.machinedSilver);
+  hexNut.position.x = sideSign * 0.125;
+  wheelGroup.add(hexNut);
 
   return wheelGroup;
 }
 
 function createPyroBotRover() {
   const root = new THREE.Group();
-  const bodyGroup = new THREE.Group(); // Allows subtle suspension pitch/roll
+  const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  const carbonTex = createCarbonTexture();
+  const carbonTex = createCarbonTextures();
+  const contactTex = createContactShadowTexture();
   const pcbTex = createUnoQPcbTexture();
+  const matrixTex = createUnoQMatrixTexture();
   const blanketTex = createFireBlanketTexture();
+  const estopCollarTex = createEstopCollarTexture();
 
   const mats = {
-    carbon: new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      map: carbonTex,
-      metalness: 0.32,
-      roughness: 0.36,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.22,
+    acrylicDeck: new THREE.MeshPhysicalMaterial({
+      color: 0x101822,
+      map: carbonTex.map,
+      bumpMap: carbonTex.bumpMap,
+      bumpScale: 0.006,
+      roughnessMap: carbonTex.roughnessMap,
+      metalness: 0.18,
+      roughness: 0.24,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.08,
+      reflectivity: 0.9,
+    }),
+    acrylicEdge: new THREE.MeshStandardMaterial({
+      color: 0x647d9c,
+      emissive: new THREE.Color(0x1e3048),
+      emissiveIntensity: 0.24,
+      metalness: 0.35,
+      roughness: 0.12,
     }),
     gunmetal: new THREE.MeshStandardMaterial({
       color: COLORS.gunmetal,
-      metalness: 0.82,
-      roughness: 0.32,
+      metalness: 0.84,
+      roughness: 0.3,
     }),
     darkArmor: new THREE.MeshStandardMaterial({
-      color: 0x0e1820,
+      color: 0x0d151d,
       metalness: 0.72,
-      roughness: 0.38,
+      roughness: 0.36,
     }),
     titanium: new THREE.MeshStandardMaterial({
       color: COLORS.titanium,
       metalness: 0.88,
-      roughness: 0.26,
+      roughness: 0.24,
     }),
     machinedSilver: new THREE.MeshStandardMaterial({
       color: COLORS.silver,
-      metalness: 0.94,
-      roughness: 0.18,
+      metalness: 0.95,
+      roughness: 0.16,
     }),
-    copper: new THREE.MeshStandardMaterial({
-      color: 0xc97b4b,
-      metalness: 0.9,
-      roughness: 0.25,
+    brass: new THREE.MeshStandardMaterial({
+      color: COLORS.brass,
+      metalness: 0.92,
+      roughness: 0.22,
     }),
+    freenoveYellow: new THREE.MeshStandardMaterial({
+      color: COLORS.freenoveYellow,
+      metalness: 0.12,
+      roughness: 0.34,
+    }),
+    whiteNylon: new THREE.MeshStandardMaterial({
+      color: 0xeaf0f5,
+      metalness: 0.04,
+      roughness: 0.48,
+    }),
+    batteryBlue: new THREE.MeshStandardMaterial({
+      color: COLORS.batteryBlue,
+      metalness: 0.38,
+      roughness: 0.28,
+    }),
+    shieldPcb: new THREE.MeshStandardMaterial({
+      color: 0x0a2e24,
+      metalness: 0.24,
+      roughness: 0.44,
+    }),
+    safetyYellow: new THREE.MeshStandardMaterial({
+      color: COLORS.safetyYellow,
+      metalness: 0.14,
+      roughness: 0.32,
+    }),
+    estopCollar: new THREE.MeshStandardMaterial({
+      map: estopCollarTex,
+      metalness: 0.12,
+      roughness: 0.35,
+    }),
+    estopCrimson: new THREE.MeshPhysicalMaterial({
+      color: COLORS.estopCrimson,
+      metalness: 0.12,
+      roughness: 0.22,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+    }),
+    wireRed: new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.55 }),
+    wireBlack: new THREE.MeshStandardMaterial({ color: 0x161c22, roughness: 0.6 }),
     brandAnodized: new THREE.MeshStandardMaterial({
       color: COLORS.brand,
-      metalness: 0.78,
-      roughness: 0.25,
+      metalness: 0.8,
+      roughness: 0.24,
     }),
     rubber: new THREE.MeshStandardMaterial({
-      color: 0x0d1216,
-      metalness: 0.08,
+      color: 0x0d1217,
+      metalness: 0.06,
       roughness: 0.88,
     }),
     tread: new THREE.MeshStandardMaterial({
-      color: 0x141b21,
-      metalness: 0.06,
+      color: 0x151d24,
+      metalness: 0.05,
       roughness: 0.92,
     }),
     pcb: new THREE.MeshStandardMaterial({
       map: pcbTex,
-      metalness: 0.25,
-      roughness: 0.42,
+      metalness: 0.24,
+      roughness: 0.4,
+    }),
+    unoMatrix: new THREE.MeshStandardMaterial({
+      color: COLORS.brand,
+      emissive: new THREE.Color(COLORS.brand),
+      emissiveMap: matrixTex,
+      emissiveIntensity: 2.2,
+      roughness: 0.25,
     }),
     lensGlass: new THREE.MeshPhysicalMaterial({
-      color: 0x0a2538,
-      metalness: 0.15,
-      roughness: 0.05,
+      color: 0x072036,
+      metalness: 0.16,
+      roughness: 0.03,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
+      clearcoatRoughness: 0.03,
+      ior: 1.52,
       reflectivity: 1.0,
     }),
     ledBar: new THREE.MeshStandardMaterial({
       color: COLORS.brand,
       emissive: new THREE.Color(COLORS.brand),
-      emissiveIntensity: 3.0,
-      roughness: 0.15,
+      emissiveIntensity: 3.1,
+      roughness: 0.16,
       metalness: 0.1,
     }),
     statusLed: new THREE.MeshStandardMaterial({
@@ -613,266 +983,490 @@ function createPyroBotRover() {
     }),
     blanket: new THREE.MeshStandardMaterial({
       map: blanketTex,
-      metalness: 0.28,
-      roughness: 0.52,
+      metalness: 0.2,
+      roughness: 0.56,
       side: THREE.DoubleSide,
     }),
   };
 
-  /* ---- 1. Lower Armored Skid Tub & Chamfered Chassis Deck ---- */
-  // Chamfered 2D chassis footprint extruded cleanly along Y
-  const deckShape = new THREE.Shape();
-  const hw = 0.94;
-  const frontZ = 1.38; // shape Y maps to -Z after rotateX(-PI/2)
-  const rearZ = -1.48;
-  deckShape.moveTo(-hw + 0.28, frontZ);
-  deckShape.lineTo(hw - 0.28, frontZ);
-  deckShape.lineTo(hw, frontZ - 0.34);
-  deckShape.lineTo(hw, rearZ + 0.28);
-  deckShape.lineTo(hw - 0.24, rearZ);
-  deckShape.lineTo(-hw + 0.24, rearZ);
-  deckShape.lineTo(-hw, rearZ + 0.28);
-  deckShape.lineTo(-hw, frontZ - 0.34);
-  deckShape.closePath();
+  // Grounded contact AO shadow disc under the Freenove 4WD wheelbase
+  const aoDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.3, 3.85),
+    new THREE.MeshBasicMaterial({
+      map: contactTex,
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    }),
+  );
+  aoDisc.rotation.x = -Math.PI / 2;
+  aoDisc.position.set(0, 0.009, 0.02);
+  root.add(aoDisc);
 
-  const lowerTubGeo = new THREE.ExtrudeGeometry(deckShape, {
-    depth: 0.32,
-    bevelEnabled: true,
-    bevelThickness: 0.06,
-    bevelSize: 0.05,
-    bevelSegments: 3,
-  });
-  lowerTubGeo.rotateX(-Math.PI / 2);
-  const lowerTub = new THREE.Mesh(lowerTubGeo, mats.darkArmor);
-  lowerTub.position.y = 0.42;
-  lowerTub.castShadow = true;
-  lowerTub.receiveShadow = true;
-  bodyGroup.add(lowerTub);
+  /* ---- 1. Two-Deck Laser-Cut Smoked Acrylic Freenove 4WD Chassis ---- */
+  const lowerDeck = new THREE.Mesh(createFreenoveDeckGeometry(false), [mats.acrylicDeck, mats.acrylicEdge]);
+  lowerDeck.position.y = 0.62;
+  lowerDeck.castShadow = true;
+  lowerDeck.receiveShadow = true;
+  bodyGroup.add(lowerDeck);
 
-  // Upper machined carbon armor deck plate
-  const upperDeckGeo = new THREE.ExtrudeGeometry(deckShape, {
-    depth: 0.1,
-    bevelEnabled: true,
-    bevelThickness: 0.035,
-    bevelSize: 0.03,
-    bevelSegments: 2,
-  });
-  upperDeckGeo.rotateX(-Math.PI / 2);
-  const upperDeck = new THREE.Mesh(upperDeckGeo, mats.carbon);
-  upperDeck.scale.set(0.95, 1, 0.96);
-  upperDeck.position.y = 0.80;
+  const upperDeck = new THREE.Mesh(createFreenoveDeckGeometry(true), [mats.acrylicDeck, mats.acrylicEdge]);
+  upperDeck.position.y = 1.28;
   upperDeck.castShadow = true;
   upperDeck.receiveShadow = true;
   bodyGroup.add(upperDeck);
 
-  // Sculpted angled side armor fairings & brushed titanium accent rails
-  for (const sx of [-1, 1]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 1.92), mats.titanium);
-    rail.position.set(sx * 0.97, 0.68, 0.04);
-    rail.castShadow = true;
-    bodyGroup.add(rail);
-
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 1.65), mats.brandAnodized);
-    trim.position.set(sx * 1.01, 0.68, 0.04);
-    bodyGroup.add(trim);
+  // Under-chassis dark anodized motor cross-cradles clamping TT motors to lower deck
+  for (const cz of [-0.64, 0.66]) {
+    const crossWeb = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.12, 0.24), mats.darkArmor);
+    crossWeb.position.set(0, 0.52, cz);
+    bodyGroup.add(crossWeb);
   }
 
-  // Front armored bash bumper + chamfered bull-bar guards
-  const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.18, 0.22), mats.gunmetal);
-  bumper.position.set(0, 0.56, -1.42);
-  bumper.castShadow = true;
-  bodyGroup.add(bumper);
+  /* ---- 2. 6× Knurled Brass Hex Standoffs + M3 Stainless Washers & Cap Screws ---- */
+  const standoffCoords = [
+    [-0.62, -0.95],
+    [0.62, -0.95],
+    [-0.66, 0.05],
+    [0.66, 0.05],
+    [-0.58, 1.06],
+    [0.58, 1.06],
+  ];
+  const hexPillarGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.604, 6);
+  const knurlBandGeo = new THREE.CylinderGeometry(0.044, 0.044, 0.145, 16);
+  const washerGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.012, 16);
+  const m3CapGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.022, 12);
 
-  for (const sx of [-1, 1]) {
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.22), mats.gunmetal);
-    cheek.position.set(sx * 0.84, 0.56, -1.32);
-    cheek.rotation.y = sx * -0.52;
-    cheek.castShadow = true;
-    bodyGroup.add(cheek);
+  for (const [sx, sz] of standoffCoords) {
+    const pillar = new THREE.Mesh(hexPillarGeo, mats.brass);
+    pillar.position.set(sx, 0.973, sz);
+    pillar.castShadow = true;
+    bodyGroup.add(pillar);
+
+    const knurl = new THREE.Mesh(knurlBandGeo, mats.brass);
+    knurl.position.set(sx, 0.973, sz);
+    bodyGroup.add(knurl);
+
+    for (const wy of [0.68, 1.266]) {
+      const w = new THREE.Mesh(washerGeo, mats.machinedSilver);
+      w.position.set(sx, wy, sz);
+      bodyGroup.add(w);
+    }
+
+    const cap = new THREE.Mesh(m3CapGeo, mats.machinedSilver);
+    cap.position.set(sx, 1.34, sz);
+    bodyGroup.add(cap);
   }
 
-  /* ---- 2. Electric-Blue #0297DE Front LED Light Bar ---- */
-  const visorHousing = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.13, 0.14), mats.darkArmor);
-  visorHousing.position.set(0, 0.77, -1.34);
-  bodyGroup.add(visorHousing);
+  /* ---- 3. 4× Iconic Yellow TT Geared DC Motors Inside Chassis ---- */
+  const motorSpecs = [
+    { x: -0.66, z: -0.72, side: -1, front: 1 },
+    { x: 0.66, z: -0.72, side: 1, front: 1 },
+    { x: -0.66, z: 0.74, side: -1, front: -1 },
+    { x: 0.66, z: 0.74, side: 1, front: -1 },
+  ];
+  const ttBoxGeo = new THREE.BoxGeometry(0.224, 0.228, 0.56);
+  const ttCanGeo = new THREE.CylinderGeometry(0.098, 0.098, 0.28, 20);
+  ttCanGeo.rotateX(Math.PI / 2);
+  const ttAxleGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.46, 12);
+  ttAxleGeo.rotateZ(Math.PI / 2);
+  const ttBracketGeo = new THREE.BoxGeometry(0.042, 0.41, 0.24);
+  const ttWireGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.19, 8);
 
-  const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.055, 0.05), mats.ledBar);
-  ledStrip.position.set(0, 0.77, -1.40);
+  for (const m of motorSpecs) {
+    const mg = new THREE.Group();
+    mg.position.set(m.x, WHEEL_RADIUS, m.z);
+
+    // Yellow TT gearbox body extending inward toward chassis center
+    const box = new THREE.Mesh(ttBoxGeo, mats.freenoveYellow);
+    box.position.set(0, 0, m.front * 0.12);
+    box.castShadow = true;
+    mg.add(box);
+
+    // Cylindrical brushed DC motor can + dark endbell
+    const can = new THREE.Mesh(ttCanGeo, mats.gunmetal);
+    can.position.set(0, 0, m.front * 0.48);
+    mg.add(can);
+
+    // White nylon double-flat D-shaft coupling gearbox to wheel hub
+    const axle = new THREE.Mesh(ttAxleGeo, mats.whiteNylon);
+    axle.position.set(m.side * 0.21, 0, 0);
+    mg.add(axle);
+
+    // Vertical dark anodized T-bracket bolting gearbox up to lower acrylic deck
+    const bracket = new THREE.Mesh(ttBracketGeo, mats.darkArmor);
+    bracket.position.set(-m.side * 0.13, 0.145, 0);
+    mg.add(bracket);
+
+    // Red & black motor wire stubs
+    const wr = new THREE.Mesh(ttWireGeo, mats.wireRed);
+    wr.position.set(-m.side * 0.055, 0.13, m.front * 0.58);
+    const wb = new THREE.Mesh(ttWireGeo, mats.wireBlack);
+    wb.position.set(-m.side * 0.01, 0.13, m.front * 0.58);
+    mg.add(wr, wb);
+
+    bodyGroup.add(mg);
+  }
+
+  /* ---- 4. Mid-Bay Electronics: Freenove Expansion Shield + Dual 18650 Battery Pack ---- */
+  // Freenove 4WD motor driver shield seated on lower deck (front-mid bay)
+  const shieldGroup = new THREE.Group();
+  shieldGroup.position.set(0, 0.72, -0.14);
+  bodyGroup.add(shieldGroup);
+
+  const shieldPcb = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.032, 0.94), mats.shieldPcb);
+  shieldPcb.castShadow = true;
+  shieldGroup.add(shieldPcb);
+
+  const driverSink = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.22), mats.machinedSilver);
+  driverSink.position.set(0.16, 0.09, -0.12);
+  shieldGroup.add(driverSink);
+
+  for (const tx of [-0.36, 0.36]) {
+    const termBlock = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.32), mats.brandAnodized);
+    termBlock.position.set(tx, 0.065, -0.04);
+    shieldGroup.add(termBlock);
+  }
+
+  // Dual 18650 blue-wrapped Li-ion battery pack seated on rear lower deck (z = +0.72)
+  const batGroup = new THREE.Group();
+  batGroup.position.set(0, 0.68, 0.72);
+  bodyGroup.add(batGroup);
+
+  const batTray = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.08, 0.5), mats.darkArmor);
+  batTray.position.y = 0.04;
+  batGroup.add(batTray);
+
+  for (const ex of [-0.42, 0.42]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.24, 0.49), mats.darkArmor);
+    wall.position.set(ex, 0.12, 0);
+    batGroup.add(wall);
+  }
+
+  const cellGeo = new THREE.CylinderGeometry(0.102, 0.102, 0.74, 24);
+  cellGeo.rotateZ(Math.PI / 2);
+  const posCapGeo = new THREE.CylinderGeometry(0.052, 0.054, 0.032, 16);
+  posCapGeo.rotateZ(Math.PI / 2);
+
+  for (const [cz, pol] of [
+    [-0.125, 1],
+    [0.125, -1],
+  ]) {
+    const cell = new THREE.Mesh(cellGeo, mats.batteryBlue);
+    cell.position.set(0, 0.145, cz);
+    cell.castShadow = true;
+    batGroup.add(cell);
+
+    const cap = new THREE.Mesh(posCapGeo, mats.machinedSilver);
+    cap.position.set(pol * 0.385, 0.145, cz);
+    batGroup.add(cap);
+  }
+
+  // White JST-XH 2-pin battery plug
+  const jstPlug = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.068, 0.086), mats.whiteNylon);
+  jstPlug.position.set(0.185, 0.1, -0.34);
+  batGroup.add(jstPlug);
+
+  /* ---- 5. Front 8-LED Addressable RGB Light Bar (Flush with Lower Front Bumper) ---- */
+  const rgbShroud = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.135, 0.065), mats.darkArmor);
+  rgbShroud.position.set(0, 0.64, -1.56);
+  bodyGroup.add(rgbShroud);
+
+  for (const ex of [-0.6, 0.6]) {
+    const clip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.14, 0.075), mats.machinedSilver);
+    clip.position.set(ex, 0.64, -1.57);
+    bodyGroup.add(clip);
+  }
+
+  // 8 individual WS2812B LED dies behind a continuous luminous diffuser bar
+  const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.075, 0.032), mats.ledBar);
+  ledStrip.position.set(0, 0.64, -1.592);
   bodyGroup.add(ledStrip);
 
-  // Subtle additive halo glow bar
   const ledHaloMat = new THREE.MeshBasicMaterial({
     color: COLORS.brand,
     transparent: true,
-    opacity: 0.38,
+    opacity: 0.42,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const ledHalo = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 0.22), ledHaloMat);
-  ledHalo.position.set(0, 0.77, -1.435);
+  const ledHalo = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.22), ledHaloMat);
+  ledHalo.position.set(0, 0.64, -1.62);
   ledHalo.rotation.y = Math.PI;
   bodyGroup.add(ledHalo);
 
-  // Front accent point light casting cool cyan glow on the floor directly ahead
-  const headlight = new THREE.PointLight(COLORS.brand, 1.35, 4.2, 1.8);
-  headlight.position.set(0, 0.65, -1.68);
+  const headlight = new THREE.PointLight(COLORS.brand, 1.45, 4.4, 1.8);
+  headlight.position.set(0, 0.66, -1.85);
   bodyGroup.add(headlight);
 
-  /* ---- 3. Dual Front Camera Turret (Logitech C925e Optics) ---- */
-  const turretGroup = new THREE.Group();
-  turretGroup.position.set(0, 0.94, -1.08);
-  bodyGroup.add(turretGroup);
+  /* ---- 6. Front Logitech C925e Webcam Bar + HC-SR04 Ultrasonic + 65° FOV Wedge ---- */
+  const camGroup = new THREE.Group();
+  camGroup.position.set(0, 0.88, -1.44);
+  bodyGroup.add(camGroup);
 
-  // Machined CNC gimbal pedestal
-  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.18, 16), mats.gunmetal);
-  pedestal.position.y = 0.09;
-  pedestal.castShadow = true;
-  turretGroup.add(pedestal);
-
-  // Logitech C925e panoramic webcam bar body
-  const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.24, 0.26), mats.darkArmor);
-  camBody.position.set(0, 0.28, 0);
-  camBody.castShadow = true;
-  turretGroup.add(camBody);
-
-  // Brushed aluminum top faceplate trim
-  const camTop = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.03, 0.22), mats.titanium);
-  camTop.position.set(0, 0.405, 0);
-  turretGroup.add(camTop);
-
-  // Dual recessed optical lenses (primary C925e HD optic + secondary depth/thermal optic)
-  for (const lx of [-0.17, 0.17]) {
-    const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.094, 0.06, 24), mats.machinedSilver);
-    bezel.rotation.x = Math.PI / 2;
-    bezel.position.set(lx, 0.28, -0.145);
-    turretGroup.add(bezel);
-
-    const innerBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.05, 20), mats.darkArmor);
-    innerBarrel.rotation.x = Math.PI / 2;
-    innerBarrel.position.set(lx, 0.28, -0.155);
-    turretGroup.add(innerBarrel);
-
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), mats.lensGlass);
-    glass.rotation.x = -Math.PI / 2;
-    glass.position.set(lx, 0.28, -0.148);
-    turretGroup.add(glass);
+  // CNC side yoke bracket bolted to front lower deck
+  const camBaseFoot = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.035, 0.18), mats.darkArmor);
+  camBaseFoot.position.set(0, -0.2, 0.02);
+  camGroup.add(camBaseFoot);
+  for (const px of [-0.25, 0.25]) {
+    const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.22, 0.13), mats.darkArmor);
+    yoke.position.set(px, -0.09, 0.0);
+    camGroup.add(yoke);
   }
 
-  // Tiny camera active LED indicator
-  const camLedMat = new THREE.MeshStandardMaterial({
-    color: COLORS.brandBright,
-    emissive: new THREE.Color(COLORS.brandBright),
-    emissiveIntensity: 2.5,
-  });
-  const camLed = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 10), camLedMat);
-  camLed.position.set(0.36, 0.32, -0.135);
-  turretGroup.add(camLed);
+  // Logitech C925e panoramic matte-dark webcam bar + brushed aluminum top accent
+  const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.23, 0.24), mats.darkArmor);
+  camBody.castShadow = true;
+  camGroup.add(camBody);
 
-  // Subtle architectural camera 65° HFOV floor projection hairlines
-  const fovPts = [];
+  const camTopPlate = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.026, 0.2), mats.titanium);
+  camTopPlate.position.y = 0.12;
+  camGroup.add(camTopPlate);
+
+  // Recessed multi-element central HD optical lens + machined silver bezel + status ring
+  const lensRingMat = new THREE.MeshStandardMaterial({
+    color: COLORS.brand,
+    emissive: new THREE.Color(COLORS.brand),
+    emissiveIntensity: 2.2,
+    roughness: 0.2,
+  });
+
+  const camBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.098, 0.075, 28), mats.machinedSilver);
+  camBezel.rotation.x = Math.PI / 2;
+  camBezel.position.set(0, 0, -0.145);
+  camGroup.add(camBezel);
+
+  const camBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.06, 24), mats.darkArmor);
+  camBarrel.rotation.x = Math.PI / 2;
+  camBarrel.position.set(0, 0, -0.155);
+  camGroup.add(camBarrel);
+
+  const camGlass = new THREE.Mesh(
+    new THREE.SphereGeometry(0.066, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    mats.lensGlass,
+  );
+  camGlass.rotation.x = -Math.PI / 2;
+  camGlass.position.set(0, 0, -0.148);
+  camGroup.add(camGlass);
+
+  const camStatusRing = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.01, 10, 28), lensRingMat);
+  camStatusRing.position.set(0, 0, -0.178);
+  camGroup.add(camStatusRing);
+
+  // Twin side stereo microphone grilles + active LED
+  for (const mx of [-0.3, 0.3]) {
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.02), mats.gunmetal);
+    grille.position.set(mx, 0, -0.118);
+    camGroup.add(grille);
+  }
+  const camActiveLed = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 10), mats.statusLed);
+  camActiveLed.position.set(0.39, 0.06, -0.125);
+  camGroup.add(camActiveLed);
+
+  // Compact HC-SR04 twin-barrel ultrasonic rangefinder mounted on front upper deck edge
+  const usGroup = new THREE.Group();
+  usGroup.position.set(0, 1.46, -1.28);
+  bodyGroup.add(usGroup);
+
+  const usPcb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.03), mats.brandAnodized);
+  usGroup.add(usPcb);
+  const usBarrelGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.14, 20);
+  usBarrelGeo.rotateX(Math.PI / 2);
+  for (const ux of [-0.16, 0.16]) {
+    const barrel = new THREE.Mesh(usBarrelGeo, mats.machinedSilver);
+    barrel.position.set(ux, 0, -0.075);
+    usGroup.add(barrel);
+  }
+
+  // Translucent 65° FOV floor projection wedge + precision edge hairlines
   const halfFov = THREE.MathUtils.degToRad(32.5);
   const fovLen = 6.2;
-  const originX = 0;
-  const originZ = -1.25;
-  fovPts.push(new THREE.Vector3(originX, 0.02, originZ));
-  fovPts.push(new THREE.Vector3(-Math.sin(halfFov) * fovLen, 0.02, originZ - Math.cos(halfFov) * fovLen));
-  fovPts.push(new THREE.Vector3(originX, 0.02, originZ));
-  fovPts.push(new THREE.Vector3(Math.sin(halfFov) * fovLen, 0.02, originZ - Math.cos(halfFov) * fovLen));
-  const fovGeo = new THREE.BufferGeometry().setFromPoints(fovPts);
-  const fovMat = new THREE.LineBasicMaterial({
-    color: COLORS.brand,
-    transparent: true,
-    opacity: 0.2,
-  });
-  const fovLines = new THREE.LineSegments(fovGeo, fovMat);
-  root.add(fovLines);
+  const originZ = -1.55;
 
-  /* ---- 4. Top-Mounted Qualcomm Arduino UNO Q Dark-Teal PCB ---- */
+  const fovUniforms = {
+    uColor: { value: new THREE.Color(COLORS.brand) },
+    uTime: { value: 0 },
+  };
+  const wedgeGeo = new THREE.BufferGeometry();
+  const wedgeVerts = new Float32Array([
+    0, 0.014, originZ,
+    -Math.sin(halfFov) * fovLen, 0.014, originZ - Math.cos(halfFov) * fovLen,
+    Math.sin(halfFov) * fovLen, 0.014, originZ - Math.cos(halfFov) * fovLen,
+  ]);
+  const wedgeUvs = new Float32Array([0.5, 0.0, 0.0, 1.0, 1.0, 1.0]);
+  wedgeGeo.setAttribute("position", new THREE.BufferAttribute(wedgeVerts, 3));
+  wedgeGeo.setAttribute("uv", new THREE.BufferAttribute(wedgeUvs, 2));
+  const wedgeMat = new THREE.ShaderMaterial({
+    uniforms: fovUniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float distFade = (1.0 - smoothstep(0.05, 1.0, vUv.y)) * smoothstep(0.0, 0.08, vUv.y);
+        float scan = 0.85 + 0.15 * sin(vUv.y * 18.0 - uTime * 2.4);
+        float alpha = distFade * 0.11 * scan;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+  root.add(new THREE.Mesh(wedgeGeo, wedgeMat));
+
+  const fovPts = [
+    new THREE.Vector3(0, 0.018, originZ),
+    new THREE.Vector3(-Math.sin(halfFov) * fovLen, 0.018, originZ - Math.cos(halfFov) * fovLen),
+    new THREE.Vector3(0, 0.018, originZ),
+    new THREE.Vector3(Math.sin(halfFov) * fovLen, 0.018, originZ - Math.cos(halfFov) * fovLen),
+  ];
+  root.add(
+    new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(fovPts),
+      new THREE.LineBasicMaterial({ color: COLORS.brand, transparent: true, opacity: 0.26 }),
+    ),
+  );
+
+  /* ---- 7. Top-Mounted Qualcomm Arduino UNO Q Board + STM32 Headers ---- */
   const unoGroup = new THREE.Group();
-  unoGroup.position.set(0, 0.96, -0.15);
+  unoGroup.position.set(0, 1.43, 0.28);
   bodyGroup.add(unoGroup);
 
-  // 4 brass PCB mounting standoffs
-  const standoffGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.1, 8);
-  for (const sx of [-0.36, 0.36]) {
-    for (const sz of [-0.46, 0.46]) {
-      const st = new THREE.Mesh(standoffGeo, mats.copper);
-      st.position.set(sx, 0.02, sz);
-      unoGroup.add(st);
+  // Recessed anodized riser frame + 4 corner standoffs elevating UNO Q off upper acrylic deck
+  const unoRiserGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.11, 10);
+  for (const sx of [-0.37, 0.37]) {
+    for (const sz of [-0.31, 0.31]) {
+      const r = new THREE.Mesh(unoRiserGeo, mats.brass);
+      r.position.set(sx, -0.055, sz);
+      unoGroup.add(r);
     }
   }
 
-  // Dark-teal Arduino UNO Q board
-  const pcbMesh = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.045, 1.08), mats.pcb);
-  pcbMesh.position.y = 0.08;
+  // Authentic 86mm × 72mm Arduino UNO Q dark-navy/teal PCB
+  const pcbMesh = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.032, 0.72), mats.pcb);
   pcbMesh.castShadow = true;
   pcbMesh.receiveShadow = true;
   unoGroup.add(pcbMesh);
 
-  // Qualcomm metallic heat-spreader (central SoC)
-  const socSpreader = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.065, 0.36), mats.machinedSilver);
-  socSpreader.position.set(0.02, 0.135, -0.02);
-  socSpreader.castShadow = true;
-  unoGroup.add(socSpreader);
-
-  // Micro etched core accent on heat-spreader
-  const socCore = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.015, 0.22), mats.titanium);
-  socCore.position.set(0.02, 0.17, -0.02);
-  unoGroup.add(socCore);
-
-  // STM32U585 companion MCU chip
-  const stmChip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.16), mats.darkArmor);
-  stmChip.position.set(-0.14, 0.118, 0.28);
-  unoGroup.add(stmChip);
-
-  // USB-C port metal shell
-  const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.055, 0.12), mats.machinedSilver);
-  usbc.position.set(0.18, 0.12, 0.49);
-  unoGroup.add(usbc);
-
-  // Dual GPIO female header rails along left & right edges
-  for (const sx of [-0.38, 0.38]) {
-    const hdr = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, 0.78), mats.darkArmor);
-    hdr.position.set(sx, 0.14, 0.02);
-    unoGroup.add(hdr);
+  // ENIG gold perimeter micro-rails along PCB edges
+  for (const ez of [-0.348, 0.348]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.004, 0.006), mats.brass);
+    rail.position.set(0, 0.018, ez);
+    unoGroup.add(rail);
   }
 
-  // Active status LED on UNO Q
-  const statusLed = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 12), mats.statusLed);
-  statusLed.position.set(-0.24, 0.125, -0.34);
-  unoGroup.add(statusLed);
+  // Qualcomm Dragonwing QRB2210 SoC heat-spreader shield + 4 flanking CNC heatsink fins
+  const qrbX = 0.14;
+  const qrbZ = 0.02;
+  const qrbShield = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.042, 0.18), mats.machinedSilver);
+  qrbShield.position.set(qrbX, 0.037, qrbZ);
+  qrbShield.castShadow = true;
+  unoGroup.add(qrbShield);
 
-  /* ---- 5. Suspension Axles & 4 Grooved Wheels ---- */
-  const leftWheels = [];
-  const rightWheels = [];
+  for (const fz of [-0.065, -0.045, 0.045, 0.065]) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.012), mats.gunmetal);
+    fin.position.set(qrbX, 0.072, qrbZ + fz);
+    unoGroup.add(fin);
+  }
 
-  const wheelPositions = [
-    { x: -1.24, y: 0.47, z: -0.84, left: true },
-    { x: -1.24, y: 0.47, z: 0.84, left: true },
-    { x: 1.24, y: 0.47, z: -0.84, left: false },
-    { x: 1.24, y: 0.47, z: 0.84, left: false },
-  ];
+  // Companion STM32U585 RT-MCU chip
+  const stmChip = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.018, 0.1), mats.darkArmor);
+  stmChip.position.set(0.155, 0.025, -0.15);
+  unoGroup.add(stmChip);
 
-  // Cross axles & machined aluminum suspension wishbones
-  for (const az of [-0.84, 0.84]) {
-    const axleShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 2.38, 12), mats.titanium);
-    axleShaft.rotation.z = Math.PI / 2;
-    axleShaft.position.set(0, 0.47, az);
-    root.add(axleShaft);
+  // Glowing 8×13 UNO Q LED Matrix bezel & emissive dot array
+  const matBezel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.045, 0.17), mats.darkArmor);
+  matBezel.position.set(-0.2, 0.035, -0.04);
+  unoGroup.add(matBezel);
 
-    for (const sx of [-1, 1]) {
-      const motorCan = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.36, 14), mats.gunmetal);
-      motorCan.rotation.z = Math.PI / 2;
-      motorCan.position.set(sx * 0.82, 0.47, az);
-      bodyGroup.add(motorCan);
+  const matPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.295, 0.145), mats.unoMatrix);
+  matPanel.rotation.x = -Math.PI / 2;
+  matPanel.position.set(-0.2, 0.06, -0.04);
+  unoGroup.add(matPanel);
 
-      const copperCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.126, 0.126, 0.05, 14), mats.copper);
-      copperCollar.rotation.z = Math.PI / 2;
-      copperCollar.position.set(sx * 0.94, 0.47, az);
-      bodyGroup.add(copperCollar);
+  // Stamped metallic Wi-Fi/BLE RF shield can + USB-C port shell
+  const rfCan = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.028, 0.115), mats.machinedSilver);
+  rfCan.position.set(-0.16, 0.03, 0.185);
+  unoGroup.add(rfCan);
+
+  const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.048, 0.1), mats.machinedSilver);
+  usbc.position.set(-0.4, 0.04, 0.06);
+  unoGroup.add(usbc);
+
+  // Dual UNO / STM32 female GPIO headers with visible gold pins along north & south edges
+  const pinGeo = new THREE.BoxGeometry(0.012, 0.04, 0.012);
+  for (const hz of [-0.31, 0.31]) {
+    const hdr = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.068, 0.048), mats.darkArmor);
+    hdr.position.set(0.02, 0.05, hz);
+    unoGroup.add(hdr);
+
+    for (let p = 0; p < 12; p++) {
+      const pin = new THREE.Mesh(pinGeo, mats.brass);
+      pin.position.set(-0.26 + p * 0.052, 0.09, hz);
+      unoGroup.add(pin);
     }
   }
 
+  const statusLed = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 12), mats.statusLed);
+  statusLed.position.set(0.34, 0.035, -0.18);
+  unoGroup.add(statusLed);
+
+  /* ---- 8. Rear Industrial Red Mushroom E-STOP Switch (z = +1.05) ---- */
+  const estopBase = new THREE.Group();
+  estopBase.position.set(-0.08, 1.33, 1.05);
+  bodyGroup.add(estopBase);
+
+  const estopBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.46), mats.safetyYellow);
+  estopBox.position.y = 0.095;
+  estopBox.castShadow = true;
+  estopBase.add(estopBox);
+
+  const estopCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.235, 0.242, 0.028, 32),
+    [mats.safetyYellow, mats.estopCollar, mats.safetyYellow],
+  );
+  estopCollar.position.y = 0.195;
+  estopBase.add(estopCollar);
+
+  const estopNut = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.04, 24), mats.darkArmor);
+  estopNut.position.y = 0.22;
+  estopBase.add(estopNut);
+
+  const estopCapGroup = new THREE.Group();
+  estopCapGroup.position.set(0, 0.26, 0);
+  estopBase.add(estopCapGroup);
+
+  const estopStem = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.08, 20), mats.machinedSilver);
+  estopStem.position.y = 0.02;
+  estopCapGroup.add(estopStem);
+
+  const estopMushroom = new THREE.Mesh(
+    new THREE.SphereGeometry(0.185, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    mats.estopCrimson,
+  );
+  estopMushroom.scale.set(1, 0.62, 1);
+  estopMushroom.position.y = 0.075;
+  estopMushroom.castShadow = true;
+  estopCapGroup.add(estopMushroom);
+
+  /* ---- 9. 4× Freenove Rubber Traction Wheels ---- */
+  const leftWheels = [];
+  const rightWheels = [];
+  const wheelPositions = [
+    { x: -1.06, y: WHEEL_RADIUS, z: -0.72, left: true },
+    { x: -1.06, y: WHEEL_RADIUS, z: 0.74, left: true },
+    { x: 1.06, y: WHEEL_RADIUS, z: -0.72, left: false },
+    { x: 1.06, y: WHEEL_RADIUS, z: 0.74, left: false },
+  ];
   for (const wp of wheelPositions) {
     const w = createWheelAssembly(wp.left, mats);
     w.position.set(wp.x, wp.y, wp.z);
@@ -881,110 +1475,174 @@ function createPyroBotRover() {
     else rightWheels.push(w);
   }
 
-  /* ---- 6. Single-Servo 180° Straight Fire-Blanket Arm ---- */
-  // Twin rear-mounted CNC gantry uprights rising cleanly behind the UNO Q PCB
-  // and cantilevering slightly to the high-torque servo hinge at z = -0.25, y = 1.46
-  // so 0° stows flat over the rear deck and 180° swings straight forward over the fire!
-  const hingeY = 1.46;
-  const hingeZ = -0.26;
+  /* ---- 10. Exact Single-Servo Straight 180° CNC Fire-Blanket Arm + 14"×14" Blanket ---- */
+  // Mounted on front-center upper deck (exact ARM_SHOULDER_Y = 1.80, ARM_SHOULDER_Z = -0.56)
+  const shoulderY = 1.8;
+  const shoulderZ = -0.56;
 
-  for (const sx of [-1, 1]) {
-    const baseFoot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.36), mats.gunmetal);
-    baseFoot.position.set(sx * 0.64, 0.95, 0.92);
-    bodyGroup.add(baseFoot);
+  // Circular CNC rotary turret base bolted to upper acrylic deck
+  const turretBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.13, 28), mats.gunmetal);
+  turretBase.position.set(0, 1.39, shoulderZ);
+  turretBase.castShadow = true;
+  bodyGroup.add(turretBase);
 
-    // Swept architectural gantry strut from rear deck (z=+0.92) up to hinge (z=-0.26)
-    const p0 = new THREE.Vector3(sx * 0.64, 0.96, 0.92);
-    const p1 = new THREE.Vector3(sx * 0.64, 1.46, 0.56);
-    const p2 = new THREE.Vector3(sx * 0.64, hingeY, hingeZ);
-    const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
-    const strutGeo = new THREE.TubeGeometry(curve, 16, 0.045, 10, false);
-    const strut = new THREE.Mesh(strutGeo, mats.titanium);
-    strut.castShadow = true;
-    bodyGroup.add(strut);
+  const turretRing = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.015, 8, 28), mats.machinedSilver);
+  turretRing.rotation.x = Math.PI / 2;
+  turretRing.position.set(0, 1.455, shoulderZ);
+  bodyGroup.add(turretRing);
 
-    // Metallic bearing collar at hinge
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 18), mats.machinedSilver);
-    collar.rotation.z = Math.PI / 2;
-    collar.position.set(sx * 0.64, hingeY, hingeZ);
-    bodyGroup.add(collar);
+  // Twin curved-top CNC brushed aluminum clevis stanchions
+  const stanchionShape = new THREE.Shape();
+  stanchionShape.moveTo(-0.17, 0);
+  stanchionShape.lineTo(0.17, 0);
+  stanchionShape.quadraticCurveTo(0.16, 0.18, 0.142, 0.34);
+  stanchionShape.absarc(0, 0.34, 0.142, 0, Math.PI, false);
+  stanchionShape.quadraticCurveTo(-0.16, 0.18, -0.17, 0);
+  stanchionShape.closePath();
+  const stanchionGeo = new THREE.ExtrudeGeometry(stanchionShape, {
+    depth: 0.044,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.005,
+    bevelSegments: 1,
+    curveSegments: 12,
+  });
+  stanchionGeo.translate(0, 0, -0.022);
+  stanchionGeo.rotateY(-Math.PI / 2);
+
+  for (const sx of [-0.205, 0.205]) {
+    const st = new THREE.Mesh(stanchionGeo, mats.machinedSilver);
+    st.position.set(sx, 1.46, shoulderZ);
+    st.castShadow = true;
+    bodyGroup.add(st);
   }
 
-  // High-torque single-servo drive motor housing on right side of hinge
-  const servoHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.24, 18), mats.gunmetal);
-  servoHousing.rotation.z = Math.PI / 2;
-  servoHousing.position.set(0.80, hingeY, hingeZ);
-  servoHousing.castShadow = true;
-  bodyGroup.add(servoHousing);
+  // Heavy-duty matte-black metal-gear shoulder servo with finned center band + brass axle
+  const shoulderServo = new THREE.Mesh(new THREE.BoxGeometry(0.355, 0.34, 0.29), mats.darkArmor);
+  shoulderServo.position.set(0, 1.72, shoulderZ);
+  shoulderServo.castShadow = true;
+  bodyGroup.add(shoulderServo);
 
-  const servoAccent = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.04, 18), mats.brandAnodized);
-  servoAccent.rotation.z = Math.PI / 2;
-  servoAccent.position.set(0.84, hingeY, hingeZ);
-  bodyGroup.add(servoAccent);
+  const servoFinBand = new THREE.Mesh(new THREE.BoxGeometry(0.368, 0.085, 0.3), mats.titanium);
+  servoFinBand.position.set(0, 1.72, shoulderZ);
+  bodyGroup.add(servoFinBand);
 
-  // Rear blanket rest cradle lip
-  const cradleBar = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.08), mats.titanium);
-  cradleBar.position.set(0, 1.38, 1.32);
-  bodyGroup.add(cradleBar);
+  const shoulderAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.56, 20), mats.brass);
+  shoulderAxle.rotation.z = Math.PI / 2;
+  shoulderAxle.position.set(0, shoulderY, shoulderZ);
+  bodyGroup.add(shoulderAxle);
 
-  // Articulated 180° Arm Pivot Group
-  // Local +Z extends rearward at rotation.x = 0 (stowed over rear deck).
-  // Rotating rotation.x = -degToRad(angle) arcs upward (+Y at 90°) and forward (-Z at 180°).
+  // Articulated 180° single-servo shoulder pivot
+  // At arm_angle_deg = 0°, arm extends rearward (+Z) with 10.3° upward clearance rake over UNO Q & E-STOP.
+  // Sweeping to 180° rotates rotation.x = -PI, arcing up (+Y) and straight forward (-Z) onto the 32 cm deploy ring!
   const armPivot = new THREE.Group();
-  armPivot.position.set(0, hingeY, hingeZ);
+  armPivot.position.set(0, shoulderY, shoulderZ);
   bodyGroup.add(armPivot);
 
-  // Horizontal metallic hinge axle shaft
-  const hingeShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.48, 16), mats.machinedSilver);
-  hingeShaft.rotation.z = Math.PI / 2;
-  armPivot.add(hingeShaft);
-
-  // Dual straight carbon-fiber deployment spars
-  const sparLen = 2.75;
-  for (const sx of [-0.52, 0.52]) {
-    const clampHub = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.09, 14), mats.gunmetal);
-    clampHub.rotation.z = Math.PI / 2;
-    clampHub.position.set(sx, 0, 0);
-    armPivot.add(clampHub);
-
-    const spar = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.052, sparLen), mats.carbon);
-    spar.position.set(sx, 0, sparLen / 2);
-    spar.castShadow = true;
-    armPivot.add(spar);
+  // Twin circular CNC servo horns on outer clevis faces
+  const hornGeo = new THREE.CylinderGeometry(0.105, 0.108, 0.024, 20);
+  hornGeo.rotateZ(Math.PI / 2);
+  for (const sx of [-0.245, 0.245]) {
+    const horn = new THREE.Mesh(hornGeo, mats.machinedSilver);
+    horn.position.set(sx, 0, 0);
+    armPivot.add(horn);
   }
 
-  // Brushed titanium cross-bars holding the pre-spread 14"×14" fire blanket
-  const frameWidth = 2.15;
-  const blanketLen = 2.15;
-  const blanketCenterZ = 1.72; // Stowed: z = +0.39..+2.54; Deployed 180°: z = -3.06..-0.91
+  // Straight rigid CNC boom group tilted at the physical 10.3° stowed elevation
+  const straightBoomGroup = new THREE.Group();
+  const stowedRakeRad = Math.atan2(0.44, 2.42);
+  straightBoomGroup.rotation.x = -stowedRakeRad;
+  armPivot.add(straightBoomGroup);
 
-  for (const fz of [blanketCenterZ - blanketLen / 2, blanketCenterZ + blanketLen / 2]) {
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, frameWidth, 12), mats.machinedSilver);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 0.02, fz);
-    bar.castShadow = true;
-    armPivot.add(bar);
+  const boomLen = 2.46;
+
+  // CNC shoulder yoke collar
+  const yokeBlock = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.24), mats.gunmetal);
+  yokeBlock.position.set(0, 0, 0.12);
+  straightBoomGroup.add(yokeBlock);
+
+  // ONE rigid straight CNC 6061-T6 aluminum rectangular boom bar with 5 milled stadium lightning slots
+  const barLen = boomLen - 0.2;
+  const barShape = new THREE.Shape();
+  const halfW = 0.106;
+  barShape.moveTo(-halfW, 0);
+  barShape.lineTo(halfW, 0);
+  barShape.lineTo(halfW, barLen);
+  barShape.lineTo(-halfW, barLen);
+  barShape.closePath();
+
+  const slotCenters = [0.34, 0.72, 1.1, 1.48, 1.86];
+  for (const cy of slotCenters) {
+    const hole = new THREE.Path();
+    hole.absarc(0, cy + 0.072, 0.044, Math.PI, 0, true);
+    hole.absarc(0, cy - 0.072, 0.044, 0, Math.PI, true);
+    hole.closePath();
+    barShape.holes.push(hole);
   }
 
-  for (const fx of [-frameWidth / 2, frameWidth / 2]) {
-    const sideRod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, blanketLen, 10), mats.titanium);
-    sideRod.rotation.x = Math.PI / 2;
-    sideRod.position.set(fx, 0.02, blanketCenterZ);
-    armPivot.add(sideRod);
+  const straightBarGeo = new THREE.ExtrudeGeometry(barShape, {
+    depth: 0.09,
+    bevelEnabled: true,
+    bevelThickness: 0.0085,
+    bevelSize: 0.008,
+    bevelSegments: 1,
+    curveSegments: 8,
+  });
+  straightBarGeo.translate(0, 0, -0.045);
+  // rotateX(+PI/2) maps shape +Y -> local +Z (rearward when stowed, forward at 180°)
+  straightBarGeo.rotateX(Math.PI / 2);
+  straightBarGeo.translate(0, 0, 0.2);
+
+  const straightBoomBar = new THREE.Mesh(straightBarGeo, mats.machinedSilver);
+  straightBoomBar.castShadow = true;
+  straightBoomGroup.add(straightBoomBar);
+
+  // Twin anodized dark structural side-rails flanking the aluminum boom bar
+  for (const side of [-1, 1]) {
+    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.112, barLen - 0.06), mats.gunmetal);
+    sideRail.position.set(side * 0.124, 0, 0.2 + barLen * 0.5);
+    straightBoomGroup.add(sideRail);
   }
 
-  // Subdivided 14"×14" fire-blanket panel so we can apply subtle organic heat/motion flex
-  const blanketGeo = new THREE.PlaneGeometry(frameWidth - 0.04, blanketLen - 0.04, 14, 14);
+  // CNC T-junction saddle block + rigid lateral T-spreader crossbar + T-bar clamp plate (228 mm width)
+  const spreaderWidth = 2.28;
+  const tJunction = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.114, 0.12), mats.gunmetal);
+  tJunction.position.set(0, 0, boomLen - 0.09);
+  straightBoomGroup.add(tJunction);
+
+  const tSpreaderBar = new THREE.Mesh(new THREE.BoxGeometry(spreaderWidth, 0.072, 0.112), mats.machinedSilver);
+  tSpreaderBar.position.set(0, 0, boomLen);
+  tSpreaderBar.castShadow = true;
+  straightBoomGroup.add(tSpreaderBar);
+
+  const tClampPlate = new THREE.Mesh(new THREE.BoxGeometry(spreaderWidth - 0.02, 0.024, 0.096), mats.titanium);
+  tClampPlate.position.set(0, 0.066, boomLen);
+  straightBoomGroup.add(tClampPlate);
+
+  // 7 stainless hex clamp bolts along the T-bar clamp
+  const boltGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.036, 6);
+  for (let b = -3; b <= 3; b++) {
+    const bolt = new THREE.Mesh(boltGeo, mats.machinedSilver);
+    bolt.position.set(b * 0.34, 0.078, boomLen);
+    straightBoomGroup.add(bolt);
+  }
+
+  // Pre-spread 14"×14" EN 1869 woven fiberglass fire blanket clamped directly to the T-spreader bar
+  const blanketW = spreaderWidth - 0.06;
+  const blanketLen = 2.22;
+  const blanketGeo = new THREE.PlaneGeometry(blanketW, blanketLen, 14, 14);
   blanketGeo.rotateX(-Math.PI / 2);
   const blanketBaseY = new Float32Array(blanketGeo.attributes.position.count);
   for (let i = 0; i < blanketGeo.attributes.position.count; i++) {
     blanketBaseY[i] = blanketGeo.attributes.position.getY(i);
   }
   const blanketMesh = new THREE.Mesh(blanketGeo, mats.blanket);
-  blanketMesh.position.set(0, 0.032, blanketCenterZ);
+  // Clamped at the T-spreader (z = boomLen) and extending cleanly back over the boom toward the chassis
+  // so at 0° it sits pre-spread over the rover and at 180° it lays flat straight over the 32 cm fire ring!
+  blanketMesh.position.set(0, 0.048, boomLen - blanketLen * 0.44);
   blanketMesh.castShadow = true;
   blanketMesh.receiveShadow = true;
-  armPivot.add(blanketMesh);
+  straightBoomGroup.add(blanketMesh);
 
   return {
     root,
@@ -992,14 +1650,16 @@ function createPyroBotRover() {
     leftWheels,
     rightWheels,
     armPivot,
-    blanketMesh,
+    estopCapGroup,
     blanketGeo,
     blanketBaseY,
     ledMat: mats.ledBar,
     ledHaloMat,
+    lensRingMat,
+    unoMatrixMat: mats.unoMatrix,
     headlight,
     statusLedMat: mats.statusLed,
-    camLedMat,
+    fovUniforms,
   };
 }
 
@@ -1015,7 +1675,7 @@ function createDeployTargetRing() {
     uTime: { value: 0 },
     uColor: { value: new THREE.Color(COLORS.brand) },
     uReady: { value: 0 },
-    uOpacity: { value: 0.72 },
+    uOpacity: { value: 0.74 },
   };
 
   const ringMat = new THREE.ShaderMaterial({
@@ -1042,35 +1702,28 @@ function createDeployTargetRing() {
         float r = length(p);
         float ang = atan(p.y, p.x);
 
-        // Outer crisp segmented calibration ring
         float outerBand = smoothstep(0.032, 0.0, abs(r - 0.90));
         float dashes = smoothstep(-0.15, 0.15, sin(ang * 16.0 - uTime * (0.7 + uReady * 1.8)));
         float outer = outerBand * (0.45 + 0.55 * dashes);
 
-        // Inner hairline ring
         float inner = smoothstep(0.018, 0.0, abs(r - 0.68)) * 0.55;
-
-        // 4 cardinal architectural ticks
         float card = pow(abs(cos(ang * 2.0)), 28.0) * smoothstep(0.54, 0.58, r) * (1.0 - smoothstep(0.95, 0.99, r));
-
-        // Center subtle deploy fill glow when ready
         float coreFill = (1.0 - smoothstep(0.0, 0.68, r)) * (0.06 + 0.16 * uReady * (0.7 + 0.3 * sin(uTime * 5.0)));
 
         float alpha = clamp((outer + inner + card * 0.85 + coreFill) * uOpacity, 0.0, 1.0);
         if (alpha < 0.005) discard;
-        gl_FragColor = vec4(uColor * (1.05 + uReady * 0.45), alpha);
+        gl_FragColor = vec4(uColor * (1.06 + uReady * 0.45), alpha);
       }
     `,
   });
 
   const ringPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(DEPLOY_RING_RADIUS * 2.3, DEPLOY_RING_RADIUS * 2.3),
-    ringMat
+    ringMat,
   );
   ringPlane.rotation.x = -Math.PI / 2;
   group.add(ringPlane);
 
-  // Floor calibration label decal just ahead of the ring
   const labelTex = createFloorLabelTexture("32 CM OPTIMAL DEPLOY");
   const labelMat = new THREE.MeshBasicMaterial({
     map: labelTex,
@@ -1084,11 +1737,11 @@ function createDeployTargetRing() {
   labelMesh.position.set(0, 0.004, -DEPLOY_RING_RADIUS - 0.32);
   group.add(labelMesh);
 
-  return { group, ringUniforms, labelMat };
+  return { group, ringUniforms };
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Volumetric Multi-Layer 3D Fire Target & Thermal Core Beacon               */
+/*  Multi-Layer Custom GLSL Volumetric Flame + Rising Ember Particles         */
 /* -------------------------------------------------------------------------- */
 
 function createFireBeacon() {
@@ -1100,8 +1753,13 @@ function createFireBeacon() {
     uIntensity: { value: 0 },
   };
 
-  // Helper for custom GLSL volumetric teardrop flame layers
-  const makeFlameMaterial = (innerCol, outerCol, speed, turbulence, opacity) =>
+  const makeFlameMaterial = (
+    innerCol,
+    outerCol,
+    speed,
+    turbulence,
+    opacity,
+  ) =>
     new THREE.ShaderMaterial({
       uniforms: {
         uTime: flameUniforms.uTime,
@@ -1131,11 +1789,9 @@ function createFireBeacon() {
           float h = clamp((p.y + 0.65) / 1.55, 0.0, 1.0);
           vHeight = h;
 
-          // Taper into organic flame tongue
           float taper = mix(1.05, 0.06, pow(h, 1.25));
           p.xz *= taper;
 
-          // Swirling upward turbulent licks
           float t = uTime * uSpeed;
           float waveX = sin(h * 7.0 - t * 3.8 + p.z * 3.5) * 0.14 * h * uTurb;
           float waveZ = cos(h * 6.5 - t * 3.4 + p.x * 3.5) * 0.14 * h * uTurb;
@@ -1178,44 +1834,29 @@ function createFireBeacon() {
       `,
     });
 
-  // Base geometry: elongated sphere shifted so bottom sits near y=0
   const baseFlameGeo = new THREE.SphereGeometry(0.56, 28, 24);
   baseFlameGeo.scale(1.0, 1.65, 1.0);
 
-  // Layer 1: White-hot inner thermal core
-  const coreMesh = new THREE.Mesh(
-    baseFlameGeo,
-    makeFlameMaterial(0xfff7dd, 0xffa63b, 1.55, 0.72, 0.92)
-  );
+  const coreMesh = new THREE.Mesh(baseFlameGeo, makeFlameMaterial(0xfff7dd, 0xffa63b, 1.55, 0.72, 0.92));
   coreMesh.scale.set(0.56, 0.68, 0.56);
   coreMesh.position.y = 0.42;
   group.add(coreMesh);
 
-  // Layer 2: Primary cantaloupe/ember flame body
-  const midMesh = new THREE.Mesh(
-    baseFlameGeo,
-    makeFlameMaterial(0xffb84d, COLORS.ember, 1.25, 1.05, 0.72)
-  );
+  const midMesh = new THREE.Mesh(baseFlameGeo, makeFlameMaterial(0xffb84d, COLORS.ember, 1.25, 1.05, 0.72));
   midMesh.scale.set(0.92, 1.02, 0.92);
   midMesh.position.y = 0.62;
   group.add(midMesh);
 
-  // Layer 3: Outer crimson-ember volumetric plasma envelope
-  const outerMesh = new THREE.Mesh(
-    baseFlameGeo,
-    makeFlameMaterial(COLORS.ember, 0xc82208, 0.95, 1.35, 0.42)
-  );
+  const outerMesh = new THREE.Mesh(baseFlameGeo, makeFlameMaterial(COLORS.ember, 0xc82208, 0.95, 1.35, 0.42));
   outerMesh.scale.set(1.24, 1.3, 1.24);
   outerMesh.position.y = 0.74;
   group.add(outerMesh);
 
-  // Ground thermal heat-pool ring under the fire
-  const poolUniforms = {
-    uTime: flameUniforms.uTime,
-    uIntensity: flameUniforms.uIntensity,
-  };
   const poolMat = new THREE.ShaderMaterial({
-    uniforms: poolUniforms,
+    uniforms: {
+      uTime: flameUniforms.uTime,
+      uIntensity: flameUniforms.uIntensity,
+    },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
@@ -1246,14 +1887,13 @@ function createFireBeacon() {
   poolMesh.position.y = 0.018;
   group.add(poolMesh);
 
-  // Rising glowing ember sparks particle system
-  const sparkCount = 48;
+  const sparkCount = 56;
   const sparkPos = new Float32Array(sparkCount * 3);
   const sparkSeeds = new Float32Array(sparkCount * 3);
   for (let i = 0; i < sparkCount; i++) {
-    sparkSeeds[i * 3 + 0] = Math.random() * Math.PI * 2; // angle
-    sparkSeeds[i * 3 + 1] = 0.15 + Math.random() * 0.65; // radial spread
-    sparkSeeds[i * 3 + 2] = Math.random(); // phase offset
+    sparkSeeds[i * 3 + 0] = Math.random() * Math.PI * 2;
+    sparkSeeds[i * 3 + 1] = 0.15 + Math.random() * 0.68;
+    sparkSeeds[i * 3 + 2] = Math.random();
   }
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
@@ -1265,16 +1905,15 @@ function createFireBeacon() {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const sparks = new THREE.Points(sparkGeo, sparkMat);
-  group.add(sparks);
+  group.add(new THREE.Points(sparkGeo, sparkMat));
 
-  // Dynamic flickering ember PointLight
   const fireLight = new THREE.PointLight(0xff6b35, 0, 12.5, 1.5);
   fireLight.position.set(0, 1.15, 0);
   group.add(fireLight);
 
   function updateSparks(t, intensity) {
-    const pos = sparkGeo.attributes.position.array;
+    const attr = sparkGeo.attributes.position;
+    const pos = attr.array;
     for (let i = 0; i < sparkCount; i++) {
       const a = sparkSeeds[i * 3 + 0];
       const rad = sparkSeeds[i * 3 + 1];
@@ -1282,10 +1921,10 @@ function createFireBeacon() {
       const swirl = a + phase * 3.4;
       const r = rad * (1.0 - phase * 0.45) * (0.7 + 0.3 * Math.sin(t * 2.5 + a));
       pos[i * 3 + 0] = Math.cos(swirl) * r;
-      pos[i * 3 + 1] = 0.15 + phase * 2.35;
+      pos[i * 3 + 1] = 0.15 + phase * 2.4;
       pos[i * 3 + 2] = Math.sin(swirl) * r;
     }
-    sparkGeo.attributes.position.needsUpdate = true;
+    attr.needsUpdate = true;
     sparkMat.opacity = 0.88 * intensity;
   }
 
@@ -1293,7 +1932,7 @@ function createFireBeacon() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Dynamic Floor Directional Guidance Arc / Arrow                            */
+/*  Luminous Animated GLSL Directional Guidance Trajectory Ribbon             */
 /* -------------------------------------------------------------------------- */
 
 function createGuidanceSystem() {
@@ -1349,11 +1988,10 @@ function createGuidanceSystem() {
       varying vec2 vUv;
 
       void main() {
-        float across = abs(vUv.y - 0.5) * 2.0; // 0 center, 1 edge
+        float across = abs(vUv.y - 0.5) * 2.0;
         float edgeMask = 1.0 - smoothstep(0.68, 1.0, across);
         float borderRail = smoothstep(0.14, 0.0, abs(across - 0.82)) * 0.55;
 
-        // Animated forward-flowing chevron pattern
         float chevCoord = fract(vUv.x * 7.5 - uTime * 2.2 - across * 0.42);
         float chevron = smoothstep(0.0, 0.16, chevCoord) * (1.0 - smoothstep(0.22, 0.52, chevCoord));
 
@@ -1368,7 +2006,6 @@ function createGuidanceSystem() {
   const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
   group.add(ribbonMesh);
 
-  // Crisp glowing directional arrowhead at end of guidance curve
   const arrowShape = new THREE.Shape();
   arrowShape.moveTo(0, 0.42);
   arrowShape.lineTo(0.34, -0.22);
@@ -1388,7 +2025,6 @@ function createGuidanceSystem() {
   const arrowHead = new THREE.Mesh(arrowGeo, arrowMat);
   group.add(arrowHead);
 
-  // Safety / Halt / Deploy perimeter aura ring around the rover
   const haloRingGeo = new THREE.RingGeometry(1.78, 1.92, 64);
   haloRingGeo.rotateX(-Math.PI / 2);
   const haloRingMat = new THREE.MeshBasicMaterial({
@@ -1510,7 +2146,6 @@ function createGuidanceSystem() {
         const u = i / SEGMENTS;
         guidanceCurve.getPoint(u, tmpPt);
         guidanceCurve.getTangent(u, tmpTan);
-        // Perpendicular vector on XZ plane
         const nx = -tmpTan.z;
         const nz = tmpTan.x;
         const nLen = Math.hypot(nx, nz) || 1;
@@ -1525,7 +2160,6 @@ function createGuidanceSystem() {
       guidanceCurve.getPoint(1.0, tmpPt);
       guidanceCurve.getTangent(1.0, tmpTan);
       arrowHead.position.set(tmpPt.x, 0.006, tmpPt.z);
-      // Shape tip points along -Z after rotateX(-PI/2); orient to tangent
       arrowHead.rotation.y = Math.atan2(-tmpTan.x, -tmpTan.z);
 
       ribbonUniforms.uColor.value.setHex(accentHex);
@@ -1557,7 +2191,7 @@ function createGuidanceSystem() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Translucent 3D Obstacle & Person Warning Pillars Pool                     */
+/*  Translucent Glowing Obstacle & Person Warning Pillars Pool                */
 /* -------------------------------------------------------------------------- */
 
 function createObstaclePillarPool(maxCount = 8) {
@@ -1568,9 +2202,11 @@ function createObstaclePillarPool(maxCount = 8) {
   cylGeo.translate(0, 0.5, 0);
   const topCapGeo = new THREE.RingGeometry(0.32, 0.43, 24);
   topCapGeo.rotateX(-Math.PI / 2);
-  const baseRingGeo = new THREE.RingGeometry(0.50, 0.62, 28);
+  const baseRingGeo = new THREE.RingGeometry(0.5, 0.62, 28);
   baseRingGeo.rotateX(-Math.PI / 2);
-  const edgeGeo = new THREE.EdgesGeometry(new THREE.CylinderGeometry(0.43, 0.49, 1.0, 8));
+  const edgeSourceGeo = new THREE.CylinderGeometry(0.43, 0.49, 1.0, 8);
+  const edgeGeo = new THREE.EdgesGeometry(edgeSourceGeo);
+  edgeSourceGeo.dispose();
   edgeGeo.translate(0, 0.5, 0);
 
   for (let i = 0; i < maxCount; i++) {
@@ -1643,10 +2279,12 @@ function createObstaclePillarPool(maxCount = 8) {
     });
   }
 
-  function mapDetectionToWorld(det, index) {
-    const isPerson = det && det.label === "person";
-
-    // Optional direct telemetry fields if provided
+  function mapDetectionToWorld(
+    det,
+    index,
+    knownFrameW,
+  ) {
+    const isPerson = det.label === "person";
     let bearingDeg = typeof det.bearing_deg === "number" ? det.bearing_deg : null;
     let distCm =
       typeof det.distance_cm === "number"
@@ -1660,15 +2298,15 @@ function createObstaclePillarPool(maxCount = 8) {
     const areaRatio = typeof det.area_ratio === "number" && det.area_ratio > 0 ? det.area_ratio : 0.08;
 
     if (bearingDeg === null && (center || bbox)) {
-      let cx = center ? center[0] : (bbox[0] + bbox[2]) * 0.5;
-      let frameW = 640;
+      const cx = center ? center[0] : bbox ? (bbox[0] + bbox[2]) * 0.5 : 320;
+      let frameW = knownFrameW && knownFrameW > 1 ? knownFrameW : 640;
 
       if (bbox) {
         const bw = Math.max(1, bbox[2] - bbox[0]);
         const bh = Math.max(1, bbox[3] - bbox[1]);
         if (bbox[2] <= 1.05 && bbox[3] <= 1.05) {
           frameW = 1.0;
-        } else {
+        } else if (!knownFrameW) {
           const estArea = (bw * bh) / clamp(areaRatio, 0.002, 0.98);
           if (estArea > 1400000) frameW = 1920;
           else if (estArea > 550000) frameW = 1280;
@@ -1687,13 +2325,12 @@ function createObstaclePillarPool(maxCount = 8) {
     }
 
     if (distCm === null) {
-      // Larger area_ratio -> closer to camera
       const prox = clamp(Math.sqrt(clamp(areaRatio, 0.01, 0.55)), 0.1, 0.74);
       distCm = isPerson ? clamp(165 - prox * 165, 36, 155) : clamp(150 - prox * 150, 32, 145);
     }
 
     const rad = THREE.MathUtils.degToRad(clamp(bearingDeg, -42, 42));
-    const distUnits = clamp(DEPLOY_RING_Z * -1 + ((distCm - 32) / 100) * 4.2, 2.35, 7.2);
+    const distUnits = clamp(-DEPLOY_RING_Z + ((distCm - 32) / 100) * 4.2, 2.35, 7.2);
     const x = clamp(Math.sin(rad) * distUnits, -5.2, 5.2);
     const z = -Math.cos(rad) * distUnits;
 
@@ -1702,12 +2339,12 @@ function createObstaclePillarPool(maxCount = 8) {
     return { x, z, height, radiusScale, isPerson };
   }
 
-  function syncDetections(detections) {
+  function syncDetections(detections, frameW) {
     const list = Array.isArray(detections) ? detections.slice(0, maxCount) : [];
     for (let i = 0; i < maxCount; i++) {
       const slot = pillars[i];
       if (i < list.length) {
-        const mapped = mapDetectionToWorld(list[i], i);
+        const mapped = mapDetectionToWorld(list[i], i, frameW);
         slot.active = true;
         slot.isPerson = mapped.isPerson;
         slot.targetPos.set(mapped.x, 0, mapped.z);
@@ -1777,11 +2414,16 @@ export function initRobotTwin(container) {
     return { update() {}, setCameraPreset() {}, dispose() {} };
   }
 
+  const reducedMotion = Boolean(
+    typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  );
+
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.setClearColor(COLORS.bg, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.18;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -1793,32 +2435,30 @@ export function initRobotTwin(container) {
   canvas.style.cursor = "grab";
   container.appendChild(canvas);
 
-  /* ---- Scene, Fog & Procedural Studio Environment ---- */
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(COLORS.bg);
-  scene.fog = new THREE.FogExp2(COLORS.bg, 0.036);
+  scene.fog = new THREE.FogExp2(COLORS.bg, 0.035);
 
   const envRT = buildStudioEnvironment(renderer);
   scene.environment = envRT.texture;
 
-  /* ---- Camera & Custom Offline Damped Orbit State ---- */
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
 
-  const orbit = {
+  const orbit
+
+    = {
     azimuth: CAMERA_PRESETS.hero.azimuth,
     polar: CAMERA_PRESETS.hero.polar,
     radius: CAMERA_PRESETS.hero.radius,
     targetX: CAMERA_PRESETS.hero.target.x,
     targetY: CAMERA_PRESETS.hero.target.y,
     targetZ: CAMERA_PRESETS.hero.target.z,
-
     desiredAzimuth: CAMERA_PRESETS.hero.azimuth,
     desiredPolar: CAMERA_PRESETS.hero.polar,
     desiredRadius: CAMERA_PRESETS.hero.radius,
     desiredTargetX: CAMERA_PRESETS.hero.target.x,
     desiredTargetY: CAMERA_PRESETS.hero.target.y,
     desiredTargetZ: CAMERA_PRESETS.hero.target.z,
-
     activePreset: "hero",
     dragging: false,
     lastX: 0,
@@ -1829,10 +2469,10 @@ export function initRobotTwin(container) {
   };
 
   /* ---- Studio Lighting Rig ---- */
-  const hemiLight = new THREE.HemisphereLight(0x285670, 0x03080c, 0.85);
+  const hemiLight = new THREE.HemisphereLight(0x2c5c78, 0x03080c, 0.88);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(0xe5f5ff, 2.2);
+  const keyLight = new THREE.DirectionalLight(0xe6f5ff, 2.25);
   keyLight.position.set(5.5, 9.2, 4.8);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048);
@@ -1846,15 +2486,15 @@ export function initRobotTwin(container) {
   keyLight.shadow.normalBias = 0.02;
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0x6fd4ff, 1.45);
+  const rimLight = new THREE.DirectionalLight(0x6fd4ff, 1.55);
   rimLight.position.set(-6.5, 4.8, -7.2);
   scene.add(rimLight);
 
-  const cyanAccentLight = new THREE.PointLight(COLORS.brand, 2.4, 14, 1.6);
+  const cyanAccentLight = new THREE.PointLight(COLORS.brand, 2.5, 14, 1.6);
   cyanAccentLight.position.set(-3.6, 2.2, 2.2);
   scene.add(cyanAccentLight);
 
-  /* ---- Stage, Rover, 32 cm Ring, Fire Beacon, Guidance, Obstacles ---- */
+  /* ---- Stage, Rover, Deploy Ring, Fire, Guidance, Obstacles ---- */
   const stage = createStudioStage();
   scene.add(stage.group);
 
@@ -1873,7 +2513,6 @@ export function initRobotTwin(container) {
   const obstaclePool = createObstaclePillarPool(8);
   scene.add(obstaclePool.group);
 
-  /* ---- Live Telemetry State ---- */
   const live = {
     motorLeftPct: 0,
     motorRightPct: 0,
@@ -1893,7 +2532,6 @@ export function initRobotTwin(container) {
     deploying: false,
   };
 
-  /* ---- Responsive Sizing ---- */
   function resize() {
     const rect = container.getBoundingClientRect();
     const w = Math.max(1, Math.floor(rect.width || container.clientWidth || 640));
@@ -1911,7 +2549,6 @@ export function initRobotTwin(container) {
   }
   window.addEventListener("resize", resize);
 
-  /* ---- Custom Offline Pointer-Drag Orbit Controls ---- */
   function killCameraTween() {
     if (orbit.tween) {
       orbit.tween.kill();
@@ -1931,7 +2568,7 @@ export function initRobotTwin(container) {
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      /* ignore capture errors on synthetic events */
+      // ignore synthetic events
     }
   }
 
@@ -1943,7 +2580,7 @@ export function initRobotTwin(container) {
     orbit.lastY = e.clientY;
 
     orbit.desiredAzimuth -= dx * 0.0068;
-    orbit.desiredPolar = clamp(orbit.desiredPolar - dy * 0.0058, 0.16, 1.44);
+    orbit.desiredPolar = clamp(orbit.desiredPolar - dy * 0.0058, 0.14, 1.44);
   }
 
   function onPointerUp(e) {
@@ -1954,30 +2591,29 @@ export function initRobotTwin(container) {
     try {
       canvas.releasePointerCapture(e.pointerId);
     } catch {
-      /* ignore */
+      // ignore
     }
+  }
+
+  function onWheel(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    killCameraTween();
+    orbit.userTouched = true;
+    orbit.desiredRadius = clamp(orbit.desiredRadius + e.deltaY * 0.0065, 4.2, 14.5);
   }
 
   function onDoubleClick() {
     setCameraPreset(orbit.activePreset);
   }
 
-  // Allow intentional Ctrl/Cmd+wheel zoom without hijacking Lenis/page scrolling
-  function onWheel(e) {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    killCameraTween();
-    orbit.desiredRadius = clamp(orbit.desiredRadius + e.deltaY * 0.008, 4.4, 15.0);
-  }
-
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
   canvas.addEventListener("pointercancel", onPointerUp);
-  canvas.addEventListener("dblclick", onDoubleClick);
   canvas.addEventListener("wheel", onWheel, { passive: false });
+  canvas.addEventListener("dblclick", onDoubleClick);
 
-  /* ---- Public API: setCameraPreset ---- */
   function setCameraPreset(presetName) {
     const key = Object.prototype.hasOwnProperty.call(CAMERA_PRESETS, presetName)
       ? presetName
@@ -1986,12 +2622,15 @@ export function initRobotTwin(container) {
     orbit.activePreset = key;
     orbit.userTouched = false;
 
-    // Shortest-path azimuth rotation
     const shortestAzimuth = orbit.desiredAzimuth + normalizeAngleDelta(orbit.desiredAzimuth, p.azimuth);
-
     killCameraTween();
 
-    if (typeof window !== "undefined" && window.gsap && typeof window.gsap.to === "function") {
+    if (
+      !reducedMotion &&
+      typeof window !== "undefined" &&
+      window.gsap &&
+      typeof window.gsap.to === "function"
+    ) {
       orbit.tween = window.gsap.to(orbit, {
         desiredAzimuth: shortestAzimuth,
         desiredPolar: p.polar,
@@ -1999,7 +2638,7 @@ export function initRobotTwin(container) {
         desiredTargetX: p.target.x,
         desiredTargetY: p.target.y,
         desiredTargetZ: p.target.z,
-        duration: 1.05,
+        duration: 1.0,
         ease: "power3.inOut",
         onComplete: () => {
           orbit.tween = null;
@@ -2015,66 +2654,61 @@ export function initRobotTwin(container) {
     }
   }
 
-  /* ---- Public API: update(state) ---- */
   function update(state) {
     if (!state || typeof state !== "object") return;
+    const nav = state.navigation;
+    const safety = state.safety;
 
-    const nav = state.navigation || {};
-    const safety = state.safety || {};
-
-    live.motorLeftPct = clamp(Number(nav.motor_left_pct) || 0, -100, 100);
-    live.motorRightPct = clamp(Number(nav.motor_right_pct) || 0, -100, 100);
+    live.motorLeftPct = clamp(Number(nav?.motor_left_pct) || 0, -100, 100);
+    live.motorRightPct = clamp(Number(nav?.motor_right_pct) || 0, -100, 100);
 
     const rawArm =
-      typeof safety.arm_angle_deg === "number"
+      typeof safety?.arm_angle_deg === "number"
         ? safety.arm_angle_deg
-        : typeof nav.arm_angle_deg === "number"
+        : typeof nav?.arm_angle_deg === "number"
           ? nav.arm_angle_deg
           : 0;
     live.targetArmDeg = clamp(rawArm, 0, 180);
 
-    live.isDangerousFire = Boolean(nav.is_dangerous_fire);
-    live.action = String(nav.action || "PATROL_CLEAR");
-    live.readyToDeploy = Boolean(nav.ready_to_deploy) || live.action === "STOP_AND_DEPLOY_BLANKET";
-    live.manualStop = Boolean(safety.manual_stop) || live.action === "ESTOP_HALT";
-    live.personClear = nav.person_clear !== false;
-    live.stm32Connected = Boolean(safety.stm32_bridge_connected);
-    live.deploying = Boolean(safety.deploying);
+    live.isDangerousFire = Boolean(nav?.is_dangerous_fire);
+    live.action = String(nav?.action || "PATROL_CLEAR");
+    live.readyToDeploy = Boolean(nav?.ready_to_deploy) || live.action === "STOP_AND_DEPLOY_BLANKET";
+    live.manualStop = Boolean(safety?.manual_stop) || live.action === "ESTOP_HALT";
+    live.personClear = nav?.person_clear !== false;
+    live.stm32Connected = Boolean(safety?.stm32_bridge_connected);
+    live.deploying = Boolean(safety?.deploying);
 
     if (live.isDangerousFire) {
-      const bearingDeg = clamp(Number(nav.bearing_deg) || 0, -44, 44);
+      const bearingDeg = clamp(Number(nav?.bearing_deg) || 0, -44, 44);
       const bearingRad = THREE.MathUtils.degToRad(bearingDeg);
-      const standoffCm = clamp(
-        nav.standoff_cm != null ? Number(nav.standoff_cm) : 65,
-        18,
-        175
-      );
-      // Maps 32 cm exactly onto DEPLOY_RING_Z (-3.15), clamped cleanly inside stage bounds
+      const standoffCm = clamp(nav?.standoff_cm != null ? Number(nav.standoff_cm) : 65, 18, 175);
       const distUnits = clamp(-DEPLOY_RING_Z + ((standoffCm - 32) / 100) * 4.3, 2.05, 7.6);
       const fx = clamp(Math.sin(bearingRad) * distUnits, -5.4, 5.4);
       const fz = -Math.cos(bearingRad) * distUnits;
       live.fireTargetPos.set(fx, 0, fz);
     }
 
-    obstaclePool.syncDetections(state.obstacle_detections);
+    obstaclePool.syncDetections(state.obstacle_detections, state.frame_size?.[0]);
   }
 
-  /* ---- Render Loop ---- */
   let rafId = 0;
   let disposed = false;
   let lastNow = performance.now();
   let elapsed = 0;
+
   const lookTarget = new THREE.Vector3();
   const deployRingCenter = new THREE.Vector3(0, 0, DEPLOY_RING_Z);
-  const tmpRingColor = new THREE.Color();
+  const tmpColor = new THREE.Color();
+  const ledTargetColor = new THREE.Color(COLORS.brand);
+  const ledCurrentColor = new THREE.Color(COLORS.brand);
 
   function animate(now) {
     if (disposed) return;
-    rafId = requestAnimationFrame(animate);
+    rafId = window.requestAnimationFrame(animate);
 
     const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
     lastNow = now;
-    elapsed += dt;
+    elapsed += reducedMotion ? dt * 0.25 : dt;
 
     /* 1. Wheel Spin & Subtle Suspension Dynamics */
     live.smoothLeftPct = damp(live.smoothLeftPct, live.manualStop ? 0 : live.motorLeftPct, 8.5, dt);
@@ -2089,20 +2723,18 @@ export function initRobotTwin(container) {
       rover.rightWheels[i].rotation.x -= rightOmega * dt;
     }
 
-    // Subtle mechanical pitch/roll response to differential thrust
     const avgThrust = (live.smoothLeftPct + live.smoothRightPct) * 0.005;
     const diffSteer = (live.smoothLeftPct - live.smoothRightPct) * 0.005;
     rover.bodyGroup.rotation.x = damp(rover.bodyGroup.rotation.x, avgThrust * 0.032, 6.0, dt);
     rover.bodyGroup.rotation.z = damp(rover.bodyGroup.rotation.z, -diffSteer * 0.025, 6.0, dt);
-    rover.bodyGroup.position.y =
-      Math.sin(elapsed * 2.2) * 0.004 + Math.abs(avgThrust) * Math.sin(elapsed * 24.0) * 0.004;
+    rover.bodyGroup.position.y = reducedMotion
+      ? 0
+      : Math.sin(elapsed * 2.2) * 0.004 + Math.abs(avgThrust) * Math.sin(elapsed * 24.0) * 0.004;
 
     /* 2. Articulated Single-Servo 180° Fire-Blanket Arm */
     live.currentArmDeg = damp(live.currentArmDeg, live.targetArmDeg, 7.5, dt);
-    const armRad = THREE.MathUtils.degToRad(live.currentArmDeg);
-    rover.armPivot.rotation.x = -armRad;
+    rover.armPivot.rotation.x = -THREE.MathUtils.degToRad(live.currentArmDeg);
 
-    // Subtle realistic thermal/airflow drape flex in the 14"×14" blanket panel
     const posAttr = rover.blanketGeo.attributes.position;
     const armVelFlex = clamp(Math.abs(live.targetArmDeg - live.currentArmDeg) / 45, 0, 1);
     const deployedRatio = clamp((live.currentArmDeg - 120) / 60, 0, 1);
@@ -2113,55 +2745,71 @@ export function initRobotTwin(container) {
       const normZ = Math.abs(z) / 1.05;
       const interior = Math.max(0, (1 - normX * normX) * (1 - normZ * normZ));
       const sag = -0.045 * interior * (0.25 + deployedRatio * 0.85);
-      const ripple =
-        Math.sin(elapsed * 6.5 + x * 3.2 + z * 2.8) *
-        0.018 *
-        interior *
-        (0.2 + armVelFlex * 1.4 + deployedRatio * live.fireIntensity);
+      const ripple = reducedMotion
+        ? 0
+        : Math.sin(elapsed * 6.5 + x * 3.2 + z * 2.8) *
+          0.018 *
+          interior *
+          (0.2 + armVelFlex * 1.4 + deployedRatio * live.fireIntensity);
       posAttr.setY(i, rover.blanketBaseY[i] + sag + ripple);
     }
     posAttr.needsUpdate = true;
 
-    /* 3. Rover LED & UNO Q Status Choreography */
-    const ledPulse = 0.78 + 0.22 * Math.sin(elapsed * 4.2);
+    /* 3. Smooth Rover LED Light Bar & UNO Q Status Choreography */
+    const ledPulse = reducedMotion ? 0.92 : 0.78 + 0.22 * Math.sin(elapsed * 4.2);
+    let targetLedHex = COLORS.brand;
+    let targetLedIntensity = 2.9 * ledPulse;
+
     if (live.manualStop) {
-      const blink = Math.sin(elapsed * 12.0) > 0 ? 1 : 0.25;
-      rover.ledMat.color.setHex(COLORS.estop);
-      rover.ledMat.emissive.setHex(COLORS.estop);
-      rover.ledMat.emissiveIntensity = 3.2 * blink;
-      rover.ledHaloMat.color.setHex(COLORS.estop);
-      rover.headlight.color.setHex(COLORS.estop);
-      rover.statusLedMat.color.setHex(COLORS.estop);
-      rover.statusLedMat.emissive.setHex(COLORS.estop);
+      targetLedHex = COLORS.estop;
+      const blink = reducedMotion ? 1 : Math.sin(elapsed * 12.0) > 0 ? 1 : 0.28;
+      targetLedIntensity = 3.3 * blink;
     } else if (!live.personClear) {
-      rover.ledMat.color.setHex(COLORS.amber);
-      rover.ledMat.emissive.setHex(COLORS.amber);
-      rover.ledMat.emissiveIntensity = 2.6 * ledPulse;
-      rover.ledHaloMat.color.setHex(COLORS.amber);
-      rover.headlight.color.setHex(COLORS.amber);
-      rover.statusLedMat.color.setHex(COLORS.amber);
-      rover.statusLedMat.emissive.setHex(COLORS.amber);
-    } else if (live.readyToDeploy || live.deploying) {
-      rover.ledMat.color.setHex(COLORS.ember);
-      rover.ledMat.emissive.setHex(COLORS.ember);
-      rover.ledMat.emissiveIntensity = 3.2 * (0.7 + 0.3 * Math.sin(elapsed * 9.0));
-      rover.ledHaloMat.color.setHex(COLORS.ember);
-      rover.headlight.color.setHex(COLORS.ember);
-      rover.statusLedMat.color.setHex(COLORS.ember);
-      rover.statusLedMat.emissive.setHex(COLORS.ember);
-    } else {
-      rover.ledMat.color.setHex(COLORS.brand);
-      rover.ledMat.emissive.setHex(COLORS.brand);
-      rover.ledMat.emissiveIntensity = 2.8 * ledPulse;
-      rover.ledHaloMat.color.setHex(COLORS.brand);
-      rover.headlight.color.setHex(COLORS.brand);
-      const unoColor = live.stm32Connected ? COLORS.emerald : COLORS.brandBright;
-      rover.statusLedMat.color.setHex(unoColor);
-      rover.statusLedMat.emissive.setHex(unoColor);
-      rover.statusLedMat.emissiveIntensity = 2.2 * (0.65 + 0.35 * Math.sin(elapsed * 3.6));
+      targetLedHex = COLORS.amber;
+      targetLedIntensity = 2.7 * ledPulse;
+    } else if (live.isDangerousFire || live.readyToDeploy || live.deploying) {
+      targetLedHex = COLORS.ember;
+      targetLedIntensity = 3.2 * (reducedMotion ? 0.95 : 0.72 + 0.28 * Math.sin(elapsed * 8.5));
     }
 
-    /* 4. 3D Volumetric Fire Beacon & Ember Illumination */
+    ledTargetColor.setHex(targetLedHex);
+    ledCurrentColor.lerp(ledTargetColor, 1 - Math.exp(-8 * dt));
+
+    rover.ledMat.color.copy(ledCurrentColor);
+    rover.ledMat.emissive.copy(ledCurrentColor);
+    rover.ledMat.emissiveIntensity = targetLedIntensity;
+    rover.ledHaloMat.color.copy(ledCurrentColor);
+    rover.lensRingMat.color.copy(ledCurrentColor);
+    rover.lensRingMat.emissive.copy(ledCurrentColor);
+    rover.unoMatrixMat.color.copy(ledCurrentColor);
+    rover.unoMatrixMat.emissive.copy(ledCurrentColor);
+    rover.unoMatrixMat.emissiveIntensity = 1.9 + 0.45 * ledPulse;
+    rover.headlight.color.copy(ledCurrentColor);
+    rover.fovUniforms.uColor.value.copy(ledCurrentColor);
+    rover.fovUniforms.uTime.value = elapsed;
+
+    // Physically depress the red mushroom E-STOP cap when manual_stop is engaged
+    rover.estopCapGroup.position.y = damp(
+      rover.estopCapGroup.position.y,
+      live.manualStop ? 0.215 : 0.26,
+      10.0,
+      dt,
+    );
+
+    const statusHex = live.manualStop
+      ? COLORS.estop
+      : !live.personClear
+        ? COLORS.amber
+        : live.isDangerousFire || live.deploying
+          ? COLORS.ember
+          : live.stm32Connected
+            ? COLORS.emerald
+            : COLORS.brandBright;
+    rover.statusLedMat.color.setHex(statusHex);
+    rover.statusLedMat.emissive.setHex(statusHex);
+    rover.statusLedMat.emissiveIntensity = 2.3 * (reducedMotion ? 0.9 : 0.65 + 0.35 * Math.sin(elapsed * 3.8));
+
+    /* 4. Multi-Layer GLSL Volumetric Fire Beacon & Ember Light */
     live.fireIntensity = damp(live.fireIntensity, live.isDangerousFire ? 1.0 : 0.0, 5.5, dt);
     live.fireCurrentPos.x = damp(live.fireCurrentPos.x, live.fireTargetPos.x, 7.5, dt);
     live.fireCurrentPos.z = damp(live.fireCurrentPos.z, live.fireTargetPos.z, 7.5, dt);
@@ -2172,15 +2820,12 @@ export function initRobotTwin(container) {
       fireBeacon.group.visible = true;
       fireBeacon.group.position.copy(live.fireCurrentPos);
       const sc = 0.72 + 0.28 * live.fireIntensity;
-      // Visually dampen flame height slightly when blanket smothers it at 180°
       const smotherFactor =
-        live.currentArmDeg > 155 &&
-        live.fireCurrentPos.distanceTo(deployRingCenter) < 1.85
-          ? 0.58
-          : 1.0;
+        live.currentArmDeg > 155 && live.fireCurrentPos.distanceTo(deployRingCenter) < 1.85 ? 0.56 : 1.0;
       fireBeacon.group.scale.set(sc, sc * smotherFactor, sc);
-      const flicker =
-        1.0 + 0.18 * Math.sin(elapsed * 19.3) + 0.12 * Math.cos(elapsed * 31.7);
+      const flicker = reducedMotion
+        ? 1.0
+        : 1.0 + 0.18 * Math.sin(elapsed * 19.3) + 0.12 * Math.cos(elapsed * 31.7);
       fireBeacon.fireLight.intensity = 5.4 * live.fireIntensity * flicker * smotherFactor;
       fireBeacon.updateSparks(elapsed, live.fireIntensity);
     } else {
@@ -2188,7 +2833,7 @@ export function initRobotTwin(container) {
       fireBeacon.fireLight.intensity = 0;
     }
 
-    /* 5. Stage Shaders, 32 cm Target Ring, Guidance Arc & Obstacle Pillars */
+    /* 5. Stage Shaders, 32 cm Target Ring, Guidance Ribbon & Obstacles */
     stage.gridUniforms.uTime.value = elapsed;
     stage.gridUniforms.uFireHeat.value = live.fireIntensity;
     stage.skyUniforms.uFireHeat.value = live.fireIntensity;
@@ -2198,39 +2843,43 @@ export function initRobotTwin(container) {
       targetRing.ringUniforms.uReady.value,
       live.readyToDeploy ? 1.0 : 0.0,
       6.0,
-      dt
+      dt,
     );
     const ringHex = live.manualStop
       ? COLORS.estop
       : live.readyToDeploy || live.isDangerousFire
         ? COLORS.ember
         : COLORS.brand;
-    tmpRingColor.setHex(ringHex);
-    targetRing.ringUniforms.uColor.value.lerp(tmpRingColor, 1 - Math.exp(-6 * dt));
+    tmpColor.setHex(ringHex);
+    targetRing.ringUniforms.uColor.value.lerp(tmpColor, 1 - Math.exp(-6 * dt));
 
     guidance.ribbonUniforms.uTime.value = elapsed;
     guidance.updateCurve(live.action, live.fireCurrentPos, live.isDangerousFire, elapsed);
-
     obstaclePool.tick(dt, elapsed);
 
-    /* 6. Damped Camera Orbit Update */
+    /* 6. Damped Orbit Camera */
     const idleSway =
-      !orbit.dragging && !orbit.userTouched && !orbit.tween && orbit.activePreset === "hero"
-        ? Math.sin(elapsed * 0.35) * 0.055
+      !reducedMotion &&
+      !orbit.dragging &&
+      !orbit.userTouched &&
+      !orbit.tween &&
+      orbit.activePreset === "hero"
+        ? Math.sin(elapsed * 0.34) * 0.055
         : 0;
 
-    orbit.azimuth = damp(orbit.azimuth, orbit.desiredAzimuth + idleSway, 7.5, dt);
-    orbit.polar = damp(orbit.polar, orbit.desiredPolar, 7.5, dt);
-    orbit.radius = damp(orbit.radius, orbit.desiredRadius, 7.5, dt);
-    orbit.targetX = damp(orbit.targetX, orbit.desiredTargetX, 7.5, dt);
-    orbit.targetY = damp(orbit.targetY, orbit.desiredTargetY, 7.5, dt);
-    orbit.targetZ = damp(orbit.targetZ, orbit.desiredTargetZ, 7.5, dt);
+    const camLambda = reducedMotion ? 18.0 : 7.5;
+    orbit.azimuth = damp(orbit.azimuth, orbit.desiredAzimuth + idleSway, camLambda, dt);
+    orbit.polar = damp(orbit.polar, orbit.desiredPolar, camLambda, dt);
+    orbit.radius = damp(orbit.radius, orbit.desiredRadius, camLambda, dt);
+    orbit.targetX = damp(orbit.targetX, orbit.desiredTargetX, camLambda, dt);
+    orbit.targetY = damp(orbit.targetY, orbit.desiredTargetY, camLambda, dt);
+    orbit.targetZ = damp(orbit.targetZ, orbit.desiredTargetZ, camLambda, dt);
 
     const sinPhi = Math.sin(orbit.polar);
     camera.position.set(
       orbit.targetX + orbit.radius * sinPhi * Math.sin(orbit.azimuth),
       orbit.targetY + orbit.radius * Math.cos(orbit.polar),
-      orbit.targetZ + orbit.radius * sinPhi * Math.cos(orbit.azimuth)
+      orbit.targetZ + orbit.radius * sinPhi * Math.cos(orbit.azimuth),
     );
     lookTarget.set(orbit.targetX, orbit.targetY, orbit.targetZ);
     camera.lookAt(lookTarget);
@@ -2238,14 +2887,13 @@ export function initRobotTwin(container) {
     renderer.render(scene, camera);
   }
 
-  rafId = requestAnimationFrame(animate);
+  rafId = window.requestAnimationFrame(animate);
 
-  /* ---- Public API: dispose() ---- */
   function dispose() {
     if (disposed) return;
     disposed = true;
 
-    cancelAnimationFrame(rafId);
+    window.cancelAnimationFrame(rafId);
     killCameraTween();
 
     if (resizeObserver) {
@@ -2258,26 +2906,34 @@ export function initRobotTwin(container) {
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerup", onPointerUp);
     canvas.removeEventListener("pointercancel", onPointerUp);
-    canvas.removeEventListener("dblclick", onDoubleClick);
     canvas.removeEventListener("wheel", onWheel);
+    canvas.removeEventListener("dblclick", onDoubleClick);
 
     const disposedGeos = new Set();
     const disposedMats = new Set();
     const disposedTexs = new Set();
 
     scene.traverse((obj) => {
-      if (obj.geometry && !disposedGeos.has(obj.geometry)) {
-        disposedGeos.add(obj.geometry);
-        obj.geometry.dispose();
+      if (obj.isInstancedMesh && typeof obj.dispose === "function") {
+        obj.dispose();
       }
-      if (obj.material) {
+      if (
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.Line ||
+        obj instanceof THREE.LineSegments ||
+        obj instanceof THREE.Points
+      ) {
+        const geo = obj.geometry;
+        if (geo && !disposedGeos.has(geo)) {
+          disposedGeos.add(geo);
+          geo.dispose();
+        }
         const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of matsArr) {
-          if (disposedMats.has(m)) continue;
+          if (!m || disposedMats.has(m)) continue;
           disposedMats.add(m);
-          for (const key of Object.keys(m)) {
-            const val = m[key];
-            if (val && val.isTexture && !disposedTexs.has(val)) {
+          for (const val of Object.values(m)) {
+            if (val instanceof THREE.Texture && !disposedTexs.has(val)) {
               disposedTexs.add(val);
               val.dispose();
             }
@@ -2287,16 +2943,12 @@ export function initRobotTwin(container) {
       }
     });
 
-    if (envRT) envRT.dispose();
+    envRT.dispose();
     renderer.dispose();
     if (canvas.parentNode === container) {
       container.removeChild(canvas);
     }
   }
 
-  return {
-    update,
-    setCameraPreset,
-    dispose,
-  };
+  return { update, setCameraPreset, dispose };
 }

@@ -19,7 +19,13 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
-import { discoverUnoQUrl, saveUnoQUrl, type UnoQSceneVerifier } from "@/lib/uno-q-live";
+import {
+  discoverUnoQUrl,
+  getDefaultUnoQUrl,
+  saveUnoQUrl,
+  type UnoQBatteryStatus,
+  type UnoQSceneVerifier,
+} from "@/lib/uno-q-live";
 import type { TwinCameraPreset } from "@/components/dashboard/pyrobot-twin-3d";
 
 const PyroBotTwin3D = dynamic(
@@ -58,6 +64,7 @@ type UnoQStatus = {
   frame_size?: [number, number];
   frame_count: number;
   fps: number;
+  battery?: UnoQBatteryStatus | null;
   inference_ms: { fire: number; obstacle: number; verifier?: number };
   fire_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
   obstacle_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
@@ -108,10 +115,6 @@ type UnoQStatus = {
   timestamp: string;
 };
 
-const STORAGE_KEY = "pyro.unoq.url";
-const DEFAULT_UNOQ_URL =
-  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_UNO_Q_URL) || "http://127.0.0.1:7000";
-
 const ONCHIP_DEFAULT_MODELS: ReadonlyArray<{
   name: string;
   role: "fire" | "obstacle" | "verifier";
@@ -129,43 +132,38 @@ const CAMERA_PRESET_OPTIONS: ReadonlyArray<{ id: TwinCameraPreset; label: string
 ];
 
 function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, "") || "http://127.0.0.1:7000";
+  return raw.trim().replace(/\/+$/, "") || getDefaultUnoQUrl();
 }
 
 export function UnoQStudio() {
-  const [urlInput, setUrlInput] = useState(DEFAULT_UNOQ_URL);
-  const [baseUrl, setBaseUrl] = useState(DEFAULT_UNOQ_URL);
+  const [urlInput, setUrlInput] = useState(() => getDefaultUnoQUrl());
+  const [baseUrl, setBaseUrl] = useState(() => getDefaultUnoQUrl());
   const [status, setStatus] = useState<UnoQStatus | null>(null);
   const [online, setOnline] = useState(false);
   const [hudMode, setHudMode] = useState<"optical" | "raw">("optical");
   const [twinPreset, setTwinPreset] = useState<TwinCameraPreset>("hero");
   const [streamNonce, setStreamNonce] = useState(0);
   const [busyAction, setBusyAction] = useState(false);
+  const [batteryMsg, setBatteryMsg] = useState<string | null>(null);
 
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
-  // One-and-done auto-connect: restores saved URL or auto-discovers q.local:7000 / 127.0.0.1:7000 / tunnel
+  // Zero-setup auto-connect: connects anyone on wormhole Wi-Fi OR HTTPS website without ever plugging in USB
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          const clean = normalizeBaseUrl(saved);
-          if (!cancelled) {
-            setUrlInput(clean);
-            setBaseUrl(clean);
-          }
-        }
-      } catch {
-        // ignore storage errors
+      const initial = getDefaultUnoQUrl();
+      if (!cancelled) {
+        setUrlInput(initial);
+        setBaseUrl(initial);
       }
-      const found = await discoverUnoQUrl(1200);
+      const found = await discoverUnoQUrl(3500);
       if (!cancelled && found) {
         setUrlInput(found);
         setBaseUrl(found);
+        setStreamNonce((n) => n + 1);
       }
     })();
     return () => {
@@ -216,10 +214,10 @@ export function UnoQStudio() {
     };
   }, []);
 
-  // Poll live Arduino UNO Q /api/status
+  // Poll live Arduino UNO Q /api/status (auto-discovers Wi-Fi LAN & HTTPS tunnel if unreachable)
   const fetchStatus = useCallback(async () => {
     const ctrl = new AbortController();
-    const tid = window.setTimeout(() => ctrl.abort(), 2000);
+    const tid = window.setTimeout(() => ctrl.abort(), 3200);
     try {
       const res = await fetch(`${baseUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
       window.clearTimeout(tid);
@@ -229,6 +227,13 @@ export function UnoQStudio() {
       setOnline(true);
     } catch {
       window.clearTimeout(tid);
+      const found = await discoverUnoQUrl(3200);
+      if (found && found !== baseUrl) {
+        setBaseUrl(found);
+        setUrlInput(found);
+        setStreamNonce((n) => n + 1);
+        return;
+      }
       setOnline(false);
     }
   }, [baseUrl]);
@@ -817,6 +822,80 @@ export function UnoQStudio() {
                   <div className="mt-0.5 font-mono text-[15px] font-bold text-ink">
                     {nav?.bearing_deg ? `${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°` : "0°"}
                   </div>
+                </div>
+              </div>
+
+              {/* Speed Limit Selector (Slow / Normal / Fast / Max 100%) + Battery Power Check */}
+              <div className="flex flex-col gap-2 rounded-xl border border-line bg-fill p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Drive Speed</span>
+                  <span className="font-mono text-[11px] font-semibold text-ink">
+                    {Math.round(((cfg?.speed_limit ?? 0.65) as number) * 100)}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: "Slow", pct: "30%", value: 0.3 },
+                    { label: "Normal", pct: "50%", value: 0.5 },
+                    { label: "Fast", pct: "80%", value: 0.8 },
+                    { label: "Max", pct: "100%", value: 1.0 },
+                  ].map((opt) => {
+                    const active = Math.abs((cfg?.speed_limit ?? 0.65) - opt.value) < 0.08;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        disabled={!online || busyAction}
+                        onClick={() => postApi("/api/config", { speed_limit: opt.value })}
+                        className={cn(
+                          "rounded-lg border px-2 py-1.5 text-center text-[11.5px] font-semibold transition-colors disabled:opacity-45",
+                          active
+                            ? opt.value >= 1.0
+                              ? "border-ember bg-ember text-on-ink"
+                              : "border-brand bg-brand text-on-brand"
+                            : "border-line bg-app text-ink-2 hover:text-ink",
+                        )}
+                      >
+                        <div>{opt.label}</div>
+                        <div className="font-mono text-[10px] opacity-80">{opt.pct}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 border-t border-line pt-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Battery Power</span>
+                    <p className="truncate font-mono text-[11.5px] font-semibold text-ink">
+                      {batteryMsg ??
+                        (status?.battery?.measured && status.battery.percent != null
+                          ? `${status.battery.percent}%${status.battery.voltage_v != null ? ` · ${status.battery.voltage_v.toFixed(2)}V` : ""}`
+                          : status?.battery?.voltage_v != null
+                            ? `USB ${status.battery.voltage_v.toFixed(2)}V · Wire A1 for pack %`
+                            : "Tap Check Battery")}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!online || busyAction}
+                    onClick={async () => {
+                      try {
+                        const r = await fetch(`${baseUrl}/api/battery`, { cache: "no-store" });
+                        const d = await r.json();
+                        const b = d?.battery;
+                        setBatteryMsg(
+                          b?.measured && b.percent != null
+                            ? `${b.percent}% · ${b.voltage_v?.toFixed(2) ?? "?"}V`
+                            : b?.note || "Checked battery sensor",
+                        );
+                        void fetchStatus();
+                      } catch {
+                        setBatteryMsg("Could not reach battery sensor");
+                      }
+                    }}
+                    className="shrink-0 rounded-lg border border-line bg-app px-2.5 py-1.5 text-[11.5px] font-semibold text-ink hover:bg-surface disabled:opacity-45"
+                  >
+                    Check Battery
+                  </button>
                 </div>
               </div>
 

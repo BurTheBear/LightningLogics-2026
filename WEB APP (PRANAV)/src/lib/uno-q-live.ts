@@ -23,12 +23,23 @@ export type UnoQSceneVerifier = {
   inference_ms: number;
 };
 
+export type UnoQBatteryStatus = {
+  measured: boolean;
+  percent: number | null;
+  voltage_v: number | null;
+  source: string;
+  status: string;
+  low_battery: boolean;
+  note: string;
+};
+
 export type UnoQLiveSnapshot = {
   board: string;
   camera_source: string;
   frame_size?: [number, number];
   frame_count: number;
   fps: number;
+  battery?: UnoQBatteryStatus | null;
   inference_ms: { fire: number; obstacle: number; verifier?: number };
   fire_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
   obstacle_model?: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
@@ -47,6 +58,7 @@ export type UnoQLiveSnapshot = {
     zone: string;
     motors_armed: boolean;
     auto_deploy_enabled: boolean;
+    speed_limit?: number;
   };
   safety: {
     manual_stop: boolean;
@@ -86,8 +98,21 @@ export type UnoQCommandResult = {
   data?: Record<string, unknown>;
 };
 
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://gathered-could-dean-partially.trycloudflare.com";
+export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
+
+export function getDefaultUnoQUrl(): string {
+  if (typeof process !== "undefined" && process.env.NEXT_PUBLIC_UNO_Q_URL) {
+    return process.env.NEXT_PUBLIC_UNO_Q_URL.replace(/\/+$/, "");
+  }
+  if (typeof window !== "undefined" && window.location.protocol === "https:") {
+    return PUBLIC_UNOQ_TUNNEL_URL;
+  }
+  return LAN_UNOQ_URL;
+}
+
 export function saveUnoQUrl(url: string): string {
-  const clean = url.trim().replace(/\/+$/, "") || "http://127.0.0.1:7000";
+  const clean = url.trim().replace(/\/+$/, "") || getDefaultUnoQUrl();
   try {
     window.localStorage.setItem(UNOQ_STORAGE_KEY, clean);
   } catch {
@@ -105,25 +130,31 @@ export function getSavedUnoQUrl(): string {
       return saveUnoQUrl(qp);
     }
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY);
-    if (saved && saved.trim()) return saved.trim().replace(/\/+$/, "");
+    if (saved && saved.trim()) {
+      const clean = saved.trim().replace(/\/+$/, "");
+      // Avoid stale http://127.0.0.1 or plain LAN http:// when loaded from an HTTPS website
+      const isHttpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
+      if (isHttpsPage && clean.startsWith("http://") && !clean.includes("127.0.0.1") && !clean.includes("localhost")) {
+        return PUBLIC_UNOQ_TUNNEL_URL;
+      }
+      return clean;
+    }
   } catch {
     // ignore storage errors
   }
-  return DEFAULT_UNOQ_URL.replace(/\/+$/, "");
+  return getDefaultUnoQUrl();
 }
 
-export const PUBLIC_UNOQ_TUNNEL_URL = "https://gathered-could-dean-partially.trycloudflare.com";
-
-/** Instant parallel auto-discovery: connects anyone on the same Wi-Fi (q.local / LAN IP) OR over HTTPS on the deployed website! */
-export async function discoverUnoQUrl(timeoutMs = 1100): Promise<string | null> {
+/** Instant parallel auto-discovery: connects anyone on wormhole Wi-Fi OR any HTTPS browser with zero USB setup! */
+export async function discoverUnoQUrl(timeoutMs = 3500): Promise<string | null> {
   if (typeof window === "undefined") return null;
   const isHttpsPage = window.location.protocol === "https:";
   const saved = getSavedUnoQUrl();
   const envUrl = DEFAULT_UNOQ_URL.replace(/\/+$/, "");
-  // Browsers on HTTPS pages allow https:// and http://127.0.0.1 / localhost; plain LAN http:// is used on local http:// pages.
+  // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race LAN + tunnel + USB.
   const rawList = isHttpsPage
-    ? [saved, envUrl, PUBLIC_UNOQ_TUNNEL_URL, "http://127.0.0.1:7000"]
-    : [saved, "http://q.local:7000", "http://192.168.68.82:7000", envUrl, PUBLIC_UNOQ_TUNNEL_URL, "http://127.0.0.1:7000"];
+    ? [PUBLIC_UNOQ_TUNNEL_URL, saved, envUrl, "http://127.0.0.1:7000"]
+    : [LAN_UNOQ_URL, "http://q.local:7000", PUBLIC_UNOQ_TUNNEL_URL, saved, envUrl, "http://127.0.0.1:7000"];
 
   const candidates = Array.from(
     new Set(
@@ -156,11 +187,11 @@ export async function discoverUnoQUrl(timeoutMs = 1100): Promise<string | null> 
   }
 }
 
-export async function fetchUnoQSnapshot(timeoutMs = 900): Promise<UnoQLiveSnapshot | null> {
+export async function fetchUnoQSnapshot(timeoutMs = 3200): Promise<UnoQLiveSnapshot | null> {
   if (typeof window === "undefined") return null;
-  const probe = async (baseUrl: string): Promise<UnoQLiveSnapshot | null> => {
+  const probe = async (baseUrl: string, ms: number): Promise<UnoQLiveSnapshot | null> => {
     const ctrl = new AbortController();
-    const tid = window.setTimeout(() => ctrl.abort(), timeoutMs);
+    const tid = window.setTimeout(() => ctrl.abort(), ms);
     try {
       const res = await fetch(`${baseUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
       window.clearTimeout(tid);
@@ -171,10 +202,10 @@ export async function fetchUnoQSnapshot(timeoutMs = 900): Promise<UnoQLiveSnapsh
       return null;
     }
   };
-  const primary = await probe(getSavedUnoQUrl());
+  const primary = await probe(getSavedUnoQUrl(), Math.min(timeoutMs, 2400));
   if (primary) return primary;
   const discovered = await discoverUnoQUrl(timeoutMs);
-  return discovered ? probe(discovered) : null;
+  return discovered ? probe(discovered, timeoutMs) : null;
 }
 
 const INFORMATIONAL_QUESTION =
@@ -494,9 +525,42 @@ export function buildLiveFireReply(
   ];
 
   const q = (question || "").toLowerCase();
+  const asksBattery = /\b(battery|power|charge|voltage|juice|bater[ií]a|energ[ií]a)\b/i.test(q);
   const asksModels = /\b(model|models|onnx|verifier|modelo|modelos)\b/i.test(q);
   const asksHumans = /\b(human|humans|person|people|obstacle|obstacles|pet|blocking|personas|humanos|obst[aá]culos)\b/i.test(q);
   const asksMove = /\b(where|move|drive|navigation|steer|turn|guidance|moverse|navegaci[oó]n)\b/i.test(q);
+
+  if (asksBattery) {
+    const bat = snap.battery;
+    const heading =
+      bat?.measured && bat.percent != null
+        ? lang === "es"
+          ? `🔋 Batería del PyroBot: ${bat.percent}%`
+          : `🔋 PyroBot Battery: ${bat.percent}%`
+        : lang === "es"
+          ? "🔋 Estado de energía del PyroBot (Arduino UNO Q)"
+          : "🔋 PyroBot Power Status (Arduino UNO Q)";
+    const summary =
+      bat?.measured && bat.percent != null
+        ? `Live reading from ${bat.source}: ${bat.percent}% charge${bat.voltage_v != null ? ` (${bat.voltage_v.toFixed(2)} V)` : ""}${bat.low_battery ? " — LOW BATTERY, charge soon." : " — healthy pack voltage."}`
+        : bat?.note ||
+          "Arduino UNO Q is powered, and no 2S 18650 voltage-sense divider is currently detected on STM32 pin A1. Wire a 3:1 divider from the 2S pack to pin A1 for live pack percentage.";
+    return {
+      heading,
+      paragraphs: [summary],
+      status: [
+        {
+          icon: bat?.low_battery ? "warn" : "ok",
+          text:
+            bat?.measured && bat.percent != null
+              ? `Battery: ${bat.percent}%${bat.voltage_v != null ? ` · ${bat.voltage_v.toFixed(2)}V` : ""} (${bat.source})`
+              : `Power: ${bat?.note ?? "External / USB-C power (wire A1 divider for pack %)"}`,
+        },
+        ...baseStatus,
+      ],
+      snapshotUrl,
+    };
+  }
 
   if (safety.manual_stop) {
     return {

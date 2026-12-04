@@ -127,14 +127,23 @@ enum DriveDirection: String, CaseIterable {
 }
 
 enum DriveSpeed: String, CaseIterable, Identifiable {
-    case slow = "Slow", normal = "Normal", fast = "Fast"
+    case slow = "Slow", normal = "Normal", fast = "Fast", max = "Max"
     var id: String { rawValue }
-    /// Server `speedLimit` (it clamps to 0.2…1.0).
+    /// Server `speedLimit` (0.30, 0.50, 0.80, 1.00 = Max 100%).
     var limit: Double {
         switch self {
         case .slow: 0.3
         case .normal: 0.5
         case .fast: 0.8
+        case .max: 1.0
+        }
+    }
+    var percentLabel: String {
+        switch self {
+        case .slow: "30%"
+        case .normal: "50%"
+        case .fast: "80%"
+        case .max: "100%"
         }
     }
 }
@@ -182,6 +191,8 @@ final class PyroStore {
     var manualStop = false
     var roverStatus: String?
     var batteryPct: Int?
+    var batteryVoltageV: Double?
+    var batteryNote: String?
     var fireActive = false
     var confidence: Double?
     var blanketLoaded: Bool?
@@ -252,27 +263,29 @@ final class PyroStore {
         if pairing != nil {
             connect()
         } else {
-            // One-and-done auto-discover Arduino UNO Q on local Wi-Fi (q.local:7000)
+            // Immediately show connecting while parallel Wi-Fi + HTTPS discovery finds the live UNO Q in ~300ms
+            link = .connecting
             Task { [weak self] in await self?.autoDiscoverUnoQ() }
         }
     }
 
-    private func autoDiscoverUnoQ() async {
-        // Parallel zero-config discovery for anyone on the same Wi-Fi (q.local / LAN IP) or remote HTTPS tunnel.
+    private func autoDiscoverUnoQ(allowReplaceUnreachable: Bool = false) async {
+        // Parallel zero-config discovery for anyone on wormhole Wi-Fi OR remote HTTPS (zero USB cable ever needed).
         let candidates = [
-            "http://q.local:7000",
             "http://192.168.68.82:7000",
+            "http://q.local:7000",
             "https://gathered-could-dean-partially.trycloudflare.com",
             "http://127.0.0.1:7000",
         ]
-        for _ in 0..<12 {
-            if pairing != nil { return }
+        while true {
+            if !allowReplaceUnreachable && pairing != nil { return }
+            if allowReplaceUnreachable && link == .connected && roverOnline { return }
             let found: String? = await withTaskGroup(of: String?.self) { group in
                 for raw in candidates {
                     group.addTask {
                         guard let url = URL(string: "\(raw)/api/status") else { return nil }
                         var req = URLRequest(url: url)
-                        req.timeoutInterval = 1.6
+                        req.timeoutInterval = 4.0
                         req.cachePolicy = .reloadIgnoringLocalCacheData
                         if let (_, resp) = try? await URLSession.shared.data(for: req),
                            (resp as? HTTPURLResponse)?.statusCode == 200 {
@@ -291,12 +304,13 @@ final class PyroStore {
             }
             if let hit = found {
                 await MainActor.run { [weak self] in
-                    guard let self, self.pairing == nil else { return }
+                    guard let self else { return }
+                    if self.link == .connected && self.roverOnline { return }
                     self.pair(Pairing(host: hit, code: ""))
                 }
                 return
             }
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(3))
         }
     }
 
@@ -432,6 +446,12 @@ final class PyroStore {
         link = .connecting
         roverOnline = false
         socket.connect(to: url)
+        // If a saved Pyro Connect relay doesn't answer in 4s, auto-discover live UNO Q on Wi-Fi/HTTPS.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, !(self.link == .connected && self.roverOnline) else { return }
+            await self.autoDiscoverUnoQ(allowReplaceUnreachable: true)
+        }
     }
 
     func forgetRobot() {
@@ -472,20 +492,23 @@ final class PyroStore {
         let snapURL = baseURL.appendingPathComponent("api/snapshot.jpg")
 
         unoQPollTask = Task { [weak self] in
+            var consecutiveFailures = 0
             while !Task.isCancelled {
                 var req = URLRequest(url: statusURL)
                 req.cachePolicy = .reloadIgnoringLocalCacheData
-                req.timeoutInterval = 2.5
+                req.timeoutInterval = 3.5
                 do {
                     let (data, resp) = try await URLSession.shared.data(for: req)
                     guard (resp as? HTTPURLResponse)?.statusCode == 200,
                           let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
                     else { throw URLError(.badServerResponse) }
+                    consecutiveFailures = 0
                     await MainActor.run { [weak self] in
                         self?.applyUnoQStatus(json)
                     }
                     try? await Task.sleep(for: .milliseconds(350))
                 } catch {
+                    consecutiveFailures += 1
                     await MainActor.run { [weak self] in
                         guard let self else { return }
                         if self.link == .connected {
@@ -495,7 +518,12 @@ final class PyroStore {
                             self.link = .connecting
                         }
                     }
-                    try? await Task.sleep(for: .seconds(2))
+                    // Self-heal stale IP/localhost pairings: automatically re-discover wormhole Wi-Fi or HTTPS tunnel!
+                    if consecutiveFailures >= 2 {
+                        await self?.autoDiscoverUnoQ(allowReplaceUnreachable: true)
+                        return
+                    }
+                    try? await Task.sleep(for: .seconds(1))
                 }
             }
         }
@@ -540,6 +568,16 @@ final class PyroStore {
         link = .connected
         roverOnline = true
         isSimulator = false
+
+        if let bat = json["battery"] as? [String: Any] {
+            if let pct = doubleValue(bat["percent"]) {
+                batteryPct = Int(pct.rounded())
+            } else {
+                batteryPct = nil
+            }
+            batteryVoltageV = doubleValue(bat["voltage_v"])
+            batteryNote = bat["note"] as? String
+        }
 
         if let model = json["fire_model"] as? [String: Any] {
             fireModelName = model["name"] as? String
@@ -668,6 +706,8 @@ final class PyroStore {
         awaitingBlanketToken = false
         driveBlockedToastShown = false
         resetUnoQState()
+        // If a saved Pyro Connect relay is unreachable, automatically discover the live UNO Q on Wi-Fi/HTTPS.
+        Task { [weak self] in await self?.autoDiscoverUnoQ(allowReplaceUnreachable: true) }
         stopDriveLoop()
         link = .failed(wasConnected
             ? "Lost the connection to the robot server."
@@ -897,6 +937,41 @@ final class PyroStore {
         socket.send(["type": "request_confirm_token", "action": "deploy_blanket"])
     }
 
+    /// On-demand battery check via GET /api/battery on Arduino UNO Q.
+    func checkBattery() {
+        guard pairing?.isUnoQDirect == true, let base = pairing?.unoQBaseURL else {
+            if let pct = batteryPct {
+                show(Toast(title: "Battery \(pct)%", detail: "Live pack reading."))
+            } else {
+                show(Toast(title: "Battery check", detail: "Connect to Arduino UNO Q to read live battery power."))
+            }
+            return
+        }
+        let url = base.appendingPathComponent("api/battery")
+        Task { [weak self] in
+            var req = URLRequest(url: url)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.timeoutInterval = 3.0
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               (resp as? HTTPURLResponse)?.statusCode == 200,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let bat = obj["battery"] as? [String: Any] {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.batteryPct = self.doubleValue(bat["percent"]).map { Int($0.rounded()) }
+                    self.batteryVoltageV = self.doubleValue(bat["voltage_v"])
+                    self.batteryNote = bat["note"] as? String
+                    if let pct = self.batteryPct {
+                        let v = self.batteryVoltageV.map { String(format: " · %.2fV", $0) } ?? ""
+                        self.show(Toast(title: "Battery \(pct)%\(v)", detail: pct <= 20 ? "Low battery — charge soon." : "Pack power healthy."))
+                    } else {
+                        self.show(Toast(title: "Power check", detail: self.batteryNote ?? "External power — wire A1 divider for pack %."))
+                    }
+                }
+            }
+        }
+    }
+
     func reloadBlanket() {
         guard ensureCanControl() else { return }
         guard !deploying else {
@@ -1116,8 +1191,15 @@ final class PyroStore {
         if t.contains("spill") || t.contains("mop") {
             return "I only handle fire and smoke. Spills are still a job for the team."
         }
-        if t.contains("battery") {
-            return "My battery is at \(batteryPct ?? 86)%."
+        if t.contains("battery") || t.contains("power") || t.contains("charge") {
+            if let pct = batteryPct {
+                let v = batteryVoltageV.map { String(format: " (%.2fV)", $0) } ?? ""
+                return "Battery power is at \(pct)%\(v)."
+            }
+            if let note = batteryNote, !note.isEmpty {
+                return note
+            }
+            return "Battery telemetry isn't wired on pin A1 yet — wire a 3:1 divider from the 2S 18650 pack to pin A1 for live percentage."
         }
         if t.contains("clear") || t.contains("safe") || t.contains("status") || t.contains("fire") || t.contains("camera")
             || t.contains("smoke") || t.contains("candle") || t.contains("obstacle") || t.contains("person")

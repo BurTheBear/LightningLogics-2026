@@ -36,6 +36,7 @@ static constexpr uint8_t PIN_LED_R         = 11;
 static constexpr uint8_t PIN_LED_G         = 12;
 static constexpr uint8_t PIN_LED_B         = 13;
 static constexpr uint8_t PIN_BUZZER        = A0;
+static constexpr uint8_t PIN_BATTERY_ADC   = A1; // Optional 2S 18650 3:1 voltage divider (6.0V..8.4V -> 2.0V..2.8V)
 
 static constexpr unsigned long DEADMAN_WATCHDOG_MS = 650UL;
 static constexpr unsigned long SERVO_PERIOD_US     = 20000UL;
@@ -203,6 +204,22 @@ int get_arm_angle() {
   return g_armAngleDeg;
 }
 
+int get_battery_mv() {
+  long sum = 0;
+  for (int i = 0; i < 8; i++) {
+    sum += analogRead(PIN_BATTERY_ADC);
+  }
+  long avg = sum / 8;
+  // 10-bit ADC (0..1023) @ 3.3V ref with 3:1 external voltage divider -> pack mV
+  long pinMv = (avg * 3300L) / 1023L;
+  long packMv = pinMv * 3L;
+  // Reject floating/unconnected pin readings outside sane 2S Li-ion range (4.5V..9.5V)
+  if (packMv < 4500L || packMv > 9500L) {
+    return -1;
+  }
+  return static_cast<int>(packMv);
+}
+
 void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, HIGH); // Active-LOW on UNO Q (HIGH = off)
@@ -237,6 +254,7 @@ void setup() {
   Bridge.provide("clear_estop", clear_estop);
   Bridge.provide("get_estop", get_estop);
   Bridge.provide("get_arm_angle", get_arm_angle);
+  Bridge.provide("get_battery_mv", get_battery_mv);
 }
 
 void loop() {
