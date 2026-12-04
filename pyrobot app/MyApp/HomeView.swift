@@ -37,7 +37,6 @@ struct HomeView: View {
     // MARK: Hero
 
     private var headline: String {
-        guard store.canControl else { return "Pyro isn't connected" }
         if store.manualStop { return "Pyro is stopped" }
         if store.firePhase != .none { return store.firePhase == .blanketDown ? "Blanket is down" : "Fire in the kitchen" }
         if !store.personClear { return "Hold — person nearby" }
@@ -49,7 +48,7 @@ struct HomeView: View {
         if store.fireActive { return "Fire now" }
         if store.canControl && !store.personClear { return "Person hold" }
         if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
-        return store.link == .notPaired ? "Not paired" : "Offline"
+        return "Sample"
     }
 
     private var heat: Double {
@@ -201,12 +200,6 @@ struct HomeView: View {
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
-            if store.incidents.contains(where: \.isSample), store.link != .connecting {
-                Text("Sample events. Real ones appear once Pyro is connected.")
-                    .font(.footnote)
-                    .foregroundStyle(Color.ink3)
-                    .padding(.horizontal, 20)
-            }
         }
         .animation(.easeOut(duration: 0.3), value: store.link)
     }

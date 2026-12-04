@@ -28,7 +28,7 @@ export function SiteNav() {
         </nav>
         <div className="flex items-center gap-2">
           <Link href="/dashboard" className="press inline-flex rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white hover:bg-[#2c2925]">
-            Open the app
+            Go to dashboard
           </Link>
         </div>
       </div>

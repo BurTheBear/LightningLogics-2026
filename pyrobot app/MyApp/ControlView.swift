@@ -85,6 +85,7 @@ struct ControlView: View {
                     .scaledToFill()
                     .frame(height: 520)
                     .clipped()
+                    .overlay { DetectionBoxes() }
                     .overlay {
                         LinearGradient(stops: [
                             .init(color: .black.opacity(0.35), location: 0),
@@ -713,6 +714,55 @@ struct BlanketConfirmSheet: View {
         .padding(28)
         .frame(maxWidth: .infinity, alignment: .leading)
         .presentationBackground(Color.panel)
+    }
+}
+
+/// Draws the model's boxes (fire, smoke, people...) on top of the camera picture.
+/// The picture is shown "fill", so the boxes are scaled and shifted the same way.
+struct DetectionBoxes: View {
+    @Environment(PyroStore.self) private var store
+
+    var body: some View {
+        GeometryReader { geo in
+            let all = store.fireDetections + store.obstacleDetections
+            if let frame = store.detectionFrameSize, !all.isEmpty {
+                let scale = max(geo.size.width / frame.width, geo.size.height / frame.height)
+                let dx = (geo.size.width - frame.width * scale) / 2
+                let dy = (geo.size.height - frame.height * scale) / 2
+                ForEach(Array(all.enumerated()), id: \.offset) { _, d in
+                    if let b = d.bbox {
+                        let rect = CGRect(x: b[0] * scale + dx, y: b[1] * scale + dy,
+                                          width: (b[2] - b[0]) * scale, height: (b[3] - b[1]) * scale)
+                        let color = Self.color(for: d.label)
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(color, lineWidth: 3)
+                            .frame(width: rect.width, height: rect.height)
+                            .overlay(alignment: .topLeading) {
+                                Text("\(d.readableLabel) \(d.confidencePct)%")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(color, in: .rect(cornerRadius: 4))
+                                    .fixedSize()
+                                    .offset(y: -20)
+                            }
+                            .position(x: rect.midX, y: rect.midY)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.15), value: store.fireDetections)
+    }
+
+    static func color(for label: String) -> Color {
+        switch label {
+        case "dangerous_fire": .orange
+        case "safe_candle_or_flame": .green
+        case "smoke": .gray
+        case "person": .yellow
+        default: .cyan
+        }
     }
 }
 
