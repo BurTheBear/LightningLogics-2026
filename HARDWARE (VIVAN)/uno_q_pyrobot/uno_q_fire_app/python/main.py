@@ -1201,6 +1201,7 @@ class PyroBotVisionRuntime:
 
     def process_frame(self, bgr: np.ndarray, source: str = "usb_bridge") -> dict[str, Any]:
         now_mono = time.monotonic()
+        ok_raw, raw_jpg = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
         with self._lock:
             if self.last_frame_ts > 0:
                 dt = max(1e-3, now_mono - self.last_frame_ts)
@@ -1208,7 +1209,12 @@ class PyroBotVisionRuntime:
                 self.fps = inst_fps if self.fps == 0 else (0.75 * self.fps + 0.25 * inst_fps)
             self.last_frame_ts = now_mono
             self.frame_count += 1
+            self._frame_seq += 1
             self.camera_source = source
+            if ok_raw:
+                self.latest_raw_jpg = raw_jpg.tobytes()
+        with self._frame_cond:
+            self._frame_cond.notify_all()
         return self._run_ai_on_frame(bgr, source)
 
     def status_snapshot(self) -> dict[str, Any]:
