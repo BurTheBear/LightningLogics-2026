@@ -2,7 +2,6 @@
 
 import { OctagonX } from "lucide-react";
 import { useRobot, statusLabel } from "@/lib/robot";
-import { useDataMode } from "@/lib/data-mode";
 import { cn } from "@/lib/utils";
 
 /** E-stop for the dashboard header, shown once the robot is paired. One tap locks the robot. */
@@ -28,20 +27,9 @@ export function GlobalEstop() {
   );
 }
 
-/** Shows real Arduino UNO Q hardware status in Live mode ("UNO Q Live" / "UNO Q Offline") or "Sample mode" in Sample preview mode. */
+/** Shows the real robot status: "UNO Q Live" or "UNO Q Offline". */
 export function RobotModePill({ className }: { className?: string }) {
   const robot = useRobot();
-  const { dataMode } = useDataMode();
-
-  if (dataMode === "sample") {
-    return (
-      <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-ember-soft px-2.5 py-1 text-[12px] font-medium text-ember", className)}>
-        <span className="size-1.5 rounded-full bg-ember" />
-        Sample mode
-      </span>
-    );
-  }
-
   const connected = robot.roverConnected;
   const showState = connected || robot.manualStop || robot.telemetry.status !== "disconnected";
   return (

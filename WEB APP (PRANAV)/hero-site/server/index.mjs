@@ -10,6 +10,7 @@
 
 import http from "node:http";
 import crypto from "node:crypto";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
@@ -113,6 +114,18 @@ export function createPyroBackend(options = {}) {
 
   let actualPort = port;
 
+  // The team's websites are let in without any setup:
+  // the dashboard on this laptop (port 3000), the dashboard opened from another laptop
+  // on the same Wi-Fi (http://<this laptop's Wi-Fi address>:3000), and the live sites.
+  const dashboardPorts = [3000, 3001];
+  const liveSites = ["https://pyrobot-six.vercel.app", "https://pyrobot.pages.dev"];
+  function lanAddresses() {
+    return Object.values(os.networkInterfaces())
+      .flat()
+      .filter((a) => a && a.family === "IPv4" && !a.internal)
+      .map((a) => a.address);
+  }
+
   function getAllowedOrigins() {
     return new Set([
       "http://127.0.0.1:4173",
@@ -121,6 +134,9 @@ export function createPyroBackend(options = {}) {
       "http://localhost:8787",
       `http://127.0.0.1:${actualPort}`,
       `http://localhost:${actualPort}`,
+      ...dashboardPorts.flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]),
+      ...lanAddresses().flatMap((ip) => [...dashboardPorts, actualPort].map((p) => `http://${ip}:${p}`)),
+      ...liveSites,
       ...extraAllowedOrigins,
     ]);
   }

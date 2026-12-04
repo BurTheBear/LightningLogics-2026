@@ -121,12 +121,24 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const pushAlert = useCallback((a: RobotAlert) => patch((s) => ({ alerts: [a, ...s.alerts].slice(0, 40) })), [patch]);
 
-  // Remember the last server + code so a refresh reconnects
+  // Remember the last server + code, and reconnect on its own after a refresh.
+  // No saved server? Guess it: a dashboard opened from another laptop on the Wi-Fi
+  // (http://192.168.x.x:3000) most likely has the Pyro server on that same laptop.
+  const connectRef = useRef<(url: string, code: string) => void>(() => {});
+  const wanted = useRef(false); // false after "Disconnect", so we stop retrying
   useEffect(() => {
+    let saved: { serverUrl?: string; pairingCode?: string } | null = null;
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE) || "null") as { serverUrl?: string; pairingCode?: string } | null;
-      if (saved?.serverUrl) queueMicrotask(() => patch({ serverUrl: saved.serverUrl!, pairingCode: saved.pairingCode ?? "" }));
+      saved = JSON.parse(localStorage.getItem(STORAGE) || "null");
     } catch {}
+    const { protocol, hostname } = window.location;
+    const guess = protocol === "http:" && hostname && hostname !== "localhost" ? `http://${hostname}:8787` : DEFAULT_URL;
+    const serverUrl = saved?.serverUrl || guess;
+    const code = saved?.pairingCode ?? "";
+    queueMicrotask(() => {
+      if (serverUrl && code) connectRef.current(serverUrl, code);
+      else patch({ serverUrl, pairingCode: code, link: "idle" });
+    });
   }, [patch]);
 
   // Direct real-time Arduino UNO Q polling whenever no Pyro Connect WebSocket is open (ZERO simulated data)
@@ -218,6 +230,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   const connect = useCallback(
     (serverUrl: string, pairingCode: string) => {
       ws.current?.close();
+      wanted.current = true;
       let url: string;
       try {
         url = wsUrlFor(serverUrl, pairingCode);
@@ -244,6 +257,12 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
           roverConnected: false,
           camera: { src: null, fps: null, at: null },
         });
+        // Dropped (not a wrong code, not "Disconnect")? Try again in 3 s.
+        if (e.code !== 4401 && e.code !== 1000) {
+          window.setTimeout(() => {
+            if (!ws.current && wanted.current) connectRef.current(serverUrl, pairingCode);
+          }, 3000);
+        }
       };
       sock.onerror = () =>
         patch({
@@ -290,10 +309,14 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     },
     [applyStatus, patch, pushAlert],
   );
+  useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
 
   const disconnect = useCallback(() => {
     const s = ws.current;
     ws.current = null;
+    wanted.current = false;
     s?.close(1000);
     patch({ mode: "live", link: "idle", error: null, roverConnected: false, telemetry: offlineTelemetry, manualStop: false, camera: { src: null, fps: null, at: null } });
   }, [patch]);

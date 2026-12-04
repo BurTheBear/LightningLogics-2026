@@ -15,7 +15,6 @@ import {
   Cpu,
   Wifi,
   WifiOff,
-  SlidersHorizontal,
   CornerDownRight,
   CircleCheck,
   CircleDashed,
@@ -32,12 +31,10 @@ import {
   BookMarked,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
-import { incidents as demoIncidents, robot as demoRobot, stationName, zones, type DemoUser, type Incident } from "@/lib/demo-data";
-import { useDataMode } from "@/lib/data-mode";
+import { stationName, zones, type DemoUser, type Incident } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 import type { ChatTurn } from "@/lib/pyro-llm";
-import { kitchenContext } from "@/lib/pyro-kitchen-context";
 import { speak, stopSpeaking, useVoiceInput, type VoiceState } from "@/lib/use-voice";
 import { LangToggle, speechLang, useLang, type Lang } from "@/lib/pyro-lang";
 import { getLiveIncidents, useLiveIncidents } from "@/lib/live-events";
@@ -50,7 +47,7 @@ import { VoiceSettings } from "@/components/dashboard/voice-settings";
 import { PyroBadge, PyroPresence, usePyroMood } from "@/components/dashboard/pyro-avatar";
 import { buildOwnerReport, type OwnerReport } from "@/lib/owner-report";
 import { answerActions, answerSources, type AnswerAction, type SourceTag } from "@/lib/pyro-actions";
-import { afterFire, briefing, robotEvent, tip } from "@/lib/pyro-proactive";
+import { afterFire, robotEvent, tip } from "@/lib/pyro-proactive";
 import {
   ASKS_TO_FORGET,
   ASKS_WHAT_YOU_REMEMBER,
@@ -277,18 +274,6 @@ const ui = {
   },
 };
 
-const sampleSuggestions: { id: ScriptId; icon: React.ElementType; title: string; sub: string }[] = [
-  { id: "kitchen-clear", icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Check every station for fire and smoke" },
-  { id: "close-check", icon: CircleCheck, title: "Run tonight's close-down check", sub: "Check every station and log it for the morning crew" },
-  { id: "send-fryers", icon: Bot, title: "Send Pyro to the fryer station", sub: "Drive over and check the fryer station" },
-  { id: "grill-sensitivity", icon: SlidersHorizontal, title: "Change alert sensitivity for the grill", sub: "Fewer false alarms from searing smoke" },
-];
-
-const spanishSampleQuestions = [
-  { icon: ShieldCheck, title: "¿La cocina está despejada ahora?", sub: "Revisa cada estación" },
-  { icon: Bot, title: "¿Qué pasó en la parrilla esta noche?", sub: "Del registro de incidentes" },
-];
-
 const sampleScript: Record<ScriptId, { prompt: string; title: string; reply: Reply }> = {
   "kitchen-clear": {
     prompt: "Is the kitchen clear right now?",
@@ -380,8 +365,6 @@ const RESUME_WITHIN_MS = 12 * 60 * 60 * 1000;
 
 export function AssistantChat() {
   const { user } = useDemoUser();
-  const { dataMode } = useDataMode();
-  const isSample = dataMode === "sample";
   const { lang, setLang } = useLang();
   const t = ui[lang];
   const live = useLiveIncidents();
@@ -584,8 +567,8 @@ export function AssistantChat() {
                 role: "report",
                 report: buildOwnerReport(
                   lang,
-                  isSample ? [...getLiveIncidents(), ...demoIncidents] : getLiveIncidents(),
-                  robot.telemetry.batteryPct ?? (isSample ? demoRobot.battery : 0),
+                  getLiveIncidents(),
+                  robot.telemetry.batteryPct ?? 0,
                 ),
                 lang,
               }
@@ -640,19 +623,10 @@ export function AssistantChat() {
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
     setInput("");
     setThinking(true);
-    if (isSample && scriptId && scriptId !== "kitchen-clear") {
-      // Sample mode scripted reply (only enabled when user switches to Sample mode)
-      timer.current = window.setTimeout(() => {
-        setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: sampleScript[scriptId].reply, demo: true }]);
-        setThinking(false);
-        if (spoken || speakAllEnabled()) say(sampleScript[scriptId].reply.paragraphs[0], "en-US");
-      }, 2200);
-      return;
-    }
-    void askFreeAi(clean, spoken, isSample ? scriptId : undefined);
+    void askFreeAi(clean, spoken);
   }
 
-  async function askFreeAi(text: string, spoken: boolean, fallbackScriptId?: ScriptId) {
+  async function askFreeAi(text: string, spoken: boolean) {
     const gen = chatGen.current;
     const current = () => gen === chatGen.current;
     const turns: ChatTurn[] = [...aiHistory.current, { role: "user", content: text }];
@@ -680,7 +654,7 @@ export function AssistantChat() {
         if (current()) setUnoqLive(unoq);
 
         // Direct hardware robot commands from Abhi's chatbot (drive, turn, reverse, pause, deploy/reload blanket, E-STOP)
-        if (!fallbackScriptId && isUnoQChatCommand(text)) {
+        if (isUnoQChatCommand(text)) {
           const cmdRes = await executeUnoQChatCommand(text, lang, user.role === "Supervisor", Boolean(unoq));
           if (cmdRes?.handled && current()) {
             show(cmdRes.reply, {
@@ -694,7 +668,7 @@ export function AssistantChat() {
         }
 
         // Live Arduino UNO Q camera & Atharv model fire/obstacle/verifier/model/movement check
-        const asksLive = fallbackScriptId === "kitchen-clear" || isUnoQLiveStatusQuery(text);
+        const asksLive = isUnoQLiveStatusQuery(text);
         if (asksLive && current()) {
           if (unoq) {
             const liveReply = buildLiveFireReply(unoq, lang, text);
@@ -719,8 +693,8 @@ export function AssistantChat() {
             return;
           }
 
-          if (!isSample) {
-            // Live mode (default): never simulate when UNO Q is offline — report plainly
+          {
+            // Never pretend when the robot is offline: say so plainly
             const offlineReply = buildUnoQOfflineReply(lang);
             setThinking(false);
             setLoadStatus(null);
@@ -742,21 +716,12 @@ export function AssistantChat() {
             return;
           }
 
-          if (fallbackScriptId) {
-            setThinking(false);
-            setLoadStatus(null);
-            setMessages((m) => [...m, { id: replyId, role: "assistant", reply: sampleScript[fallbackScriptId].reply, demo: true }]);
-            if (spoken || speakAllEnabled()) say(sampleScript[fallbackScriptId].reply.paragraphs[0], "en-US");
-            return;
-          }
         }
 
         const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
         if (!isLoaded()) setLoadStatus(t.starting);
         const notes = getKitchenNotes();
-        const promptContext = isSample
-          ? [unoq ? formatUnoQContext(unoq) : "", kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n")
-          : [formatUnoQContext(unoq), buildLiveOperatorContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n");
+        const promptContext = [formatUnoQContext(unoq), buildLiveOperatorContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n");
         const { text: answer, docIds } = await answerPyro(
           turns,
           promptContext,
@@ -837,9 +802,7 @@ export function AssistantChat() {
   }
 
   const empty = messages.length === 0;
-  const brief = isSample
-    ? briefing(lang, user, zones, [...live, ...demoIncidents], demoRobot.battery, kitchenNotes.length)
-    : buildLiveBriefing(lang, user, unoqLive, kitchenNotes.length);
+  const brief = buildLiveBriefing(lang, user, unoqLive, kitchenNotes.length);
   const unoqModels = unoqLive ? getActiveUnoQModels(unoqLive) : null;
   const unoqPillTitle = unoqLive
     ? `${unoqModels?.summaryLine ?? ""}${unoqLive.scene_verifier ? ` · v5: ${unoqLive.scene_verifier.scene_class} (${unoqLive.scene_verifier.fire_level})` : ""} · ${unoqLive.fps.toFixed(1)} FPS`
@@ -1009,22 +972,6 @@ export function AssistantChat() {
                   </li>
                 ))}
               </ul>
-              {isSample ? (
-                <ul className="mt-3 space-y-3">
-                  {lang === "es" &&
-                    spanishSampleQuestions.map((q) => (
-                      <li key={q.title}>
-                        <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} onClick={() => send(q.title)} />
-                      </li>
-                    ))}
-                  {lang === "en" &&
-                    sampleSuggestions.map((s) => (
-                      <li key={s.id}>
-                        <SuggestionButton icon={s.icon} title={s.title} sub={s.sub} onClick={() => send(s.title, s.id)} />
-                      </li>
-                    ))}
-                </ul>
-              ) : (
                 <ul className="mt-3 grid gap-3 sm:grid-cols-2">
                   {liveQuestions[lang].map((q) => (
                     <li key={q.title}>
@@ -1032,7 +979,6 @@ export function AssistantChat() {
                     </li>
                   ))}
                 </ul>
-              )}
               <p className="mt-6 text-center text-[13px] text-ink-3">{t.note}</p>
             </div>
           ) : (
@@ -1069,7 +1015,7 @@ export function AssistantChat() {
                     sources={m.sources}
                     actions={m.actions}
                     lang={lang}
-                    onFollowUp={(id) => send(sampleScript[id].prompt, isSample ? id : undefined)}
+                    onFollowUp={(id) => send(sampleScript[id].prompt)}
                     onAction={doAction}
                     onRead={() => say(m.reply.paragraphs.join(" "))}
                   />

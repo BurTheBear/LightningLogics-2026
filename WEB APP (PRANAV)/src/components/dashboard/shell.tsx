@@ -5,9 +5,7 @@ import { usePathname } from "next/navigation";
 import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Gamepad2, Cpu } from "lucide-react";
 import { GlobalEstop, RobotModePill } from "@/components/dashboard/robot-estop";
 import { LogoMark } from "@/components/brand/logo";
-import { stationName } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
-import { UserSwitcher } from "@/components/dashboard/user-switcher";
 import { cn } from "@/lib/utils";
 
 const nav = [
@@ -27,12 +25,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <div className="app-cool flex h-svh flex-col bg-app p-2 pt-2">
       <div className="mb-2 flex flex-col gap-2 rounded-xl border border-banner-line bg-banner px-4 py-2.5 text-[14px] text-ink sm:ml-12 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
         <p>
-          Signed in as{" "}
-          <span className="font-semibold">
-            {user.firstName} ({user.role}
-            {user.station !== "all" && ` · ${stationName(user.station)}`})
-          </span>
-          .{" "}
+          <span className="font-semibold">{user.name}</span>{" "}
           <RobotModePill className="ml-1 align-middle" />
         </p>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -55,9 +48,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               </RailLink>
             );
           })}
-          <div className="mt-auto flex flex-col items-center gap-1">
-            <UserSwitcher />
-          </div>
         </aside>
 
         <div className="min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(27,25,22,0.04)]">

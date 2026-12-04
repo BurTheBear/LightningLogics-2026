@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Wifi, WifiOff } from "lucide-react";
 import { StatusPill } from "@/components/dashboard/shell";
-import { useDataMode } from "@/lib/data-mode";
-import { incidents as sampleIncidents, stationName } from "@/lib/demo-data";
+import { stationName } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
 import { useLiveIncidents } from "@/lib/live-events";
 import { fetchUnoQSnapshot, type UnoQLiveSnapshot } from "@/lib/uno-q-live";
@@ -72,10 +71,8 @@ function classifyUnoQEvent(
   return { kind, status: "Logged", tone: "neutral" };
 }
 
-/** Incident log: in Live mode shows strictly real live incidents + Arduino UNO Q event_log; in Sample mode shows sample kitchen incidents. */
+/** Incident log: real live incidents + the Arduino UNO Q event log. */
 export function IncidentTable() {
-  const { dataMode } = useDataMode();
-  const isSample = dataMode === "sample";
   const { user, isSupervisor } = useDemoUser();
   const liveIncidents = useLiveIncidents();
   const [snap, setSnap] = useState<UnoQLiveSnapshot | null>(null);
@@ -91,7 +88,6 @@ export function IncidentTable() {
   const setMineOnly = (mine: boolean) => setChoice({ userId: user.id, mine });
 
   useEffect(() => {
-    if (isSample) return;
     let active = true;
     let inFlight = false;
     const poll = async () => {
@@ -109,29 +105,9 @@ export function IncidentTable() {
       active = false;
       window.clearInterval(id);
     };
-  }, [isSample]);
+  }, []);
 
   const allRows = useMemo<RealIncidentRow[]>(() => {
-    if (isSample) {
-      return sampleIncidents.map((inc, idx) => ({
-        id: inc.id,
-        when: `${inc.day}, ${inc.time}`,
-        kind: inc.kind,
-        zone: inc.zone,
-        action: inc.action,
-        confirmedBy: inc.confirmedBy,
-        confidence: `${Math.round(inc.confidence * 100)}%`,
-        status: inc.status,
-        tone:
-          inc.status === "Resolved"
-            ? "ok"
-            : inc.status === "Watching"
-              ? "warn"
-              : "neutral",
-        sortMs: sampleIncidents.length - idx,
-      }));
-    }
-
     const fromLive: RealIncidentRow[] = liveIncidents.map((inc, idx) => ({
       id: inc.id,
       when: `${inc.day}, ${inc.time}`,
@@ -175,7 +151,7 @@ export function IncidentTable() {
       .sort((a, b) => b.sortMs - a.sortMs);
 
     return [...fromLive, ...fromUnoQ];
-  }, [isSample, liveIncidents, snap]);
+  }, [liveIncidents, snap]);
 
   const shown = mineOnly
     ? allRows.filter((i) => i.zone.toLowerCase() === myStation.toLowerCase())
@@ -215,12 +191,7 @@ export function IncidentTable() {
         )}
 
         <div className="flex items-center gap-2 text-[12.5px] text-ink-2">
-          {isSample ? (
-            <>
-              <StatusPill tone="warn">Sample mode</StatusPill>
-              <span>Showing sample kitchen incidents</span>
-            </>
-          ) : snap ? (
+          {snap ? (
             <>
               <Wifi className="size-3.5 text-ok" />
               <span>
@@ -242,11 +213,9 @@ export function IncidentTable() {
       {shown.length === 0 ? (
         <div className="mx-auto max-w-[1200px] rounded-2xl border border-dashed border-line bg-fill/40 px-6 py-12 text-center">
           <p className="text-[15px] font-medium text-ink">
-            {isSample
-              ? `No sample incidents at ${myStation} this week.`
-              : allRows.length === 0
-                ? "No real incidents recorded yet — live events from your Arduino UNO Q appear here."
-                : `No real incidents recorded at ${myStation} yet.`}
+            {allRows.length === 0
+              ? "No incidents yet. Live events from Pyro show up here."
+              : `No incidents at ${myStation} yet.`}
           </p>
           {allRows.length > 0 && mineOnly && (
             <button
@@ -254,7 +223,7 @@ export function IncidentTable() {
               onClick={() => setMineOnly(false)}
               className="press mt-3 rounded-full border border-line bg-surface px-4 py-1.5 text-[13px] font-medium text-ink hover:bg-fill"
             >
-              Show all {allRows.length} {isSample ? "sample" : "real"} events
+              Show all {allRows.length} events
             </button>
           )}
         </div>
@@ -269,7 +238,7 @@ export function IncidentTable() {
                   "Type",
                   "Station",
                   "What Pyro did",
-                  isSample ? "Checked by" : "Source / Checked by",
+                  "Source / Checked by",
                   "AI confidence",
                   "Status",
                 ].map((h) => (

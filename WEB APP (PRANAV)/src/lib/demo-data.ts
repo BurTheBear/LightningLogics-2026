@@ -65,11 +65,10 @@ export type DemoUser = {
   station: ZoneId | "all"; // chefs look after one station, supervisors see all
 };
 
-// The people you can "be" in the demo. Pick one from the avatar menu in the dashboard.
-// No real sign-in: the choice is saved in the browser (see src/lib/demo-user.tsx).
+// One account for everything: it sees every station and can do every action
+// (clear a stop, change settings, connect the robot). No sign-in, no switching.
 export const demoUsers: DemoUser[] = [
-  { id: "dana", name: "Dana Kowalski", firstName: "Dana", initials: "DK", role: "Supervisor", station: "all" },
-  { id: "priya", name: "Priya Shah", firstName: "Priya", initials: "PS", role: "Chef", station: "grill" },
+  { id: "team", name: "PyroBot Team", firstName: "Team", initials: "PT", role: "Supervisor", station: "all" },
 ];
 
 /** Station name for a user, e.g. "Grill" or "All stations". */
