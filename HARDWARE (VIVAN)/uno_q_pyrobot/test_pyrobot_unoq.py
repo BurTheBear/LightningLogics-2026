@@ -658,11 +658,25 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
 class TestUnoQBridgeUtilities(unittest.TestCase):
     """Verify helper logic in `pyrobot_unoq_bridge.py` without touching hardware."""
 
-    def test_default_model_paths_exist_on_d_drive(self) -> None:
-        self.assertEqual(bridge_mod.DEFAULT_FIRE_MODEL, YOLO11S_FIRE_ONNX)
-        self.assertEqual(bridge_mod.DEFAULT_OBSTACLE_MODEL, YOLO11S_OBSTACLES_ONNX)
-        self.assertTrue(bridge_mod.DEFAULT_FIRE_MODEL.is_file())
-        self.assertTrue(bridge_mod.DEFAULT_OBSTACLE_MODEL.is_file())
+    def test_default_model_paths_are_optional_until_atharv_model(self) -> None:
+        self.assertIsNone(bridge_mod.DEFAULT_FIRE_MODEL)
+        self.assertIsNone(bridge_mod.DEFAULT_OBSTACLE_MODEL)
+
+    def test_pranav_siglip_fire_type_classifier_on_pan_fire(self) -> None:
+        sys.path.insert(0, str(SCRIPT_DIR / "uno_q_fire_app" / "python"))
+        import fire_type_classifier as ftc
+
+        bundle = Path(r"D:\pyrobot-work\tmp\siglip_fire_type\unoq_bundle")
+        self.assertTrue((bundle / "vision_model_quantized.onnx").is_file())
+        self.assertTrue((bundle / "fire_type_embeddings.npz").is_file())
+        clf = ftc.SiglipFireTypeClassifier(bundle)
+        self.assertTrue(clf.loaded, f"SigLIP failed to load: {clf.load_error}")
+        img = cv2.imread(str(PAN_FIRE_JPG))
+        self.assertIsNotNone(img)
+        res = clf.identify_single(img)
+        self.assertEqual(res["fireType"], "grease")
+        self.assertEqual(res["note"], "AI guess, not verified")
+        self.assertTrue(res["info_only"])
 
     def test_select_webcam_prefers_logitech_usb_over_integrated(self) -> None:
         fake_cams = [(0, "Integrated Camera"), (1, "Logitech Webcam C925e")]

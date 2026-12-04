@@ -20,6 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { discoverUnoQUrl, saveUnoQUrl, type UnoQFireTypeStatus } from "@/lib/uno-q-live";
 
 type Detection = {
   class_id: number;
@@ -68,6 +69,7 @@ type UnoQStatus = {
   };
   fire_detections: Detection[];
   obstacle_detections: Detection[];
+  fire_type?: UnoQFireTypeStatus;
   navigation: {
     action: string;
     arrow: string;
@@ -122,20 +124,31 @@ export function UnoQStudio() {
     statusRef.current = status;
   }, [status]);
 
-  // Restore saved Arduino UNO Q address
+  // One-and-done auto-connect: restores saved URL or auto-discovers q.local:7000 / 127.0.0.1:7000 / tunnel
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const clean = normalizeBaseUrl(saved);
-        queueMicrotask(() => {
-          setUrlInput(clean);
-          setBaseUrl(clean);
-        });
+    let cancelled = false;
+    void (async () => {
+      try {
+        const saved = window.localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const clean = normalizeBaseUrl(saved);
+          if (!cancelled) {
+            setUrlInput(clean);
+            setBaseUrl(clean);
+          }
+        }
+      } catch {
+        // ignore storage errors
       }
-    } catch {
-      // ignore storage errors
-    }
+      const found = await discoverUnoQUrl(1200);
+      if (!cancelled && found) {
+        setUrlInput(found);
+        setBaseUrl(found);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Smooth Lenis scroll + GSAP entrance animations
@@ -509,14 +522,10 @@ export function UnoQStudio() {
   }
 
   function handleConnect() {
-    const clean = normalizeBaseUrl(urlInput);
+    const clean = saveUnoQUrl(normalizeBaseUrl(urlInput));
+    setUrlInput(clean);
     setBaseUrl(clean);
     setStreamNonce((n) => n + 1);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, clean);
-    } catch {
-      // ignore
-    }
   }
 
   function handleUploadModel(file: File) {
@@ -654,17 +663,49 @@ export function UnoQStudio() {
                     className="h-full w-full object-contain"
                   />
                   <canvas ref={hudCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+                  {hudMode === "optical" && status?.fire_type?.latest && (
+                    <div className="pointer-events-none absolute bottom-3 left-3 max-w-[85%] rounded-lg border border-ember/60 bg-[#02070a]/85 px-3 py-1.5 backdrop-blur-md">
+                      <div className="font-mono text-[11px] font-bold text-ember">
+                        FIRE TYPE (AI GUESS, NOT VERIFIED · INFO ONLY): {status.fire_type.latest.label.toUpperCase()} ({status.fire_type.latest.agreement})
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-ink-2">{status.fire_type.latest.tip}</div>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
                   <AlertTriangle className="size-7 text-ember" />
-                  <p className="text-[14px] font-semibold text-ink">Waiting for Arduino UNO Q at {baseUrl}</p>
+                  <p className="text-[14px] font-semibold text-ink">Auto-connecting to Arduino UNO Q ({baseUrl})…</p>
                   <p className="max-w-md text-[12.5px] text-ink-2">
-                    Plug your USB webcam directly into the Arduino UNO Q (or run the bench USB bridge), ensure{" "}
-                    <code className="font-mono text-ink">PyroBot Fire Vision</code> is running in Arduino App Lab, then click Connect.
+                    Turn on the robot with the USB webcam plugged into the Arduino UNO Q — this page auto-connects to{" "}
+                    <code className="font-mono text-ink">q.local:7000</code>, your saved tunnel, or USB automatically.
                   </p>
                 </div>
               )}
+            </div>
+
+            {/* Dual-model Optical Info Strip: Atharv's motion/blanket model + Pranav's info-only Fire-Type SigLIP */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-fill px-3 py-2 text-[12px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-ink-2">
+                  Pranav Fire-Type ID (info only):{" "}
+                  <strong className="text-ink">
+                    {status?.fire_type?.latest
+                      ? `${status.fire_type.latest.label} (${status.fire_type.latest.agreement}) — ${status.fire_type.latest.note}`
+                      : status?.fire_type?.loaded
+                        ? "SigLIP installed · standing by"
+                        : "Not installed"}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={!online || !status?.fire_type?.loaded || busyAction}
+                onClick={() => postApi("/api/fire_type/identify")}
+                className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] font-semibold text-ink hover:border-brand/60 disabled:opacity-40"
+              >
+                Identify Fire Type
+              </button>
             </div>
           </div>
 

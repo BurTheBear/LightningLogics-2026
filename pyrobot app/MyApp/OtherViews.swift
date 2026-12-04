@@ -131,7 +131,10 @@ struct PairingView: View {
     @State private var code = ""
 
     private var canConnect: Bool {
-        !host.trimmingCharacters(in: .whitespaces).isEmpty && code.trimmingCharacters(in: .whitespaces).count >= 4
+        let h = host.trimmingCharacters(in: .whitespaces)
+        guard !h.isEmpty else { return false }
+        let looksLikeUnoQ = h.hasPrefix("http") || h.hasSuffix(":7000") || h.contains("q.local") || h.contains(".trycloudflare.com")
+        return looksLikeUnoQ || code.trimmingCharacters(in: .whitespaces).count >= 4
     }
 
     var body: some View {
@@ -153,11 +156,11 @@ struct PairingView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Or type it in")
+                        Text("Or connect directly (one & done)")
                             .font(.title3.weight(.bold))
                             .foregroundStyle(Color.ink)
-                        field("Laptop address", text: $host, prompt: "192.168.1.20:8787")
-                        field("Pairing code", text: $code, prompt: "A1B2C3")
+                        field("Arduino UNO Q or Laptop address", text: $host, prompt: "q.local:7000 or https://...trycloudflare.com")
+                        field("Pairing code (leave blank for Arduino UNO Q)", text: $code, prompt: "Optional for UNO Q")
                     }
                 }
                 .padding(.horizontal, 28)

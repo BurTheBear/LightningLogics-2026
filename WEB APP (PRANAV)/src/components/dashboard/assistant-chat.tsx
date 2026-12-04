@@ -63,7 +63,7 @@ import {
 } from "@/lib/pyro-memory";
 import { speakAllEnabled } from "@/lib/pyro-voice";
 import { useRobot } from "@/lib/robot";
-import { buildLiveFireReply, fetchUnoQSnapshot, formatUnoQContext, sendUnoQCommand } from "@/lib/uno-q-live";
+import { buildLiveFireReply, executeUnoQChatCommand, fetchUnoQSnapshot, formatUnoQContext } from "@/lib/uno-q-live";
 
 /* ------------------------------------------------------------------ */
 /* Demo script. Suggestions play canned replies. Anything else people  */
@@ -570,27 +570,24 @@ export function AssistantChat() {
     };
     try {
       const unoq = await fetchUnoQSnapshot(800);
-      // Direct hardware E-STOP relay to the connected Arduino UNO Q
-      if (unoq && /\b(e-?stop|emergency stop|stop pyro|halt pyro|stop the robot)\b/i.test(text)) {
-        const ok = await sendUnoQCommand("/api/estop");
-        if (ok && current()) {
-          const msg =
-            lang === "es"
-              ? "Paro de emergencia activado en el Arduino UNO Q. Motores y brazo de manta detenidos inmediatamente."
-              : "Emergency stop latched on the Arduino UNO Q. Drive motors and 180° fire-blanket arm are halted immediately.";
-          show(msg, {
-            sources: [{ id: "unoq", label: "Arduino UNO Q (live)" }],
+      // Direct hardware robot commands from Abhi's chatbot (drive, turn, reverse, pause, deploy/reload blanket, E-STOP)
+      if (unoq && !fallbackScriptId) {
+        const cmdRes = await executeUnoQChatCommand(text, lang, user.role === "Supervisor");
+        if (cmdRes?.handled && current()) {
+          show(cmdRes.reply, {
+            sources: [{ id: "unoq", label: "Arduino UNO Q (live control)" }],
             actions: [{ id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" }],
           });
-          if (spoken || speakAllEnabled()) say(msg);
+          aiHistory.current = [...turns, { role: "assistant", content: cmdRes.reply }];
+          if (spoken || speakAllEnabled()) say(cmdRes.reply);
           return;
         }
       }
 
-      // Live Arduino UNO Q camera & local AI model fire/status/movement check (instant, no 1 GB wait)
+      // Live Arduino UNO Q camera & local AI model fire/fire-type/status/movement check (instant, no 1 GB wait)
       const asksLiveFeed =
         fallbackScriptId === "kitchen-clear" ||
-        /(is there (a )?fire|any fire|see(s)? (a )?fire|detect.*fire|kitchen clear|what.*camera|camera.*see|live feed|where.*(move|go|drive)|robot.*mov|hay fuego|ves fuego|despejada|c[aá]mara)/i.test(
+        /(is there (a )?fire|any fire|see(s)? (a )?fire|detect.*fire|what (kind|type) of fire|fire type|kitchen clear|what.*camera|camera.*see|live feed|where.*(move|go|drive)|robot.*mov|hay fuego|ves fuego|tipo de fuego|despejada|c[aá]mara)/i.test(
           text,
         );
       if (unoq && asksLiveFeed && current()) {

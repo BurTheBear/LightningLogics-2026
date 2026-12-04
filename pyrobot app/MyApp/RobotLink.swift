@@ -9,12 +9,35 @@ import Foundation
 // It sends   { "type": "command", "cmd": "drive" | "stop" | "estop" | "clear_estop" | "deploy_blanket" | ... }
 // It gets    hello / status / telemetry / alert / camera_frame / confirm_token / command_ack
 
-/// Where the server is and the 6-character code it printed.
+/// Where the server or Arduino UNO Q is, and optional 6-character pairing code for Pyro Connect.
 struct Pairing: Codable, Equatable {
-    var host: String   // "192.168.1.20:8787"
-    var code: String   // "A1B2C3"
+    var host: String   // "192.168.1.20:8787" (Pyro Connect) OR "q.local:7000" / "https://...trycloudflare.com" (Direct UNO Q)
+    var code: String   // "A1B2C3" (optional when connecting directly to Arduino UNO Q)
+
+    /// True when connecting directly to the Arduino UNO Q HTTP/HTTPS API (no laptop server needed).
+    var isUnoQDirect: Bool {
+        let h = host.lowercased()
+        return code.isEmpty
+            || h.hasPrefix("http://")
+            || h.hasPrefix("https://")
+            || h.hasSuffix(":7000")
+            || h.contains(".trycloudflare.com")
+            || h.contains("q.local")
+    }
+
+    /// Normalized base URL for direct Arduino UNO Q HTTP/HTTPS mode.
+    var unoQBaseURL: URL? {
+        var raw = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        if !raw.lowercased().hasPrefix("http://") && !raw.lowercased().hasPrefix("https://") {
+            raw = "http://\(raw)"
+        }
+        while raw.hasSuffix("/") { raw.removeLast() }
+        return URL(string: raw)
+    }
 
     var socketURL: URL? {
+        guard !isUnoQDirect else { return nil }
         var parts = URLComponents()
         parts.scheme = "ws"
         let hostAndPort = host.split(separator: ":", maxSplits: 1).map(String.init)
@@ -28,17 +51,21 @@ struct Pairing: Codable, Equatable {
         return parts.url
     }
 
-    /// Reads `pyrobot://pair?host=192.168.1.20:8787&code=A1B2C3` (the QR code `npm run pair` prints).
+    /// Reads `pyrobot://pair?host=192.168.1.20:8787&code=A1B2C3` or `pyrobot://unoq?url=https://...`
     init?(url: URL) {
         guard url.scheme == "pyrobot",
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              let host = items.first(where: { $0.name == "host" })?.value, !host.isEmpty,
-              let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         else { return nil }
+        if let unoq = items.first(where: { $0.name == "url" || $0.name == "unoq" })?.value, !unoq.isEmpty {
+            self.init(host: unoq, code: "")
+            return
+        }
+        guard let host = items.first(where: { $0.name == "host" })?.value, !host.isEmpty else { return nil }
+        let code = items.first(where: { $0.name == "code" })?.value ?? ""
         self.init(host: host, code: code)
     }
 
-    init(host: String, code: String) {
+    init(host: String, code: String = "") {
         self.host = host.trimmingCharacters(in: .whitespaces)
         self.code = code.trimmingCharacters(in: .whitespaces).uppercased()
     }

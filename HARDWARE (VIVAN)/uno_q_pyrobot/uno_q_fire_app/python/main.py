@@ -42,6 +42,11 @@ from arduino.app_bricks.web_ui import WebUI
 from arduino.app_utils import App, Bridge
 
 try:
+    from fire_type_classifier import SiglipFireTypeClassifier
+except Exception:
+    SiglipFireTypeClassifier = None
+
+try:
     import onnxruntime as ort  # type: ignore
 except Exception:
     ort = None
@@ -49,6 +54,8 @@ except Exception:
 APP_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = APP_DIR / "models"
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
+FIRE_TYPE_MODEL_DIR = APP_DIR / "fire_type_model"
+FIRE_TYPE_MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL", "")).strip()
 DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.35"))
@@ -366,7 +373,12 @@ class PyroBotVisionRuntime:
 
         self.fire_detector: OnnxYoloDetector | None = None
         self.obstacle_detector: OnnxYoloDetector | None = None
+        self.fire_type_classifier = (
+            SiglipFireTypeClassifier(FIRE_TYPE_MODEL_DIR) if SiglipFireTypeClassifier is not None else None
+        )
         self.model_error: str | None = None
+        self._manual_drive_until = 0.0
+        self._manual_drive_lr = (0, 0)
 
         self.conf_threshold = DEFAULT_CONFIDENCE
         self.obstacle_threshold = DEFAULT_CONFIDENCE
@@ -518,14 +530,25 @@ class PyroBotVisionRuntime:
 
         h, w = bgr.shape[:2]
         self.frame_size = [int(w), int(h)]
+        # Feed frame into Pranav's info-only SigLIP fire-type ring buffer (never drives motors/blanket)
+        if self.fire_type_classifier is not None and self.fire_type_classifier.loaded:
+            self.fire_type_classifier.push_frame(bgr)
+
         nav = self._compute_navigation(fire_dets, obs_dets, w, h)
 
-        # Drive STM32U585 MCU via Arduino_RouterBridge
+        # Trigger Pranav's info-only SigLIP fire-type vote ONLY when Atharv's model spots a dangerous fire
+        if nav["is_dangerous_fire"] and self.fire_type_classifier is not None and self.fire_type_classifier.loaded:
+            self.fire_type_classifier.trigger_on_fire()
+
+        # Drive STM32U585 MCU via Arduino_RouterBridge (ONLY Atharv's model or explicit operator/chatbot drive)
         if self.manual_stop:
             self.stm32.trigger_estop()
         else:
             self.stm32.set_alert(int(nav.get("alert_code", ALERT_CLEAR)))
-            if self.motors_armed:
+            if time.monotonic() < self._manual_drive_until:
+                ml, mr = self._manual_drive_lr
+                self.stm32.set_drive(ml, mr)
+            elif self.motors_armed:
                 self.stm32.set_drive(int(nav["motor_left_pct"]), int(nav["motor_right_pct"]))
             else:
                 self.stm32.set_drive(0, 0)
@@ -1093,6 +1116,11 @@ class PyroBotVisionRuntime:
                 },
                 "fire_detections": list(self.latest_fire_dets),
                 "obstacle_detections": list(self.latest_obstacle_dets),
+                "fire_type": (
+                    self.fire_type_classifier.status_dict()
+                    if self.fire_type_classifier is not None
+                    else {"loaded": False, "info_only": True, "latest": None}
+                ),
                 "navigation": dict(self.latest_navigation),
                 "latest_event": self.latest_event,
                 "event_log": list(self.event_log[:12]),
@@ -1330,6 +1358,55 @@ async def api_mjpeg_stream(annotated: int = 0) -> StreamingResponse:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@ui.app.post("/api/drive")
+async def api_manual_drive(request: Request) -> JSONResponse:
+    """Direct operator / chatbot drive command with E-STOP interlock & timed auto-brake."""
+    body = await request.json()
+    with runtime._lock:
+        if runtime.manual_stop:
+            runtime.stm32.trigger_estop()
+            return JSONResponse({"ok": False, "error": "E-STOP is latched. Clear E-STOP first.", "manual_stop": True})
+        throttle = float(_clamp(float(body.get("throttle", 0.0)), -1.0, 1.0))
+        steer = float(_clamp(float(body.get("steer", 0.0)), -1.0, 1.0))
+        speed_limit = float(_clamp(float(body.get("speed_limit", runtime.speed_limit)), 0.15, 1.0))
+        duration_ms = int(_clamp(float(body.get("duration_ms", 650)), 0, 2000))
+        left_pct = int(round(_clamp((throttle + steer * 0.75) * speed_limit, -1.0, 1.0) * 100))
+        right_pct = int(round(_clamp((throttle - steer * 0.75) * speed_limit, -1.0, 1.0) * 100))
+        runtime._manual_drive_lr = (left_pct, right_pct)
+        runtime._manual_drive_until = time.monotonic() + (duration_ms / 1000.0) if (left_pct != 0 or right_pct != 0) else 0.0
+        runtime.latest_navigation["motor_left_pct"] = left_pct
+        runtime.latest_navigation["motor_right_pct"] = right_pct
+        if left_pct == 0 and right_pct == 0:
+            runtime._push_log("info", "Operator/chatbot stopped drive wheels.")
+        else:
+            runtime._push_log("info", f"Operator/chatbot drive L:{left_pct:+d}% R:{right_pct:+d}% ({duration_ms}ms)")
+    runtime.stm32.set_drive(left_pct, right_pct)
+    if duration_ms > 0 and (left_pct != 0 or right_pct != 0):
+        def _auto_brake() -> None:
+            time.sleep(duration_ms / 1000.0)
+            if time.monotonic() >= runtime._manual_drive_until - 0.02:
+                runtime.stm32.set_drive(0, 0)
+        threading.Thread(target=_auto_brake, daemon=True).start()
+    return JSONResponse({"ok": True, "motor_left_pct": left_pct, "motor_right_pct": right_pct, "duration_ms": duration_ms})
+
+
+@ui.app.post("/api/fire_type/identify")
+async def api_fire_type_identify() -> JSONResponse:
+    """On-demand run of Pranav's info-only SigLIP fire-type classifier on the latest frame."""
+    clf = runtime.fire_type_classifier
+    if clf is None or not clf.loaded:
+        return JSONResponse({"ok": False, "error": "Pranav's SigLIP fire-type model is not installed yet."})
+    raw = runtime.latest_raw_jpg
+    if not raw:
+        return JSONResponse({"ok": False, "error": "No camera frame available yet."})
+    arr = np.frombuffer(raw, dtype=np.uint8)
+    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if bgr is None:
+        return JSONResponse({"ok": False, "error": "Invalid frame."})
+    result = await asyncio.to_thread(clf.identify_single, bgr)
+    return JSONResponse({"ok": True, "fire_type": result})
 
 
 @ui.app.post("/api/estop")

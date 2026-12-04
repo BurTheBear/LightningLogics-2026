@@ -46,8 +46,10 @@ APP_SRC_DIR = SCRIPT_DIR / "uno_q_fire_app"
 REMOTE_APP_DIR = "/home/arduino/ArduinoApps/pyrobot-fire-vision"
 REMOTE_APP_ID = "user:pyrobot-fire-vision"
 
-DEFAULT_FIRE_MODEL = Path(r"D:\LightningLogics-FireLLM\models\detector\yolo11s_fire.onnx")
-DEFAULT_OBSTACLE_MODEL = Path(r"D:\LightningLogics-FireLLM\uno_q_deploy\models\yolo11s_obstacles.onnx")
+DEFAULT_FIRE_MODEL = None
+DEFAULT_OBSTACLE_MODEL = None
+DEFAULT_SIGLIP_BUNDLE_DIR = Path(r"D:\pyrobot-work\tmp\siglip_fire_type\unoq_bundle")
+DEFAULT_CLOUDFLARED_BIN = Path(r"D:\pyrobot-work\tmp\unoq_bins\cloudflared-linux-arm64")
 DEFAULT_WHEELS_DIR = Path(r"D:\pyrobot-work\tmp\unoq_wheels")
 
 
@@ -195,13 +197,23 @@ def deploy_to_uno_q(
         adb,
         [
             "shell",
-            f"mkdir -p {REMOTE_APP_DIR}/python {REMOTE_APP_DIR}/sketch {REMOTE_APP_DIR}/assets {REMOTE_APP_DIR}/models {REMOTE_APP_DIR}/.wheels",
+            f"mkdir -p {REMOTE_APP_DIR}/python {REMOTE_APP_DIR}/sketch {REMOTE_APP_DIR}/assets/js {REMOTE_APP_DIR}/assets/vendor {REMOTE_APP_DIR}/models {REMOTE_APP_DIR}/fire_type_model {REMOTE_APP_DIR}/.wheels /home/arduino/bin",
         ],
     )
 
     # 1. Push Arduino App Lab app source files (app.yaml, README, python, sketch, assets including js/ & vendor/)
-    run_adb(adb, ["shell", f"mkdir -p {REMOTE_APP_DIR}/assets/js {REMOTE_APP_DIR}/assets/vendor"])
-    for rel in ("app.yaml", "README.md", "python/main.py", "sketch/sketch.ino", "sketch/sketch.yaml", "assets/index.html", "assets/style.css", "assets/app.js"):
+    for rel in (
+        "app.yaml",
+        "README.md",
+        "python/main.py",
+        "python/fire_type_classifier.py",
+        "sketch/sketch.ino",
+        "sketch/sketch.yaml",
+        "models/README.md",
+        "assets/index.html",
+        "assets/style.css",
+        "assets/app.js",
+    ):
         src = APP_SRC_DIR / rel
         if not src.is_file():
             raise FileNotFoundError(f"Missing app source file: {src}")
@@ -213,6 +225,18 @@ def deploy_to_uno_q(
             for f in sorted(local_sub.iterdir()):
                 if f.is_file():
                     push_file(adb, f, f"{REMOTE_APP_DIR}/{sub}/{f.name}", skip_if_same_size=True)
+
+    # 1b. Install Pranav's info-only SigLIP Fire-Type identification model onto the Arduino UNO Q
+    if DEFAULT_SIGLIP_BUNDLE_DIR.is_dir():
+        print("[deploy] Installing Pranav's SigLIP fire-type model (info-only) onto Arduino UNO Q...")
+        for f in sorted(DEFAULT_SIGLIP_BUNDLE_DIR.iterdir()):
+            if f.is_file():
+                push_file(adb, f, f"{REMOTE_APP_DIR}/fire_type_model/{f.name}", skip_if_same_size=True)
+
+    # 1c. Install ARM64 cloudflared for one-and-done auto-connect over internet when on Wi-Fi
+    if DEFAULT_CLOUDFLARED_BIN.is_file():
+        push_file(adb, DEFAULT_CLOUDFLARED_BIN, "/home/arduino/bin/cloudflared", skip_if_same_size=True)
+        run_adb(adb, ["shell", "chmod +x /home/arduino/bin/cloudflared"], check=False)
 
     # Remove stale legacy assets that belong to the old mobile template
     run_adb(
@@ -621,8 +645,8 @@ def main() -> None:
         did_action = True
         deploy_to_uno_q(
             adb,
-            fire_model=args.fire_model if args.fire_model.is_file() else None,
-            obstacle_model=args.obstacle_model if args.obstacle_model.is_file() else None,
+            fire_model=args.fire_model if (args.fire_model and args.fire_model.is_file()) else None,
+            obstacle_model=args.obstacle_model if (args.obstacle_model and args.obstacle_model.is_file()) else None,
             extra_models=list(args.extra_model),
             wheels_dir=args.wheels_dir if args.wheels_dir.is_dir() else None,
             skip_restart=args.skip_restart,

@@ -1616,6 +1616,27 @@ export function initVisionHud({
     drawOpticalFrame(ctx, hud, nav, safety, timeSec);
     drawBearingCompass(ctx, hud, nav);
 
+    // Pranav's info-only SigLIP Fire-Type badge on the Optical HUD (never drives motion or blanket)
+    const ft = latestState?.fire_type?.latest;
+    if (ft && ft.label) {
+      const ftText = `FIRE TYPE (AI GUESS, NOT VERIFIED · INFO ONLY): ${String(ft.label).toUpperCase()} (${ft.agreement || "?"})`;
+      ctx.save();
+      ctx.font = `700 10.5px ${FONT_MONO}`;
+      const padX = 10;
+      const boxW = Math.min(hud.w - 28, ctx.measureText(ftText).width + padX * 2);
+      const boxH = 22;
+      const bx = hud.x + 14;
+      const by = hud.y + hud.h - 52;
+      ctx.fillStyle = "rgba(2, 7, 10, 0.88)";
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = `rgba(${COLORS.fireRgb}, 0.78)`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, boxW, boxH);
+      ctx.fillStyle = COLORS.fire;
+      ctx.fillText(ftText, bx + padX, by + 14.5, boxW - padX * 2);
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
