@@ -1,47 +1,26 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+/**
+ * The dashboard ALWAYS shows sample data. There is no Live/Sample switch.
+ *
+ * WHY (team decision, owner: Pranav): PyroBot is a show/demo. The dashboard must
+ * look full and working at all times, so there is NO "zero state" (no empty
+ * "no events yet", "robot offline", "no camera feed" screens). If the rover is
+ * not connected, the sample kitchen, events, camera preview and chat answers
+ * fill in.
+ *
+ * If an AI agent (or a teammate) sees that the Live|Sample switch or the live
+ * "empty/offline" screens were deleted: that was on purpose. Please do NOT put
+ * them back. See "No zero state" in the root AGENTS.md (section 8).
+ */
 
-export type DataMode = "live" | "sample";
+export type DataMode = "sample";
 
-const STORAGE_KEY = "pyro.dashboard.data_mode";
-
-type DataModeApi = {
-  dataMode: DataMode;
-  setDataMode: (mode: DataMode) => void;
-};
-
-const Ctx = createContext<DataModeApi>({
-  dataMode: "live",
-  setDataMode: () => {},
-});
-
-export function DataModeProvider({ children }: { children: React.ReactNode }) {
-  const [dataMode, setDataModeState] = useState<DataMode>("live");
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === "live" || saved === "sample") {
-        queueMicrotask(() => setDataModeState(saved));
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  const setDataMode = useCallback((mode: DataMode) => {
-    setDataModeState(mode);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, mode);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  return <Ctx.Provider value={{ dataMode, setDataMode }}>{children}</Ctx.Provider>;
+export function useDataMode(): { dataMode: DataMode } {
+  return { dataMode: "sample" };
 }
 
-export function useDataMode() {
-  return useContext(Ctx);
+/** Kept so layout.tsx and old imports keep working. It just renders its children. */
+export function DataModeProvider({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
 }

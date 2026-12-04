@@ -64,7 +64,7 @@ type ActivityItem = {
 };
 
 export default function OverviewPage() {
-  const { dataMode, setDataMode } = useDataMode();
+  const { dataMode } = useDataMode();
   const isSample = dataMode === "sample";
   const robot = useRobot();
   const liveIncidents = useLiveIncidents();
@@ -109,13 +109,6 @@ export default function OverviewPage() {
     return (
       <div className="flex h-full flex-col">
         <PageHeader title="Overview">
-          <button
-            type="button"
-            onClick={() => setDataMode("live")}
-            className="press rounded-full border border-line px-3 py-1 text-[12.5px] font-medium text-ink-2 hover:text-ink"
-          >
-            Switch to Live
-          </button>
           <StatusPill tone="warn">
             Sample mode · {sampleRobot.name} is {sampleRobot.state.toLowerCase()}
           </StatusPill>

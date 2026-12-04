@@ -74,7 +74,7 @@ function classifyUnoQEvent(
 
 /** Incident log: in Live mode shows strictly real live incidents + Arduino UNO Q event_log; in Sample mode shows sample kitchen incidents. */
 export function IncidentTable() {
-  const { dataMode, setDataMode } = useDataMode();
+  const { dataMode } = useDataMode();
   const isSample = dataMode === "sample";
   const { user, isSupervisor } = useDemoUser();
   const liveIncidents = useLiveIncidents();
@@ -219,13 +219,6 @@ export function IncidentTable() {
             <>
               <StatusPill tone="warn">Sample mode</StatusPill>
               <span>Showing sample kitchen incidents</span>
-              <button
-                type="button"
-                onClick={() => setDataMode("live")}
-                className="press rounded-full border border-line px-2.5 py-0.5 text-[12px] font-medium text-ink hover:bg-fill"
-              >
-                Switch to Live
-              </button>
             </>
           ) : snap ? (
             <>
@@ -262,15 +255,6 @@ export function IncidentTable() {
               className="press mt-3 rounded-full border border-line bg-surface px-4 py-1.5 text-[13px] font-medium text-ink hover:bg-fill"
             >
               Show all {allRows.length} {isSample ? "sample" : "real"} events
-            </button>
-          )}
-          {!isSample && allRows.length === 0 && (
-            <button
-              type="button"
-              onClick={() => setDataMode("sample")}
-              className="press mt-3 rounded-full border border-line bg-surface px-4 py-1.5 text-[13px] font-medium text-ink-2 hover:bg-fill hover:text-ink"
-            >
-              Preview sample incidents
             </button>
           )}
         </div>

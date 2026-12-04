@@ -18,7 +18,7 @@ const noopSubscribe = () => () => {};
  */
 export function RobotControl() {
   const robot = useRobot();
-  const { dataMode, setDataMode } = useDataMode();
+  const { dataMode } = useDataMode();
   const { isSupervisor } = useDemoUser();
   const unoqUrl = useSyncExternalStore(noopSubscribe, getSavedUnoQUrl, () => "");
   const [note, setNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -53,17 +53,10 @@ export function RobotControl() {
             <div>
               <p className="text-[15.5px] font-semibold">Sample preview mode</p>
               <p className="mt-0.5 text-[13.5px] text-ink-2">
-                Showing sample camera preview. Switch to Live UNO Q for real hardware telemetry and controls.
+                Showing a sample camera preview and sample kitchen data.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setDataMode("live")}
-                className="press h-9 rounded-xl bg-brand px-3.5 text-[13.5px] font-medium text-on-brand hover:brightness-105"
-              >
-                Switch to Live UNO Q
-              </button>
               <Link
                 href="/dashboard/uno-q"
                 className="press inline-flex h-9 items-center gap-1 rounded-xl border border-line bg-surface px-3 text-[13.5px] font-medium text-ink hover:bg-ink/[0.05]"
@@ -99,7 +92,7 @@ export function RobotControl() {
           </div>
         )}
 
-        <CameraPanel isSample={isSample} onSwitchLive={() => setDataMode("live")} />
+        <CameraPanel isSample={isSample} />
         <AlertsPanel alerts={robot.alerts} isSample={isSample} />
       </section>
 
@@ -209,7 +202,7 @@ export function RobotControl() {
           </div>
           <p className="mt-1.5 text-[13px] text-ink-2">
             {isSample
-              ? "You're in Sample preview mode. Switch back to Live UNO Q to control hardware, or configure models in UNO Q AI Studio."
+              ? "You're viewing sample data. Configure models in UNO Q AI Studio."
               : connected
                 ? "Connected directly to live Arduino UNO Q hardware telemetry and camera."
                 : "Configure your Arduino UNO Q URL or load Atharv's .onnx models in UNO Q AI Studio."}
@@ -220,15 +213,6 @@ export function RobotControl() {
             </p>
           )}
           <div className="mt-3 flex flex-col gap-2">
-            {isSample && (
-              <button
-                type="button"
-                onClick={() => setDataMode("live")}
-                className="press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-[14px] font-medium text-on-brand hover:brightness-105"
-              >
-                Switch to Live UNO Q
-              </button>
-            )}
             <Link
               href="/dashboard/uno-q"
               className={cn(
@@ -265,7 +249,7 @@ export function RobotControl() {
   );
 }
 
-function CameraPanel({ isSample, onSwitchLive }: { isSample: boolean; onSwitchLive: () => void }) {
+function CameraPanel({ isSample }: { isSample: boolean }) {
   const robot = useRobot();
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -320,17 +304,6 @@ function CameraPanel({ isSample, onSwitchLive }: { isSample: boolean; onSwitchLi
           {!isSample && robot.manualStop && <span className="rounded-full bg-estop px-2.5 py-1 text-[12px] font-semibold text-white">STOPPED</span>}
           {!isSample && robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-on-ink">Fire</span>}
         </div>
-        {isSample && (
-          <div className="absolute bottom-3 right-3">
-            <button
-              type="button"
-              onClick={onSwitchLive}
-              className="press rounded-full bg-black/75 px-3 py-1.5 text-[12px] font-medium text-white backdrop-blur hover:bg-black/90"
-            >
-              Switch to Live UNO Q
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );
