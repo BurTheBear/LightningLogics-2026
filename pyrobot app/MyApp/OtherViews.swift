@@ -59,6 +59,7 @@ struct SettingsView: View {
     @Environment(PyroStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Binding var showPairing: Bool
+    @State private var editContacts = false
 
     var body: some View {
         @Bindable var store = store
@@ -85,6 +86,34 @@ struct SettingsView: View {
                             .padding(.top, 4)
                         StepPicker(options: Sensitivity.allCases.map { ($0.rawValue, $0) }, selection: $store.sensitivity)
                         Text("High catches fires sooner but gives more false alarms.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.ink3)
+                    }
+
+                    Panel(title: "Emergency contacts") {
+                        let contacts = store.emergencyContacts
+                        Text(contacts.callDialable.isEmpty
+                             ? "Call button: not set"
+                             : "Call button: \(contacts.callName.isEmpty ? contacts.callPhone : contacts.callName)\(contacts.callIsDemo ? " (demo, not 911)" : "")")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.ink)
+                        Text(contacts.textTo.isEmpty
+                             ? "Fire text: nobody yet"
+                             : "Fire text: \(contacts.textTo.map { $0.name.isEmpty ? $0.phone : $0.name }.joined(separator: ", "))")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.ink2)
+                        Button("Edit contacts") { editContacts = true }
+                            .buttonStyle(.pyro(.brand))
+                        Button("Preview the fire screen") {
+                            dismiss()
+                            // Wait for Settings to close before opening the full-screen alert.
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(600))
+                                store.showFireAlert = true
+                            }
+                        }
+                        .buttonStyle(.pyro(.quiet))
+                        Text("Saved only on this phone.")
                             .font(.footnote)
                             .foregroundStyle(Color.ink3)
                     }
@@ -119,6 +148,7 @@ struct SettingsView: View {
             }
         }
         .presentationBackground(Color.night)
+        .sheet(isPresented: $editContacts) { EmergencyContactsView() }
     }
 }
 

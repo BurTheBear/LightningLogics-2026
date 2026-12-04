@@ -68,6 +68,14 @@ struct ContentView: View {
         .sheet(isPresented: $showPairing) {
             PairingView()
         }
+        // Tapping the fire notification opens the FIRE screen (camera, call, text the team).
+        .fullScreenCover(isPresented: Binding(get: { store.showFireAlert }, set: { store.showFireAlert = $0 })) {
+            FireAlertView().environment(store)
+        }
+        .onAppear {
+            FireNotifier.shared.onTap = { [store] in store.showFireAlert = true }
+            FireNotifier.shared.requestPermission()
+        }
         .onOpenURL { url in
             // pyrobot://pair?host=192.168.1.20:8787&code=A1B2C3 (from the `npm run pair` QR code)
             if let pairing = Pairing(url: url) {

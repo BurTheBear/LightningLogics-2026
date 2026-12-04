@@ -8,6 +8,7 @@ struct ControlView: View {
     @Binding var showPairing: Bool
     @State private var confirmBlanket = false
     @State private var stopTaps = 0
+    @State private var showCamera = false
 
     var body: some View {
         NavigationStack {
@@ -31,6 +32,16 @@ struct ControlView: View {
             }
             .ignoresSafeArea(edges: .top)
             .background(Color.night.ignoresSafeArea())
+            .overlay(alignment: .topTrailing) {
+                // Open Pyro's camera full screen.
+                GlassCircleButton(systemImage: "arrow.up.left.and.arrow.down.right", label: "Open the camera full screen", size: 44) {
+                    showCamera = true
+                }
+                .padding(.horizontal, 20)
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraScreen()
+            }
             .overlay(alignment: .topLeading) {
                 Text("Control")
                     .font(.largeTitle.weight(.bold))
@@ -86,6 +97,8 @@ struct ControlView: View {
                         ], startPoint: .top, endPoint: .bottom)
                     }
                     .accessibilityLabel("Live camera from Pyro")
+                    .contentShape(.rect)
+                    .onTapGesture { showCamera = true }
             } else {
                 FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
                 if cameraLoading {

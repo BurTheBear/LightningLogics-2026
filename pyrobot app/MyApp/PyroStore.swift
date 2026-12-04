@@ -138,7 +138,12 @@ final class PyroStore {
     var manualStop = false
     var roverStatus: String?
     var batteryPct: Int?
-    var fireActive = false
+    var fireActive = false {
+        didSet {
+            if fireActive && !oldValue { fireStarted() }
+            if !fireActive && oldValue { FireNotifier.shared.clearFire() }
+        }
+    }
     var confidence: Double?
     var blanketLoaded: Bool?
     var deploying = false
@@ -154,6 +159,12 @@ final class PyroStore {
     // Settings
     var role: StaffRole = .supervisor
     var notificationsOn = true
+    /// Who the fire screen calls and texts. Saved only on this phone (the repo is public).
+    var emergencyContacts = EmergencyContacts.load() {
+        didSet { emergencyContacts.save() }
+    }
+    /// The full-screen FIRE alert (opened by tapping the fire notification).
+    var showFireAlert = false
     var sensitivity: Sensitivity = .medium {
         didSet { if link == .connected { command("sensitivity", ["level": sensitivity.rawValue.lowercased()]) } }
     }
@@ -402,8 +413,8 @@ final class PyroStore {
                     at: 0
                 )
             }
-            fireActive = isFire
             if let conf = nav["confidence"] as? Double { confidence = conf * 100.0 }
+            fireActive = isFire
             roverStatus = (nav["action"] as? String)?.lowercased()
             lastUnoQDirection = nav["direction_text"] as? String ?? ""
         }
@@ -511,6 +522,13 @@ final class PyroStore {
         guard driveTask != nil else { return }
         stopDriveLoop()
         command("stop")
+    }
+
+    /// A new fire: notify this phone. Tapping the notification opens the FIRE screen.
+    private func fireStarted() {
+        guard notificationsOn else { return }
+        let type = incidents.first(where: { $0.isDetection })?.fireType ?? pendingFireType?.type
+        FireNotifier.shared.postFire(confidence: confidence, fireType: type.map { FireTypeGuess.label($0) })
     }
 
     private func stopDriveLoop() {
@@ -639,8 +657,8 @@ final class PyroStore {
         if t["fireActive"] as? Bool == true, !fireActive { fireOutConfirmed = false }
         if t["blanketLoaded"] as? Bool == true { fireOutConfirmed = false }
         batteryPct = (t["batteryPct"] as? Double).map { Int($0.rounded()) }
-        fireActive = t["fireActive"] as? Bool ?? false
         confidence = t["confidence"] as? Double
+        fireActive = t["fireActive"] as? Bool ?? false
         blanketLoaded = t["blanketLoaded"] as? Bool
         deploying = t["deploying"] as? Bool ?? false
         armAngle = t["armAngleDeg"] as? Double
