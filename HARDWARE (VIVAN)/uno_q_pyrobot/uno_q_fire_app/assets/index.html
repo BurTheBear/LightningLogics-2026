@@ -204,25 +204,46 @@
       <section id="section-models" class="engineering-grid reveal-section">
         <article class="card model-card">
           <div class="card-head">
-            <h2>Unified Local AI Model on Arduino UNO Q</h2>
+            <h2>Atharv&apos;s Local ONNX AI Models on UNO Q</h2>
             <div class="card-head-actions">
               <span id="model-backend" class="badge">ONNX</span>
               <button type="button" id="btn-refresh-models" class="btn btn-ghost btn-sm">Refresh</button>
             </div>
           </div>
 
+          <div id="active-models-summary" class="active-models-strip" aria-label="Active on-chip Atharv models">
+            <div class="active-model-slot slot-fire">
+              <span class="active-model-role">Fire Detector</span>
+              <strong id="active-fire-model" class="active-model-name">Loading…</strong>
+              <span id="active-fire-meta" class="active-model-meta">—</span>
+            </div>
+            <div class="active-model-slot slot-obstacle">
+              <span class="active-model-role">Obstacle &amp; Person</span>
+              <strong id="active-obstacle-model" class="active-model-name">Loading…</strong>
+              <span id="active-obstacle-meta" class="active-model-meta">—</span>
+            </div>
+            <div class="active-model-slot slot-verifier">
+              <span class="active-model-role">v5 Scene Verifier</span>
+              <strong id="active-verifier-model" class="active-model-name">Loading…</strong>
+              <span id="active-verifier-meta" class="active-model-meta">—</span>
+            </div>
+          </div>
+
           <div class="model-selects">
             <div class="field">
-              <label for="sel-fire-model">Active Unified On-Chip Model (Fire + Humans + Obstacles)</label>
+              <label for="sel-fire-model">Fire Detector Model (Hot-Swap)</label>
               <select id="sel-fire-model"></select>
             </div>
-            <select id="sel-obs-model" class="hidden" aria-hidden="true"></select>
+            <div class="field">
+              <label for="sel-obs-model">Obstacle &amp; Person Model (Hot-Swap)</label>
+              <select id="sel-obs-model"></select>
+            </div>
           </div>
 
           <div class="field">
             <span class="label">On-Chip Models Installed in /app/models/</span>
             <div id="model-cards-list" class="model-cards-list">
-              <span class="muted small">Ready for Atharv&apos;s unified .onnx AI model…</span>
+              <span class="muted small">Loading Atharv&apos;s on-chip .onnx AI models…</span>
             </div>
           </div>
 
@@ -238,11 +259,12 @@
           </div>
 
           <div id="dropzone-model" class="upload-box dropzone">
-            <label class="label" for="file-model">Drag &amp; drop Atharv&apos;s unified .onnx AI model to load onto Arduino UNO Q</label>
+            <label class="label" for="file-model">Drag &amp; drop an .onnx AI model (fire or obstacle) to load onto Arduino UNO Q</label>
             <div class="upload-row">
               <input type="file" id="file-model" accept=".onnx" />
-              <select id="sel-upload-role" class="hidden" aria-hidden="true">
-                <option value="unified" selected>Unified model</option>
+              <select id="sel-upload-role" aria-label="Uploaded model role">
+                <option value="fire" selected>Fire detector</option>
+                <option value="obstacle">Obstacle / person</option>
               </select>
               <button type="button" id="btn-upload" class="btn btn-brand magnetic-btn">Load Onto UNO Q</button>
             </div>

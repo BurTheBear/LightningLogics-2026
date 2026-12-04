@@ -2,6 +2,7 @@
 
 import { OctagonX } from "lucide-react";
 import { useRobot, statusLabel } from "@/lib/robot";
+import { useDataMode } from "@/lib/data-mode";
 import { cn } from "@/lib/utils";
 
 /** Always-visible E-stop for the dashboard header. One tap locks the robot. */
@@ -25,14 +26,27 @@ export function GlobalEstop() {
   );
 }
 
-/** "Live · PyroBot" / "Demo robot" plus the robot's current state. */
+/** Shows real Arduino UNO Q hardware status in Live mode ("UNO Q Live" / "UNO Q Offline") or "Sample mode" in Sample preview mode. */
 export function RobotModePill({ className }: { className?: string }) {
   const robot = useRobot();
-  const live = robot.mode === "live";
+  const { dataMode } = useDataMode();
+
+  if (dataMode === "sample") {
+    return (
+      <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-ember-soft px-2.5 py-1 text-[12px] font-medium text-ember", className)}>
+        <span className="size-1.5 rounded-full bg-ember" />
+        Sample mode
+      </span>
+    );
+  }
+
+  const connected = robot.roverConnected;
+  const showState = connected || robot.manualStop || robot.telemetry.status !== "disconnected";
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium", live ? "bg-ok-soft text-ok" : "bg-line/60 text-ink-2", className)}>
-      <span className={cn("size-1.5 rounded-full", live ? "bg-ok" : "bg-ink-3")} />
-      {live ? "Live" : "Demo robot"} · {statusLabel(robot.telemetry.status, robot.manualStop)}
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium", connected ? "bg-ok-soft text-ok" : "bg-line/60 text-ink-2", className)}>
+      <span className={cn("size-1.5 rounded-full", connected ? "bg-ok" : "bg-ink-3")} />
+      {connected ? "UNO Q Live" : "UNO Q Offline"}
+      {showState ? ` · ${statusLabel(robot.telemetry.status, robot.manualStop)}` : ""}
     </span>
   );
 }

@@ -6,6 +6,7 @@ import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Gamepad2, C
 import { GlobalEstop, RobotModePill } from "@/components/dashboard/robot-estop";
 import { LogoMark } from "@/components/brand/logo";
 import { stationName } from "@/lib/demo-data";
+import { useDataMode } from "@/lib/data-mode";
 import { useDemoUser } from "@/lib/demo-user";
 import { UserSwitcher } from "@/components/dashboard/user-switcher";
 import { cn } from "@/lib/utils";
@@ -22,22 +23,51 @@ const nav = [
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user } = useDemoUser();
+  const { dataMode, setDataMode } = useDataMode();
 
   return (
     <div className="app-cool flex h-svh flex-col bg-app p-2 pt-2">
       <div className="mb-2 flex flex-col gap-2 rounded-xl border border-banner-line bg-banner px-4 py-2.5 text-[14px] text-ink sm:ml-12 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
         <p>
-          You&apos;re in the demo dashboard as{" "}
+          Signed in as{" "}
           <span className="font-semibold">
             {user.firstName} ({user.role}
             {user.station !== "all" && ` · ${stationName(user.station)}`})
           </span>
-          . Switch people from your avatar.{" "}
+          .{" "}
           <RobotModePill className="ml-1 align-middle" />
         </p>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="group"
+            aria-label="Dashboard data source"
+            className="inline-flex rounded-full border border-line bg-fill p-0.5 text-[12px] font-semibold"
+          >
+            <button
+              type="button"
+              onClick={() => setDataMode("live")}
+              aria-pressed={dataMode === "live"}
+              className={cn(
+                "rounded-full px-3 py-1 transition-colors",
+                dataMode === "live" ? "bg-brand text-on-brand" : "text-ink-2 hover:text-ink",
+              )}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              onClick={() => setDataMode("sample")}
+              aria-pressed={dataMode === "sample"}
+              className={cn(
+                "rounded-full px-3 py-1 transition-colors",
+                dataMode === "sample" ? "bg-brand text-on-brand" : "text-ink-2 hover:text-ink",
+              )}
+            >
+              Sample
+            </button>
+          </div>
           <GlobalEstop />
-          <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">Exit demo</Link>
+          <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">Exit</Link>
         </div>
       </div>
 

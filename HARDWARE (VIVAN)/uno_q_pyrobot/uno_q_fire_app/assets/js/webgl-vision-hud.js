@@ -1053,6 +1053,91 @@ export function initVisionHud({
     c.restore();
   }
 
+  function drawSceneVerifierBadge(c, hud, verifier) {
+    if (!verifier || typeof verifier !== "object") return;
+    if (hud.w < 190 || hud.h < 120) return;
+
+    const sceneClassRaw = String(verifier.scene_class || "").trim().toLowerCase();
+    const sceneClassText = (verifier.scene_class ? String(verifier.scene_class) : "UNKNOWN")
+      .replaceAll("_", " ")
+      .toUpperCase();
+    const fireLevelText = (verifier.fire_level ? String(verifier.fire_level) : "NONE")
+      .replaceAll("_", " ")
+      .toUpperCase();
+    const dangerProb = clamp(Number(verifier.is_dangerous_prob) || 0, 0, 1);
+    const dangerPct = Math.round(dangerProb * 100);
+
+    let accentColor = COLORS.smokeBright;
+    let accentRgb = COLORS.smokeRgb;
+    if (sceneClassRaw === "dangerous_fire" || dangerProb >= 0.5) {
+      accentColor = COLORS.fire;
+      accentRgb = COLORS.fireRgb;
+    } else if (sceneClassRaw === "safe_controlled_fire") {
+      accentColor = COLORS.candle;
+      accentRgb = COLORS.candleRgb;
+    } else if (sceneClassRaw === "no_fire") {
+      accentColor = COLORS.obstacle;
+      accentRgb = COLORS.obstacleRgb;
+    }
+
+    const prefixText = "ATHARV V5: ";
+    const detailText = `${sceneClassText} · LEVEL ${fireLevelText} · DANGER ${dangerPct}%`;
+    const fullText = prefixText + detailText;
+
+    const inset = clamp(Math.min(hud.w, hud.h) * 0.028, 10, 18);
+    const fx = hud.x + inset;
+    const fy = hud.y + inset;
+    const fw = Math.max(20, hud.w - inset * 2);
+    const fh = Math.max(20, hud.h - inset * 2);
+    const maxPillW = Math.max(120, fw - 20);
+
+    c.save();
+
+    let fontSize = 9.5;
+    c.font = `700 ${fontSize}px ${FONT_MONO}`;
+    if (c.measureText(fullText).width + 24 > maxPillW) {
+      fontSize = 8.5;
+      c.font = `700 ${fontSize}px ${FONT_MONO}`;
+    }
+
+    const prefixW = c.measureText(prefixText).width;
+    const fullTextW = c.measureText(fullText).width;
+    const pillW = Math.min(maxPillW, fullTextW + 24);
+    const pillH = 20;
+    const pillX = fx + 10;
+    const pillY = Math.max(fy + 56, fy + fh - 22 - pillH);
+
+    drawRoundedRectPath(c, pillX, pillY, pillW, pillH, 5);
+    c.fillStyle = "rgba(2, 7, 10, 0.84)";
+    c.fill();
+    c.strokeStyle = `rgba(${accentRgb}, 0.82)`;
+    c.lineWidth = 1;
+    c.stroke();
+
+    // Clip text neatly inside pill bounds if viewport is very narrow
+    c.save();
+    drawRoundedRectPath(c, pillX + 1, pillY + 1, pillW - 2, pillH - 2, 4);
+    c.clip();
+
+    // Accent indicator dot
+    c.fillStyle = accentColor;
+    c.beginPath();
+    c.arc(pillX + 9, pillY + pillH * 0.5, 2.6, 0, Math.PI * 2);
+    c.fill();
+
+    // Crisp monochrome + accent label
+    const textY = pillY + pillH * 0.5 + 0.5;
+    c.textAlign = "left";
+    c.textBaseline = "middle";
+    c.fillStyle = accentColor;
+    c.fillText(prefixText, pillX + 16, textY);
+    c.fillStyle = COLORS.ink;
+    c.fillText(detailText, pillX + 16 + prefixW, textY);
+
+    c.restore();
+    c.restore();
+  }
+
   function drawDeadbandCorridor(c, hud, vp, nav) {
     const cx = vp.vx + vp.vw * 0.5;
     const cy = vp.vy + vp.vh * 0.5;
@@ -1614,28 +1699,8 @@ export function initVisionHud({
     drawDeadbandCorridor(ctx, hud, vp, nav);
     drawTargetingReticles(ctx, hud, vp, nav, timeSec);
     drawOpticalFrame(ctx, hud, nav, safety, timeSec);
+    drawSceneVerifierBadge(ctx, hud, latestState?.scene_verifier);
     drawBearingCompass(ctx, hud, nav);
-
-    // Pranav's info-only SigLIP Fire-Type badge on the Optical HUD (never drives motion or blanket)
-    const ft = latestState?.fire_type?.latest;
-    if (ft && ft.label) {
-      const ftText = `FIRE TYPE (AI GUESS, NOT VERIFIED · INFO ONLY): ${String(ft.label).toUpperCase()} (${ft.agreement || "?"})`;
-      ctx.save();
-      ctx.font = `700 10.5px ${FONT_MONO}`;
-      const padX = 10;
-      const boxW = Math.min(hud.w - 28, ctx.measureText(ftText).width + padX * 2);
-      const boxH = 22;
-      const bx = hud.x + 14;
-      const by = hud.y + hud.h - 52;
-      ctx.fillStyle = "rgba(2, 7, 10, 0.88)";
-      ctx.fillRect(bx, by, boxW, boxH);
-      ctx.strokeStyle = `rgba(${COLORS.fireRgb}, 0.78)`;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx, by, boxW, boxH);
-      ctx.fillStyle = COLORS.fire;
-      ctx.fillText(ftText, bx + padX, by + 14.5, boxW - padX * 2);
-      ctx.restore();
-    }
 
     ctx.restore();
   }
@@ -1864,7 +1929,14 @@ export function initVisionHud({
     if (msEl) {
       const fireMs = Math.round(Number(state.inference_ms?.fire || 0));
       const obsMs = Math.round(Number(state.inference_ms?.obstacle || 0));
-      const msText = `Fire: ${fireMs} ms · Obs: ${obsMs} ms`;
+      const rawVerMs = state.inference_ms?.verifier;
+      const hasVerifierMs =
+        rawVerMs !== undefined &&
+        rawVerMs !== null &&
+        Number.isFinite(Number(rawVerMs));
+      const msText = hasVerifierMs
+        ? `Fire: ${fireMs} ms · Obs: ${obsMs} ms · Verifier: ${Math.round(Number(rawVerMs))} ms`
+        : `Fire: ${fireMs} ms · Obs: ${obsMs} ms`;
       if (msText !== lastMsText) {
         lastMsText = msText;
         msEl.textContent = msText;

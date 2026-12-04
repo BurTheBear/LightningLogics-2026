@@ -40,12 +40,14 @@ struct HomeView: View {
         guard store.canControl else { return "Pyro isn't connected" }
         if store.manualStop { return "Pyro is stopped" }
         if store.firePhase != .none { return store.firePhase == .blanketDown ? "Blanket is down" : "Fire in the kitchen" }
+        if !store.personClear { return "Hold — person nearby" }
         return "Kitchen is clear"
     }
 
     private var badge: String {
         if store.firePhase == .laying { return "Laying blanket" }
         if store.fireActive { return "Fire now" }
+        if store.canControl && !store.personClear { return "Person hold" }
         if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
         return store.link == .notPaired ? "Not paired" : "Offline"
     }
@@ -84,6 +86,25 @@ struct HomeView: View {
                         .font(.subheadline)
                         .foregroundStyle(Color.ink2)
                         .multilineTextAlignment(.center)
+                } else if let summary = store.liveVisionSummary {
+                    VStack(spacing: 4) {
+                        Text(summary)
+                            .font(.subheadline)
+                            .foregroundStyle(store.fireActive || !store.personClear ? Color.amber : Color.ink2)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                        if let ver = store.sceneVerifier, store.fireActive || ver.sceneClass != "no_fire" {
+                            Text("\(ver.readableClass) · \(ver.readableLevel) · \(ver.dangerPct)% danger")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.ink2)
+                                .multilineTextAlignment(.center)
+                        } else if let obstacles = store.obstacleSummary {
+                            Text("Path: \(obstacles)")
+                                .font(.caption)
+                                .foregroundStyle(Color.ink3)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
                 }
 
                 HStack(spacing: 14) {
@@ -179,7 +200,7 @@ struct HomeView: View {
 extension Incident {
     var symbol: String {
         switch kind {
-        case .fire: isDetection || fireType != nil ? "flame.fill" : "flame"
+        case .fire: isDetection ? "flame.fill" : "flame"
         case .smoke: "smoke.fill"
         case .stop: "stop.fill"
         case .info: "info.circle.fill"
@@ -231,9 +252,6 @@ struct EventCard: View {
                 Text(incident.date, format: .relative(presentation: .named))
                     .font(.caption)
                     .foregroundStyle(Color.ink3)
-                if let type = incident.fireType {
-                    FireTypeChip(type: type, agreement: nil)
-                }
             }
             .frame(width: 236, alignment: .leading)
         }
@@ -244,7 +262,6 @@ struct EventCard: View {
 /// One row in the Events list: a poster tile for the kind, what happened, when.
 struct IncidentRow: View {
     var incident: Incident
-    /// Show the one-line safety tip for the guessed fire type (Events screen).
     var showTip = false
 
     var body: some View {
@@ -268,41 +285,21 @@ struct IncidentRow: View {
                 Text(incident.note)
                     .font(.subheadline)
                     .foregroundStyle(Color.ink2)
-                if let type = incident.fireType {
-                    FireTypeChip(type: type, agreement: incident.fireTypeAgreement)
-                        .padding(.top, 6)
-                    if showTip {
-                        Text(FireTypeGuess.tip(type))
-                            .font(.footnote)
-                            .foregroundStyle(Color.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 2)
-                    }
+                if let verifierSummary {
+                    Text(verifierSummary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.pyroOrange)
                 }
             }
         }
         .accessibilityElement(children: .combine)
     }
-}
 
-/// "Grease fire · AI guess" chip. The guess is information only and never controls the robot.
-struct FireTypeChip: View {
-    var type: String
-    var agreement: String?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(FireTypeGuess.label(type))
-                .font(.caption.weight(.bold))
-                .foregroundStyle(type == "unknown" ? Color.ink2 : Color.pyroOrange)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Color.pyroOrange.opacity(type == "unknown" ? 0.08 : 0.15), in: Capsule())
-            Text(agreement.map { "AI guess, not verified · \($0) frames" } ?? "AI guess, not verified")
-                .font(.caption2)
-                .foregroundStyle(Color.ink3)
-        }
-        .accessibilityLabel("\(FireTypeGuess.label(type)). AI guess, not verified.")
+    private var verifierSummary: String? {
+        var parts: [String] = []
+        if let level = incident.fireLevel, !level.isEmpty { parts.append("Level: \(level)") }
+        if let pct = incident.dangerPct { parts.append("\(pct)% danger") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

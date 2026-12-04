@@ -13,6 +13,7 @@
  * estop / command_ack / confirm_token.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { fetchUnoQSnapshot, getSavedUnoQUrl, sendUnoQCommand } from "@/lib/uno-q-live";
 
 export type RobotMode = "demo" | "live";
 export type LinkState = "idle" | "connecting" | "connected" | "error";
@@ -64,27 +65,27 @@ type RobotApi = RobotState & {
 const STORAGE = "pyro.robot.link";
 const DEFAULT_URL = "http://127.0.0.1:8787";
 
-const demoTelemetry: Telemetry = {
-  status: "patrolling",
+const offlineTelemetry: Telemetry = {
+  status: "disconnected",
   fireActive: false,
   confidence: null,
-  blanketLoaded: true,
+  blanketLoaded: null,
   deploying: false,
-  deployProgress: 0,
-  batteryPct: 82,
-  ledBarOn: true,
-  armAngleDeg: 0,
+  deployProgress: null,
+  batteryPct: null,
+  ledBarOn: null,
+  armAngleDeg: null,
 };
 
 const initial: RobotState = {
-  mode: "demo",
-  link: "idle",
+  mode: "live",
+  link: "connecting",
   error: null,
-  roverConnected: true,
+  roverConnected: false,
   simulationRunning: false,
   manualStop: false,
   manualStopReason: null,
-  telemetry: demoTelemetry,
+  telemetry: offlineTelemetry,
   camera: { src: null, fps: null, at: null },
   alerts: [],
   serverUrl: DEFAULT_URL,
@@ -112,8 +113,8 @@ const wsUrlFor = (serverUrl: string, code: string) => {
 export function RobotProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<RobotState>(initial);
   const ws = useRef<WebSocket | null>(null);
+  const unoqOnline = useRef(false);
   const pending = useRef(new Map<string, (r: Result & Record<string, unknown>) => void>());
-  const demoTimer = useRef<number | undefined>(undefined);
 
   const patch = useCallback((p: Partial<RobotState> | ((s: RobotState) => Partial<RobotState>)) => {
     setState((s) => ({ ...s, ...(typeof p === "function" ? p(s) : p) }));
@@ -124,9 +125,77 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE) || "null") as { serverUrl?: string; pairingCode?: string } | null;
-      // Applied after mount (localStorage only exists in the browser)
       if (saved?.serverUrl) queueMicrotask(() => patch({ serverUrl: saved.serverUrl!, pairingCode: saved.pairingCode ?? "" }));
     } catch {}
+  }, [patch]);
+
+  // Direct real-time Arduino UNO Q polling whenever no Pyro Connect WebSocket is open (ZERO simulated data)
+  useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    const pollUnoQ = async () => {
+      if (!active || inFlight || ws.current) return;
+      inFlight = true;
+      const snap = await fetchUnoQSnapshot(900);
+      inFlight = false;
+      if (!active || ws.current) return;
+      if (snap) {
+        unoqOnline.current = true;
+        const nav = snap.navigation;
+        const safety = snap.safety;
+        const base = getSavedUnoQUrl();
+        const statusText = safety.manual_stop
+          ? "estop_latched"
+          : safety.deploying
+            ? "deploying"
+            : nav.is_dangerous_fire
+              ? "fire_detected"
+              : nav.action.toLowerCase();
+        patch((s) => ({
+          mode: "live",
+          link: "connected",
+          error: null,
+          roverConnected: true,
+          simulationRunning: false,
+          manualStop: safety.manual_stop,
+          manualStopReason: safety.manual_stop ? "Arduino UNO Q E-STOP latched" : null,
+          telemetry: {
+            status: statusText,
+            fireActive: nav.is_dangerous_fire,
+            confidence: Math.round((nav.confidence || 0) * 100),
+            blanketLoaded: safety.blanket_loaded,
+            deploying: safety.deploying,
+            deployProgress: safety.deploying ? Math.round((safety.arm_angle_deg / 180) * 100) : safety.blanket_loaded ? 0 : 100,
+            batteryPct: null,
+            ledBarOn: safety.stm32_bridge_connected,
+            armAngleDeg: safety.arm_angle_deg,
+          },
+          camera:
+            snap.frame_count > 0
+              ? { src: s.camera.src || `${base}/api/stream.mjpg`, fps: snap.fps, at: Date.now() }
+              : { src: null, fps: 0, at: null },
+        }));
+      } else {
+        unoqOnline.current = false;
+        patch({
+          mode: "live",
+          link: "idle",
+          error: null,
+          roverConnected: false,
+          simulationRunning: false,
+          manualStop: false,
+          manualStopReason: null,
+          telemetry: offlineTelemetry,
+          camera: { src: null, fps: null, at: null },
+        });
+      }
+    };
+    void pollUnoQ();
+    const id = window.setInterval(() => void pollUnoQ(), 750);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
   }, [patch]);
 
   /* ---------------- LIVE ---------------- */
@@ -167,12 +236,12 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
         if (ws.current !== sock) return;
         ws.current = null;
         patch({
-          mode: "demo",
+          mode: "live",
           link: e.code === 4401 ? "error" : "idle",
           error: e.code === 4401 ? "Wrong pairing code." : e.wasClean ? null : "Lost the connection to the robot server.",
-          telemetry: demoTelemetry,
+          telemetry: offlineTelemetry,
           manualStop: false,
-          roverConnected: true,
+          roverConnected: false,
           camera: { src: null, fps: null, at: null },
         });
       };
@@ -226,7 +295,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     const s = ws.current;
     ws.current = null;
     s?.close(1000);
-    patch({ mode: "demo", link: "idle", error: null, telemetry: demoTelemetry, manualStop: false, camera: { src: null, fps: null, at: null } });
+    patch({ mode: "live", link: "idle", error: null, roverConnected: false, telemetry: offlineTelemetry, manualStop: false, camera: { src: null, fps: null, at: null } });
   }, [patch]);
 
   useEffect(() => () => ws.current?.close(), []);
@@ -249,117 +318,79 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const command = useCallback((cmd: string, extra: Record<string, unknown> = {}) => sendLive({ type: "command", cmd, ...extra }, `cmd:${cmd}`), [sendLive]);
 
-  /* ---------------- DEMO robot (in the browser) ---------------- */
-
-  const demo = useCallback(
-    (fn: (s: RobotState) => Partial<RobotState> | Result, a?: RobotAlert): Result => {
-      let res: Result = { ok: true };
-      setState((s) => {
-        const out = fn(s);
-        if ("ok" in out) {
-          res = out as Result;
-          return s;
-        }
-        return { ...s, ...out, alerts: a ? [a, ...s.alerts].slice(0, 40) : s.alerts };
-      });
-      return res;
-    },
-    [],
-  );
-
-  /* ---------------- Actions (same buttons for both) ---------------- */
-
-  const live = state.mode === "live";
+  /* ---------------- Real hardware actions (Pyro Connect WS or direct Arduino UNO Q) ---------------- */
 
   const estop = useCallback(async (): Promise<Result> => {
-    if (live) return command("estop", { reason: "Dashboard E-stop" });
-    window.clearInterval(demoTimer.current);
-    return demo(
-      (s) => ({ manualStop: true, manualStopReason: "Dashboard E-stop", telemetry: { ...s.telemetry, status: "estop_latched", deploying: false } }),
-      alert("estop", "E-stop pressed from the dashboard. Motors and arm locked."),
-    );
-  }, [live, command, demo]);
+    if (ws.current?.readyState === WebSocket.OPEN) return command("estop", { reason: "Dashboard E-stop" });
+    if (unoqOnline.current) {
+      const ok = await sendUnoQCommand("/api/estop");
+      if (ok) {
+        patch({ manualStop: true, manualStopReason: "Dashboard E-stop" });
+        pushAlert(alert("estop", "E-STOP latched on Arduino UNO Q. Motors & arm locked."));
+      }
+      return ok ? { ok: true } : { ok: false, error: "Could not reach Arduino UNO Q for E-STOP." };
+    }
+    return { ok: false, error: "Arduino UNO Q is offline. Use the physical red E-STOP switch on the robot." };
+  }, [command, patch, pushAlert]);
 
   const clearEstop = useCallback(async (): Promise<Result> => {
-    if (live) return command("clear_estop");
-    return demo(
-      (s) => ({ manualStop: false, manualStopReason: null, telemetry: { ...s.telemetry, status: "patrolling" } }),
-      alert("info", "E-stop cleared. Pyro is back on patrol."),
-    );
-  }, [live, command, demo]);
+    if (ws.current?.readyState === WebSocket.OPEN) return command("clear_estop");
+    if (unoqOnline.current) {
+      const ok = await sendUnoQCommand("/api/clear_estop");
+      if (ok) {
+        patch({ manualStop: false, manualStopReason: null });
+        pushAlert(alert("info", "E-STOP cleared on Arduino UNO Q."));
+      }
+      return ok ? { ok: true } : { ok: false, error: "Could not clear E-STOP on Arduino UNO Q." };
+    }
+    return { ok: false, error: "Arduino UNO Q is offline." };
+  }, [command, patch, pushAlert]);
 
   const stopMotors = useCallback(async (): Promise<Result> => {
-    if (live) return command("stop");
-    return demo((s) => ({ telemetry: { ...s.telemetry, status: s.manualStop ? "estop_latched" : "idle" } }), alert("info", "Motors stopped. Pyro is holding still."));
-  }, [live, command, demo]);
+    if (ws.current?.readyState === WebSocket.OPEN) return command("stop");
+    if (unoqOnline.current) {
+      const ok = await sendUnoQCommand("/api/drive", { throttle: 0, steer: 0, duration_ms: 0 });
+      if (ok) pushAlert(alert("info", "Drive motors stopped on Arduino UNO Q."));
+      return ok ? { ok: true } : { ok: false, error: "Could not stop motors on Arduino UNO Q." };
+    }
+    return { ok: false, error: "Arduino UNO Q is offline." };
+  }, [command, pushAlert]);
 
   const setLedBar = useCallback(
     async (on: boolean): Promise<Result> => {
-      if (live) return command("led_bar", { enabled: on });
-      return demo((s) => ({ telemetry: { ...s.telemetry, ledBarOn: on } }));
+      if (ws.current?.readyState === WebSocket.OPEN) return command("led_bar", { enabled: on });
+      return { ok: false, error: "LED bar toggle is managed automatically by the Arduino UNO Q." };
     },
-    [live, command, demo],
+    [command],
   );
 
   const deployBlanket = useCallback(async (): Promise<Result> => {
-    if (live) {
-      // Server requires a short-lived confirmation token first
+    if (ws.current?.readyState === WebSocket.OPEN) {
       const tok = await sendLive({ type: "request_confirm_token", action: "deploy_blanket" }, "confirm_token");
       if (!tok.ok || typeof tok.token !== "string") return { ok: false, error: tok.error || "Couldn't get a confirmation token." };
       return command("deploy_blanket", { confirmationToken: tok.token });
     }
-    const check = demo((s) =>
-      s.manualStop
-        ? { ok: false, error: "E-stop is on. Clear it before using the arm." }
-        : s.telemetry.blanketLoaded === false
-          ? { ok: false, error: "The blanket is already out. Reload it first." }
-          : { telemetry: { ...s.telemetry, status: "deploying", deploying: true, deployProgress: 0 } },
-      alert("deploy", "Fire blanket deploying (arm 0° → 180°)."),
-    );
-    if (!check.ok) return check;
-    let p = 0;
-    window.clearInterval(demoTimer.current);
-    demoTimer.current = window.setInterval(() => {
-      p += 10;
-      setState((s) => {
-        if (s.manualStop) {
-          window.clearInterval(demoTimer.current);
-          return s;
-        }
-        if (p >= 100) {
-          window.clearInterval(demoTimer.current);
-          return {
-            ...s,
-            telemetry: { ...s.telemetry, status: "deployed", deploying: false, deployProgress: 100, armAngleDeg: 180, blanketLoaded: false, fireActive: false },
-            alerts: [alert("clear", "Blanket laid. Flame smothered."), ...s.alerts].slice(0, 40),
-          };
-        }
-        return { ...s, telemetry: { ...s.telemetry, deployProgress: p, armAngleDeg: Math.round(p * 1.8) } };
-      });
-    }, 300);
-    return { ok: true };
-  }, [live, sendLive, command, demo]);
+    if (unoqOnline.current) {
+      const ok = await sendUnoQCommand("/api/deploy_blanket");
+      if (ok) pushAlert(alert("deploy", "Deploying 180° fire blanket on Arduino UNO Q."));
+      return ok ? { ok: true } : { ok: false, error: "Could not deploy blanket — verify E-STOP is clear and blanket is loaded." };
+    }
+    return { ok: false, error: "Arduino UNO Q is offline." };
+  }, [sendLive, command, pushAlert]);
 
   const reloadBlanket = useCallback(async (): Promise<Result> => {
-    if (live) return command("reload_blanket");
-    return demo(
-      (s) =>
-        s.manualStop
-          ? { ok: false, error: "E-stop is on. Clear it first." }
-          : { telemetry: { ...s.telemetry, status: "patrolling", blanketLoaded: true, deployProgress: 0, armAngleDeg: 0 } },
-      alert("info", "Blanket reloaded. Arm back at 0°."),
-    );
-  }, [live, command, demo]);
+    if (ws.current?.readyState === WebSocket.OPEN) return command("reload_blanket");
+    if (unoqOnline.current) {
+      const ok = await sendUnoQCommand("/api/reload_blanket");
+      if (ok) pushAlert(alert("info", "Fire blanket reloaded (arm stowed at 0°) on Arduino UNO Q."));
+      return ok ? { ok: true } : { ok: false, error: "Could not reload blanket on Arduino UNO Q." };
+    }
+    return { ok: false, error: "Arduino UNO Q is offline." };
+  }, [command, pushAlert]);
 
   const startSimulator = useCallback(async (): Promise<Result> => {
-    try {
-      const r = await fetch(new URL("/api/sim/start", state.serverUrl), { method: "POST", headers: { "x-pyro-pairing-code": state.pairingCode } });
-      const j = (await r.json()) as Result;
-      return j.ok ? { ok: true } : { ok: false, error: j.error || "Couldn't start the simulated rover." };
-    } catch {
-      return { ok: false, error: "Couldn't reach the robot server." };
-    }
-  }, [state.serverUrl, state.pairingCode]);
+    return { ok: false, error: "Simulator is disabled — PyroBot uses live Arduino UNO Q hardware data only." };
+  }, []);
 
   const discoverPairingCode = useCallback(async (serverUrl: string) => {
     try {

@@ -22,13 +22,14 @@ struct Incident: Identifiable {
     var date: Date
     var note: String
     var isSample = false
-    /// AI guess of the fire type from the server ("grease", "electrical", …). Information only.
-    var fireType: String?
-    var fireTypeAgreement: String?
     /// The server's alert id, so reconnecting doesn't add the same event twice.
     var serverID: String?
-    /// True for a "fire detected" alert (not "blanket laid"): the fire type belongs on this one.
+    /// True for a "fire detected" alert (not "blanket laid").
     var isDetection = false
+    /// Live fire severity level from Atharv's on-chip UNO Q scene verifier (e.g. "Small contained", "Severe").
+    var fireLevel: String?
+    /// Live dangerous-fire probability percentage (0...100) from Atharv's on-chip UNO Q scene verifier.
+    var dangerPct: Int?
 
     var tint: Color {
         switch kind {
@@ -39,31 +40,61 @@ struct Incident: Identifiable {
     }
 }
 
-/// The server's fire type guess. INFORMATION ONLY: it never controls the blanket, driving or stop.
-enum FireTypeGuess {
-    static let lastLine = "If it is spreading or not out, get everyone out and call 911."
+/// Live multi-task output from Atharv's on-chip Arduino UNO Q scene verifier (`scene_verifier`).
+struct SceneVerifierState: Equatable {
+    var model: String?
+    var sceneClass: String
+    var fireLevel: String
+    var isDangerousProb: Double
+    var firePresentProb: Double?
 
-    static func label(_ type: String?) -> String {
-        switch type {
-        case "grease": "Grease fire"
-        case "electrical": "Electrical"
-        case "oven_microwave": "Oven or microwave"
-        case "combustible": "Paper or cloth"
-        default: "Unknown type"
+    var readableClass: String {
+        switch sceneClass {
+        case "no_fire": "No fire"
+        case "safe_controlled_fire": "Safe flame / candle"
+        case "dangerous_fire": "Dangerous fire"
+        case "smoke_hazard": "Smoke hazard"
+        default: sceneClass.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 
-    /// One short safety tip per type, always ending with the 911 line.
-    static func tip(_ type: String?) -> String {
-        let first: String? = switch type {
-        case "grease": "Turn off the burner. Slide a lid or baking sheet over the pan. Never use water."
-        case "oven_microwave": "Oven: keep the door closed and turn it off. Microwave: keep the door closed and unplug it."
-        case "electrical": "Never use water. Unplug it only if that is safe."
-        case "combustible": "Water is okay on a small paper or cloth fire."
-        default: nil
+    var readableLevel: String {
+        switch fireLevel {
+        case "none": "None"
+        case "candle_level": "Candle level"
+        case "small_contained": "Small contained"
+        case "medium": "Medium"
+        case "severe": "Severe"
+        case "smoke_only": "Smoke only"
+        default: fireLevel.replacingOccurrences(of: "_", with: " ").capitalized
         }
-        guard let first else { return lastLine }
-        return "\(first) \(lastLine)"
+    }
+
+    var dangerPct: Int {
+        Int((max(0, min(1, isDangerousProb)) * 100).rounded())
+    }
+}
+
+/// One live detection from Atharv's on-chip fire or obstacle/human model.
+struct VisionDetection: Equatable {
+    var label: String
+    var confidence: Double
+
+    var readableLabel: String {
+        switch label {
+        case "dangerous_fire": "Dangerous fire"
+        case "safe_candle_or_flame": "Safe flame / candle"
+        case "smoke": "Smoke"
+        case "person": "Person"
+        case "furniture_obstacle": "Obstacle"
+        case "kitchen_appliance": "Appliance"
+        case "dynamic_pet": "Pet"
+        default: label.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    var confidencePct: Int {
+        Int((max(0, min(1, confidence)) * 100).rounded())
     }
 }
 
@@ -147,6 +178,17 @@ final class PyroStore {
     var armAngle: Double?    // 0 = stowed, 180 = blanket laid
     var cameraFrame: Data?   // latest JPEG from the robot camera
 
+    // Live Arduino UNO Q on-chip AI state (Atharv's fire, scene verifier & obstacle/human stack)
+    var fireModelName: String?
+    var sceneVerifier: SceneVerifierState?
+    var fireDetections: [VisionDetection] = []
+    var obstacleDetections: [VisionDetection] = []
+    var personClear = true
+    var obstacleBlocking = false
+    var standoffCm: Double?
+    var bearingDeg: Double?
+    var movementGuidance = ""
+
     // Controls
     var speed: DriveSpeed = .slow
     var awaitingBlanketToken = false
@@ -158,7 +200,7 @@ final class PyroStore {
         didSet { if link == .connected { command("sensitivity", ["level": sensitivity.rawValue.lowercased()]) } }
     }
 
-    // Kitchen history
+    // Kitchen history (sample placeholders are cleared automatically once real robot events arrive)
     var incidents: [Incident] = [
         Incident(kind: .smoke, place: "Fryers", date: .now.addingTimeInterval(-60 * 47),
                  note: "Light smoke from fryer 2. Cleared on its own.", isSample: true),
@@ -175,17 +217,12 @@ final class PyroStore {
     // On-screen toast
     var toast: Toast?
 
-    // Fire type guess that arrived before its fire event (attached when the fire alert comes, within 60 s)
-    private var pendingFireType: (type: String, agreement: String?, date: Date)?
-
     private let socket = RobotSocket()
     private var driveTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var unoQPollTask: Task<Void, Never>?
     private var unoQCamTask: Task<Void, Never>?
-    private var lastUnoQDirection: String = ""
-    private var lastUnoQFireTypeLabel: String?
-    private var lastUnoQFireTypeTip: String?
+    private var smokeActive = false
 
     init() {
         socket.onMessage = { [weak self] in self?.handle($0) }
@@ -256,9 +293,15 @@ final class PyroStore {
         case .connected:
             guard roverOnline else { return "server on · rover off" }
             if manualStop { return "stopped · stop is on" }
+            if !personClear { return "hold · person nearby" }
             if fireActive {
-                return confidence.map { "fire seen · \(Int($0))%" } ?? "fire seen"
+                var parts = [confidence.map { "fire seen · \(Int($0.rounded()))%" } ?? "fire seen"]
+                if let level = sceneVerifier?.fireLevel, level != "none", let readableLevel = sceneVerifier?.readableLevel {
+                    parts.append(readableLevel.lowercased())
+                }
+                return parts.joined(separator: " · ")
             }
+            if obstacleBlocking { return "obstacle ahead" }
             var parts = [readable(roverStatus) ?? "ready"]
             if let batteryPct { parts.append("battery \(batteryPct)%") }
             if isSimulator { parts.append("sim") }
@@ -269,8 +312,43 @@ final class PyroStore {
     var statusColor: Color {
         guard canControl else { return link == .connecting ? .pyroBlue : .ink3 }
         if manualStop { return .stopRed }
-        if fireActive { return .pyroOrange }
+        if !personClear || fireActive { return .pyroOrange }
+        if obstacleBlocking { return .amber }
         return .okGreen
+    }
+
+    /// Concise live detection / hold / movement summary from Atharv's Arduino UNO Q stack.
+    var liveVisionSummary: String? {
+        guard canControl else { return nil }
+        if !personClear {
+            return movementGuidance.isEmpty
+                ? "Hold — person detected nearby. Motors halted & blanket blocked."
+                : movementGuidance
+        }
+        if fireActive {
+            if !movementGuidance.isEmpty { return movementGuidance }
+            if let ver = sceneVerifier {
+                return "\(ver.readableClass) · \(ver.readableLevel) (\(ver.dangerPct)% danger)"
+            }
+            return "Fire detected on Arduino UNO Q."
+        }
+        if obstacleBlocking {
+            return movementGuidance.isEmpty ? "Obstacle blocking path — holding or rerouting." : movementGuidance
+        }
+        if pairing?.isUnoQDirect == true, fireModelName == nil {
+            return movementGuidance.isEmpty
+                ? "Camera online — waiting for Atharv's .onnx fire model on the Arduino UNO Q."
+                : movementGuidance
+        }
+        return movementGuidance.isEmpty ? nil : movementGuidance
+    }
+
+    /// Formatted list of live human/obstacle detections from Atharv's obstacle model.
+    var obstacleSummary: String? {
+        guard !obstacleDetections.isEmpty else { return nil }
+        return obstacleDetections.prefix(3)
+            .map { "\($0.readableLabel) (\($0.confidencePct)%)" }
+            .joined(separator: ", ")
     }
 
     private func readable(_ raw: String?) -> String? {
@@ -316,6 +394,20 @@ final class PyroStore {
         link = .notPaired
         roverOnline = false
         cameraFrame = nil
+        resetUnoQState()
+    }
+
+    private func resetUnoQState() {
+        fireModelName = nil
+        sceneVerifier = nil
+        fireDetections = []
+        obstacleDetections = []
+        personClear = true
+        obstacleBlocking = false
+        standoffCm = nil
+        bearingDeg = nil
+        movementGuidance = ""
+        smokeActive = false
     }
 
     private func stopUnoQLoops() {
@@ -349,6 +441,8 @@ final class PyroStore {
                         guard let self else { return }
                         if self.link == .connected {
                             self.roverOnline = false
+                            self.cameraFrame = nil
+                            self.resetUnoQState()
                             self.link = .connecting
                         }
                     }
@@ -377,46 +471,105 @@ final class PyroStore {
         }
     }
 
+    private func doubleValue(_ raw: Any?) -> Double? {
+        if raw is Bool { return nil }
+        return (raw as? NSNumber)?.doubleValue
+    }
+
+    private func parseDetections(_ raw: Any?) -> [VisionDetection] {
+        guard let list = raw as? [[String: Any]] else { return [] }
+        return list.compactMap { item in
+            guard let label = item["label"] as? String else { return nil }
+            let conf = doubleValue(item["confidence"]) ?? 0.0
+            return VisionDetection(label: label, confidence: conf)
+        }
+    }
+
     private func applyUnoQStatus(_ json: [String: Any]) {
         let wasOffline = link != .connected || !roverOnline
         link = .connected
         roverOnline = true
         isSimulator = false
 
+        if let model = json["fire_model"] as? [String: Any] {
+            fireModelName = model["name"] as? String
+        } else {
+            fireModelName = nil
+        }
+
+        if let ver = json["scene_verifier"] as? [String: Any],
+           let sceneClass = ver["scene_class"] as? String {
+            let fireLevel = ver["fire_level"] as? String ?? "none"
+            let dangerProb = doubleValue(ver["is_dangerous_prob"]) ?? 0.0
+            let presentProb = doubleValue(ver["fire_present_prob"])
+            sceneVerifier = SceneVerifierState(
+                model: ver["model"] as? String,
+                sceneClass: sceneClass,
+                fireLevel: fireLevel,
+                isDangerousProb: dangerProb,
+                firePresentProb: presentProb
+            )
+        } else {
+            sceneVerifier = nil
+        }
+
+        fireDetections = parseDetections(json["fire_detections"])
+        obstacleDetections = parseDetections(json["obstacle_detections"])
+
         if let safety = json["safety"] as? [String: Any] {
             manualStop = safety["manual_stop"] as? Bool ?? false
             blanketLoaded = safety["blanket_loaded"] as? Bool
             deploying = safety["deploying"] as? Bool ?? false
-            if let ang = safety["arm_angle_deg"] as? Double { armAngle = ang }
-            else if let ang = safety["arm_angle_deg"] as? Int { armAngle = Double(ang) }
+            if let ang = doubleValue(safety["arm_angle_deg"]) { armAngle = ang }
         }
         if let nav = json["navigation"] as? [String: Any] {
             let isFire = nav["is_dangerous_fire"] as? Bool ?? false
+            let newPersonClear = nav["person_clear"] as? Bool ?? true
+            let newObstacleBlocking = nav["obstacle_blocking"] as? Bool ?? false
+            let directionText = nav["direction_text"] as? String ?? ""
+            let hasSmoke = !isFire && (
+                fireDetections.contains(where: { $0.label == "smoke" })
+                || sceneVerifier?.sceneClass == "smoke_hazard"
+            )
+
             if isFire && !fireActive {
                 fireOutConfirmed = false
                 incidents.removeAll(where: \.isSample)
+                let level = sceneVerifier.flatMap { $0.fireLevel != "none" ? $0.readableLevel : nil }
                 incidents.insert(
                     Incident(kind: .fire, place: "Kitchen", date: .now,
-                             note: nav["direction_text"] as? String ?? "Fire detected by Arduino UNO Q",
-                             isDetection: true),
+                             note: directionText.isEmpty ? "Fire detected by Arduino UNO Q" : directionText,
+                             isDetection: true,
+                             fireLevel: level,
+                             dangerPct: sceneVerifier?.dangerPct),
+                    at: 0
+                )
+            } else if !newPersonClear && personClear {
+                incidents.removeAll(where: \.isSample)
+                incidents.insert(
+                    Incident(kind: .stop, place: "Path", date: .now,
+                             note: directionText.isEmpty ? "HOLD — Person detected nearby. Motors halted & blanket blocked." : directionText),
+                    at: 0
+                )
+            } else if hasSmoke && !smokeActive {
+                incidents.removeAll(where: \.isSample)
+                incidents.insert(
+                    Incident(kind: .smoke, place: "Kitchen", date: .now,
+                             note: directionText.isEmpty ? "Smoke detected on Arduino UNO Q camera." : directionText,
+                             fireLevel: sceneVerifier?.fireLevel == "smoke_only" ? "Smoke only" : nil),
                     at: 0
                 )
             }
+
             fireActive = isFire
-            if let conf = nav["confidence"] as? Double { confidence = conf * 100.0 }
+            personClear = newPersonClear
+            obstacleBlocking = newObstacleBlocking
+            smokeActive = hasSmoke
+            standoffCm = doubleValue(nav["standoff_cm"])
+            bearingDeg = doubleValue(nav["bearing_deg"])
+            if let conf = doubleValue(nav["confidence"]) { confidence = conf * 100.0 }
             roverStatus = (nav["action"] as? String)?.lowercased()
-            lastUnoQDirection = nav["direction_text"] as? String ?? ""
-        }
-        if let ft = json["fire_type"] as? [String: Any],
-           let latest = ft["latest"] as? [String: Any],
-           let ftCode = latest["fireType"] as? String {
-            lastUnoQFireTypeLabel = latest["label"] as? String
-            lastUnoQFireTypeTip = latest["tip"] as? String
-            apply(fireType: latest)
-            if !ftCode.isEmpty, let idx = incidents.firstIndex(where: { $0.isDetection && !$0.isSample }) {
-                incidents[idx].fireType = ftCode
-                incidents[idx].fireTypeAgreement = latest["agreement"] as? String
-            }
+            movementGuidance = directionText
         }
         if wasOffline {
             show(Toast(title: "Arduino UNO Q connected", detail: "Auto-connected directly to PyroBot."))
@@ -437,6 +590,8 @@ final class PyroStore {
     private func socketClosed() {
         let wasConnected = link == .connected
         roverOnline = false
+        cameraFrame = nil
+        resetUnoQState()
         stopDriveLoop()
         link = .failed(wasConnected
             ? "Lost the connection to the robot server."
@@ -601,8 +756,6 @@ final class PyroStore {
             if let b64 = msg["data"] as? String, let data = Data(base64Encoded: b64) {
                 cameraFrame = data
             }
-        case "fire_type":
-            apply(fireType: msg)
         case "confirm_token":
             guard awaitingBlanketToken else { return }
             awaitingBlanketToken = false
@@ -647,14 +800,9 @@ final class PyroStore {
     }
 
     private func add(alert: [String: Any]) {
-        guard var incident = incident(from: alert, date: .now) else { return }
+        guard let incident = incident(from: alert, date: .now) else { return }
         if let id = incident.serverID, incidents.contains(where: { $0.serverID == id }) { return }
         incidents.removeAll(where: \.isSample)
-        if incident.isDetection, let pending = pendingFireType, Date.now.timeIntervalSince(pending.date) <= 60 {
-            incident.fireType = pending.type
-            incident.fireTypeAgreement = pending.agreement
-            pendingFireType = nil
-        }
         incidents.insert(incident, at: 0)
     }
 
@@ -671,7 +819,7 @@ final class PyroStore {
                         serverID: alert["id"] as? String, isDetection: level == "fire")
     }
 
-    /// The server keeps recent alerts and the last fire type guess. Show them after (re)connecting.
+    /// The server keeps recent alerts. Show them after (re)connecting.
     private func loadHistory(from status: [String: Any]) {
         let known = Set(incidents.compactMap(\.serverID))
         let past = (status["alerts"] as? [[String: Any]] ?? []).compactMap { alert -> Incident? in
@@ -685,36 +833,12 @@ final class PyroStore {
             incidents.removeAll(where: \.isSample)
             incidents = (incidents + past).sorted { $0.date > $1.date }
         }
-        // Attach the last guess to the detection it was made for (within 60 s before it).
-        if let guess = status["fireType"] as? [String: Any],
-           let type = guess["fireType"] as? String,
-           let made = serverDate(guess["timestamp"]),
-           let index = incidents.firstIndex(where: {
-               $0.isDetection && (-5.0...60.0).contains(made.timeIntervalSince($0.date))
-           }) {
-            incidents[index].fireType = type
-            incidents[index].fireTypeAgreement = guess["agreement"] as? String
-        }
     }
 
     private func serverDate(_ value: Any?) -> Date? {
         guard let text = value as? String else { return nil }
         let precise = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         return precise ?? (try? Date(text, strategy: .iso8601))
-    }
-
-    /// `fire_type` from the server: attach the AI guess to the latest fire detection (information only).
-    private func apply(fireType msg: [String: Any]) {
-        guard let type = msg["fireType"] as? String, !type.isEmpty else { return }
-        let agreement = msg["agreement"] as? String
-        if let index = incidents.firstIndex(where: { $0.isDetection && !$0.isSample }),
-           Date.now.timeIntervalSince(incidents[index].date) <= 60 {
-            incidents[index].fireType = type
-            incidents[index].fireTypeAgreement = agreement
-            pendingFireType = nil
-        } else {
-            pendingFireType = (type, agreement, .now)
-        }
     }
 
     // MARK: Toast
@@ -792,13 +916,6 @@ final class PyroStore {
             return wasReady ? control.done : "I can't control the robot right now. \(notReadyReason)"
         }
 
-        if t.contains("type") || t.contains("kind of fire") {
-            if let ft = lastUnoQFireTypeLabel {
-                let tip = lastUnoQFireTypeTip ?? FireTypeGuess.lastLine
-                return "AI guess (not verified — info only): \(ft). \(tip)"
-            }
-            return "No fire type guess yet. Pranav's on-device SigLIP model identifies fire types (information only) once a fire is spotted."
-        }
         if t.contains("blanket") || t.contains("put out") || t.contains("extinguish") {
             return "When I'm more than 80% sure I see a small fire, like a pan fire, I lay my fire blanket over it on my own. Say 'deploy blanket' to trigger manually, or 'stop' anytime to halt the arm."
         }
@@ -808,14 +925,57 @@ final class PyroStore {
         if t.contains("battery") {
             return batteryPct.map { "My battery is at \($0)%." } ?? "I can't read my battery right now. \(notReadyReason)"
         }
-        if t.contains("clear") || t.contains("safe") || t.contains("status") || t.contains("fire") || t.contains("camera") || words.contains("ok") || words.contains("okay") {
+        if t.contains("clear") || t.contains("safe") || t.contains("status") || t.contains("fire") || t.contains("camera")
+            || t.contains("smoke") || t.contains("candle") || t.contains("obstacle") || t.contains("person")
+            || t.contains("human") || t.contains("model") || t.contains("danger") || t.contains("level")
+            || t.contains("guidance") || t.contains("direction") || words.contains("ok") || words.contains("okay") {
             guard canControl else { return "I can't see the kitchen right now. \(notReadyReason)" }
-            if fireActive {
-                let ftNote = lastUnoQFireTypeLabel.map { " Fire type (AI guess, not verified): \($0)." } ?? ""
-                let dirNote = lastUnoQDirection.isEmpty ? "" : " \(lastUnoQDirection)"
-                return "Yes — live fire detected on the Arduino UNO Q.\(ftNote)\(dirNote)"
+            if pairing?.isUnoQDirect == true && fireModelName == nil {
+                return "Arduino UNO Q is connected, but no .onnx fire AI model is loaded yet. Load Atharv's model on the UNO Q to enable fire, candle, smoke, and obstacle detection."
             }
-            return lastUnoQDirection.isEmpty ? "The kitchen is clear. No fire right now." : "The kitchen is clear. \(lastUnoQDirection)"
+            if fireActive {
+                var parts: [String] = []
+                let confText = confidence.map { " at \(Int($0.rounded()))% confidence" } ?? ""
+                let distText = standoffCm.map { ", ~\(Int($0.rounded())) cm away" } ?? ""
+                parts.append("Live dangerous fire detected on the Arduino UNO Q\(confText)\(distText).")
+                if let ver = sceneVerifier {
+                    parts.append("Scene verifier: \(ver.readableClass) (level: \(ver.readableLevel), \(ver.dangerPct)% danger).")
+                }
+                if !personClear {
+                    parts.append("HOLD: person detected nearby — motors halted and blanket blocked.")
+                } else if obstacleBlocking, let obs = obstacleSummary {
+                    parts.append("Obstacle ahead: \(obs).")
+                }
+                if !movementGuidance.isEmpty {
+                    parts.append("Guidance: \(movementGuidance)")
+                }
+                return parts.joined(separator: " ")
+            }
+            if !personClear {
+                let guide = movementGuidance.isEmpty ? "Person detected nearby. Motors halted and blanket blocked." : movementGuidance
+                return "Safety hold active. \(guide)"
+            }
+            if let smoke = fireDetections.first(where: { $0.label == "smoke" }) {
+                let guide = movementGuidance.isEmpty ? "" : " \(movementGuidance)"
+                return "No open dangerous fire, but smoke is detected (\(smoke.confidencePct)%). Blanket is not deployed on smoke alone.\(guide)"
+            }
+            if let candle = fireDetections.first(where: { $0.label == "safe_candle_or_flame" }) {
+                return "Kitchen is clear of dangerous fire. Spotted a safe candle/benign flame (\(candle.confidencePct)%) and safely ignored it."
+            }
+            var parts = ["The kitchen is clear. No dangerous fire right now."]
+            if let model = fireModelName {
+                parts.append("On-chip model: \(model).")
+            }
+            if let ver = sceneVerifier {
+                parts.append("Scene verifier: \(ver.readableClass) (\(ver.readableLevel), \(ver.dangerPct)% danger).")
+            }
+            if let obs = obstacleSummary {
+                parts.append("Detected in path: \(obs).")
+            }
+            if !movementGuidance.isEmpty {
+                parts.append(movementGuidance)
+            }
+            return parts.joined(separator: " ")
         }
         if t.contains("last") || t.contains("history") || t.contains("tonight") {
             guard let last = incidents.first else { return "No events yet." }

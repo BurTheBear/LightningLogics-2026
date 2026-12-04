@@ -6,8 +6,8 @@ SwiftUI app to **control PyroBot**. Open `Untitled Project.xcodeproj` in Xcode a
 Tab bar: **Home · Control · Events**, plus the round **Pyro** button (chat).
 - **Home**: is the kitchen clear, is Pyro connected (status line), recent events.
 - **Control**: one button pinned at the top (**Pair the robot** with no robot, red **Stop Pyro** while running, green **Start Pyro** after a stop; only a supervisor can start), live camera, hold-to-drive arrows with Slow / Normal / Fast, fire blanket (our own confirm screen first, then "Is the fire out?"), send to a station / patrol / dock (planned on the rover).
-- **Events**: fire / smoke / stop history. Fire events can show a small **fire type chip** ("Grease fire", "Electrical", "Oven or microwave", "Paper or cloth", "Unknown type") labelled **AI guess, not verified**, plus one safety tip. It comes from the server's `fire_type` message (see `WEB APP (PRANAV)/hero-site/FIRE-TYPE.md`), is information only, and never controls the blanket, driving or stop.
-- **Pyro chat**: "Is the kitchen clear?", "Stop", "Go to the grill".
+- **Events**: fire, smoke, and safety-hold history (sample placeholders are automatically replaced once real events arrive from the connected robot). When connected directly to the Arduino UNO Q, events and status reflect Atharv's on-chip AI stack — fire detection, candle immunity, smoke, fire danger level (`scene_verifier`), human/obstacle holds (`obstacle_detections`), and autonomous movement guidance.
+- **Pyro chat**: "Is the kitchen clear?", "Stop", "Deploy blanket", or ask about live fire danger level, obstacles, smoke, candle immunity, and movement guidance.
 - **Settings** (gear on Home): role (supervisor / chef), alerts, detection sensitivity, pair or forget the robot.
 
 **Until the robot is connected, nothing pretends to move:** every control shows a "Can't control Pyro right now" toast with the reason.

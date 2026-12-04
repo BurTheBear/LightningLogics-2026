@@ -10,9 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "test": "node --test tests/*.test.ts",
-    "pair": "node server/pair.mjs",
-    "warm-fire-type": "node server/warmFireType.mjs",
-    "eval-fire-type": "node server/evalFireType.mjs"
+    "pair": "node server/pair.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

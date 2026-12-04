@@ -11,6 +11,10 @@ import {
   ShieldCheck,
   Bot,
   Flame,
+  Camera,
+  Cpu,
+  Wifi,
+  WifiOff,
   SlidersHorizontal,
   CornerDownRight,
   CircleCheck,
@@ -28,7 +32,8 @@ import {
   BookMarked,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
-import { incidents as demoIncidents, robot as demoRobot, zones } from "@/lib/demo-data";
+import { incidents as demoIncidents, robot as demoRobot, stationName, zones, type DemoUser, type Incident } from "@/lib/demo-data";
+import { useDataMode } from "@/lib/data-mode";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 import type { ChatTurn } from "@/lib/pyro-llm";
@@ -63,12 +68,22 @@ import {
 } from "@/lib/pyro-memory";
 import { speakAllEnabled } from "@/lib/pyro-voice";
 import { useRobot } from "@/lib/robot";
-import { buildLiveFireReply, executeUnoQChatCommand, fetchUnoQSnapshot, formatUnoQContext } from "@/lib/uno-q-live";
+import {
+  buildLiveFireReply,
+  buildUnoQOfflineReply,
+  executeUnoQChatCommand,
+  fetchUnoQSnapshot,
+  formatUnoQContext,
+  getActiveUnoQModels,
+  isUnoQChatCommand,
+  isUnoQLiveStatusQuery,
+  type UnoQLiveSnapshot,
+} from "@/lib/uno-q-live";
 
 /* ------------------------------------------------------------------ */
-/* Demo script. Suggestions play canned replies. Anything else people  */
-/* type goes to Pyro's free AI: Qwen3 running in the visitor's browser  */
-/* (src/lib/pyro-llm.ts), with no server or API key.                     */
+/* Live Arduino UNO Q assistant & local Qwen3 browser AI.             */
+/* Live kitchen, camera, Atharv model, and robot control questions    */
+/* always use real hardware data from the UNO Q (never simulated).    */
 /* ------------------------------------------------------------------ */
 
 type ScriptId = "kitchen-clear" | "close-check" | "send-fryers" | "grill-sensitivity";
@@ -114,24 +129,82 @@ const ASKS_FOR_TRAINING = /\btraining\b|\bquiz\b|train me|test me|capacitaci[oó
 type Action = "fire-demo" | "handoff" | "report" | "training";
 const actions: Record<Lang, { id: Action; icon: React.ElementType; title: string; sub: string }[]> = {
   en: [
-    { id: "fire-demo", icon: Flame, title: "Simulate a small fire at the grill", sub: "See a live alert from spotting to smothering" },
+    { id: "fire-demo", icon: Flame, title: "Simulate a small fire at the grill", sub: "See a sample alert from spotting to smothering" },
     { id: "handoff", icon: ClipboardList, title: "Write the shift handoff", sub: "Tonight's events and to-dos, ready to copy" },
     { id: "report", icon: BarChart3, title: "Weekly owner report", sub: "Fires caught, false alarms, what to fix" },
     { id: "training", icon: GraduationCap, title: "Start staff training", sub: "A two-minute fire-safety quiz" },
   ],
   es: [
-    { id: "fire-demo", icon: Flame, title: "Simular un fuego en la parrilla", sub: "Ve una alerta en vivo, de la detección a la manta" },
+    { id: "fire-demo", icon: Flame, title: "Simular un fuego en la parrilla", sub: "Ve una alerta de muestra, de la detección a la manta" },
     { id: "handoff", icon: ClipboardList, title: "Escribir la entrega de turno", sub: "Lo que pasó hoy y lo pendiente, listo para copiar" },
     { id: "report", icon: BarChart3, title: "Reporte semanal para el dueño", sub: "Fuegos, falsas alarmas y qué mejorar" },
     { id: "training", icon: GraduationCap, title: "Empezar la capacitación", sub: "Un quiz de dos minutos sobre fuego" },
   ],
 };
 
-// In Spanish, these go to the AI (which answers in Spanish with the kitchen data).
-const spanishQuestions = [
-  { icon: ShieldCheck, title: "¿La cocina está despejada ahora?", sub: "Revisa cada estación" },
-  { icon: Bot, title: "¿Qué pasó en la parrilla esta noche?", sub: "Del registro de incidentes" },
-];
+const liveQuestions: Record<Lang, { icon: React.ElementType; title: string; sub: string }[]> = {
+  en: [
+    { icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Live Arduino UNO Q fire, obstacle & v5 verifier check" },
+    { icon: Camera, title: "What does the camera see right now?", sub: "Live snapshot, fire/obstacle detections & danger %" },
+    { icon: Cpu, title: "What is the AI model status on UNO Q?", sub: "Active Atharv Fire, Obstacle & v5 Scene Verifier models" },
+    { icon: Bot, title: "Where should Pyro move right now?", sub: "Live navigation vector, motors & person-clear status" },
+  ],
+  es: [
+    { icon: ShieldCheck, title: "¿La cocina está despejada ahora?", sub: "Lectura en vivo de cámara, fuego y verificador v5 en UNO Q" },
+    { icon: Camera, title: "¿Qué ve la cámara en este momento?", sub: "Captura en vivo, detecciones de fuego/obstáculos y riesgo %" },
+    { icon: Cpu, title: "¿Cuál es el estado de los modelos IA en UNO Q?", sub: "Modelos activos de Atharv (Fuego, Obstáculos y Verificador v5)" },
+    { icon: Bot, title: "¿Dónde debe moverse Pyro ahora?", sub: "Guía de movimiento en vivo, motores y zona segura" },
+  ],
+};
+
+function buildLiveOperatorContext(user: DemoUser, live: Incident[]): string {
+  const who =
+    user.role === "Supervisor"
+      ? `Operator: ${user.name} (Supervisor — can clear E-STOP and adjust robot settings).`
+      : `Operator: ${user.name} (Chef at ${stationName(user.station)} — keep answers concise).`;
+  const sessionEvents =
+    live.length > 0
+      ? live
+          .map(
+            (i) =>
+              `- ${i.day} ${i.time}, ${i.zone}: ${i.kind} (${Math.round(i.confidence * 100)}% confidence). ${i.action}. ${i.status}.`,
+          )
+          .join("\n")
+      : "- None recorded in this session (do NOT invent or cite simulated/demo incidents).";
+  return `OPERATOR & LIVE SESSION CONTEXT\n${who}\nRecorded live incidents this session:\n${sessionEvents}`;
+}
+
+function buildLiveBriefing(lang: Lang, user: DemoUser, snap: UnoQLiveSnapshot | null, noteCount: number): string {
+  const notesTail =
+    noteCount > 0
+      ? lang === "es"
+        ? ` · ${noteCount} nota(s) guardada(s).`
+        : ` · ${noteCount} kitchen note${noteCount === 1 ? "" : "s"} saved.`
+      : "";
+  if (!snap) {
+    return lang === "es"
+      ? `Hola ${user.firstName} — el Arduino UNO Q está desconectado ahora. Conéctalo en UNO Q AI Studio para recibir detecciones en vivo de fuego, obstáculos y verificador v5 (sin datos simulados).${notesTail}`
+      : `Hi ${user.firstName} — the Arduino UNO Q is currently offline. Connect it in UNO Q AI Studio for real live camera, Atharv model, and fire telemetry (no simulated data is shown).${notesTail}`;
+  }
+  const models = getActiveUnoQModels(snap);
+  const ver = snap.scene_verifier;
+  const verNote = ver
+    ? ` v5 verifier: ${ver.scene_class} (${ver.fire_level}, ${Math.round(ver.is_dangerous_prob * 100)}% danger).`
+    : "";
+  if (snap.safety.manual_stop) {
+    return lang === "es"
+      ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS) — PARO DE EMERGENCIA ACTIVO. Motores y brazo detenidos.${notesTail}`
+      : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS) — E-STOP is latched. Motors and blanket arm are halted.${notesTail}`;
+  }
+  if (snap.navigation.is_dangerous_fire) {
+    return lang === "es"
+      ? `🔥 Alerta en vivo en Arduino UNO Q: fuego peligroso detectado (${Math.round(snap.navigation.confidence * 100)}%).${verNote} ${snap.navigation.direction_text}`
+      : `🔥 Live Arduino UNO Q alert: dangerous fire detected (${Math.round(snap.navigation.confidence * 100)}%).${verNote} ${snap.navigation.direction_text}`;
+  }
+  return lang === "es"
+    ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS · ${models.activeCount}/3 modelos de Atharv activos). Cocina despejada.${verNote}${notesTail}`
+    : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS · ${models.activeCount}/3 Atharv models active). Area clear.${verNote}${notesTail}`;
+}
 
 const ui = {
   en: {
@@ -204,14 +277,19 @@ const ui = {
   },
 };
 
-const suggestions: { id: ScriptId; icon: React.ElementType; title: string; sub: string }[] = [
+const sampleSuggestions: { id: ScriptId; icon: React.ElementType; title: string; sub: string }[] = [
   { id: "kitchen-clear", icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Check every station for fire and smoke" },
   { id: "close-check", icon: CircleCheck, title: "Run tonight's close-down check", sub: "Check every station and log it for the morning crew" },
   { id: "send-fryers", icon: Bot, title: "Send Pyro to the fryer station", sub: "Drive over and check the fryer station" },
   { id: "grill-sensitivity", icon: SlidersHorizontal, title: "Change alert sensitivity for the grill", sub: "Fewer false alarms from searing smoke" },
 ];
 
-const script: Record<ScriptId, { prompt: string; title: string; reply: Reply }> = {
+const spanishSampleQuestions = [
+  { icon: ShieldCheck, title: "¿La cocina está despejada ahora?", sub: "Revisa cada estación" },
+  { icon: Bot, title: "¿Qué pasó en la parrilla esta noche?", sub: "Del registro de incidentes" },
+];
+
+const sampleScript: Record<ScriptId, { prompt: string; title: string; reply: Reply }> = {
   "kitchen-clear": {
     prompt: "Is the kitchen clear right now?",
     title: "Kitchen status check",
@@ -277,10 +355,7 @@ const toParagraphs = (text: string) =>
 
 const aiUnavailable = (why: string, lang: Lang): Reply => ({
   paragraphs: [why, ui[lang].stillTry],
-  followUps: [
-    { id: "kitchen-clear", label: "Is the kitchen clear right now?" },
-    { id: "close-check", label: "Run tonight's close-down check" },
-  ],
+  link: { href: "/dashboard/uno-q", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio" },
 });
 
 
@@ -305,6 +380,8 @@ const RESUME_WITHIN_MS = 12 * 60 * 60 * 1000;
 
 export function AssistantChat() {
   const { user } = useDemoUser();
+  const { dataMode } = useDataMode();
+  const isSample = dataMode === "sample";
   const { lang, setLang } = useLang();
   const t = ui[lang];
   const live = useLiveIncidents();
@@ -325,6 +402,7 @@ export function AssistantChat() {
   const [savedChats, setSavedChats] = useState<SavedChat<Message>[]>([]);
   const [proactive, setProactiveState] = useState(true);
   const [alertActive, setAlertActive] = useState(false);
+  const [unoqLive, setUnoqLive] = useState<UnoQLiveSnapshot | null>(null);
   const say = (text: string, l: string = speechLang(lang)) => speak(text, l);
 
   function setProactive(on: boolean) {
@@ -401,9 +479,18 @@ export function AssistantChat() {
   }, [robot.alerts]);
   const seenUnoQFire = useRef(false);
   useEffect(() => {
-    const id = window.setInterval(async () => {
-      const snap = await fetchUnoQSnapshot(700);
-      if (!snap) return;
+    let active = true;
+    const poll = async () => {
+      const snap = await fetchUnoQSnapshot(750);
+      if (!active) return;
+      setUnoqLive(snap);
+      if (!snap) {
+        if (seenUnoQFire.current) {
+          seenUnoQFire.current = false;
+          setAlertActive(false);
+        }
+        return;
+      }
       const onFire = Boolean(snap.navigation.is_dangerous_fire);
       if (onFire && !seenUnoQFire.current && proactive) {
         seenUnoQFire.current = true;
@@ -414,18 +501,24 @@ export function AssistantChat() {
           {
             id: nextId(),
             role: "assistant",
-            reply: { ...liveReply, link: { href: "/dashboard/uno-q", label: "Open UNO Q AI Studio" } },
+            reply: { ...liveReply, link: { href: "/dashboard/uno-q", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio" } },
             demo: false,
             proactive: true,
             sources: [{ id: "unoq", label: "Arduino UNO Q (live)" }],
           },
         ]);
         if (speakAllEnabled()) say(liveReply.paragraphs.join(" "));
-      } else if (!onFire) {
+      } else if (!onFire && seenUnoQFire.current) {
         seenUnoQFire.current = false;
+        setAlertActive(false);
       }
-    }, 2500);
-    return () => window.clearInterval(id);
+    };
+    void poll();
+    const id = window.setInterval(poll, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lang, proactive]);
 
@@ -486,7 +579,16 @@ export function AssistantChat() {
         : action === "handoff"
           ? { id: nextId(), role: "handoff", handoff: buildHandoff(lang, getLiveIncidents(), user.firstName), lang }
           : action === "report"
-            ? { id: nextId(), role: "report", report: buildOwnerReport(lang, [...getLiveIncidents(), ...demoIncidents], demoRobot.battery), lang }
+            ? {
+                id: nextId(),
+                role: "report",
+                report: buildOwnerReport(
+                  lang,
+                  isSample ? [...getLiveIncidents(), ...demoIncidents] : getLiveIncidents(),
+                  robot.telemetry.batteryPct ?? (isSample ? demoRobot.battery : 0),
+                ),
+                lang,
+              }
             : { id: nextId(), role: "quiz", lang, spoken: talk };
     if (action === "fire-demo") setAlertActive(true);
     setMessages((m) => [
@@ -534,20 +636,20 @@ export function AssistantChat() {
     if (!scriptId && ASKS_FOR_TRAINING.test(clean)) return runAction("training", clean, spoken);
     if (!scriptId && memoryReply(clean, spoken)) return;
     stopSpeaking();
-    if (messages.length === 0) setTitle(scriptId ? script[scriptId].title : clean.slice(0, 40));
+    if (messages.length === 0) setTitle(scriptId ? sampleScript[scriptId].title : clean.slice(0, 40));
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
     setInput("");
     setThinking(true);
-    if (!scriptId || scriptId === "kitchen-clear") {
-      void askFreeAi(clean, spoken, scriptId);
+    if (isSample && scriptId && scriptId !== "kitchen-clear") {
+      // Sample mode scripted reply (only enabled when user switches to Sample mode)
+      timer.current = window.setTimeout(() => {
+        setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: sampleScript[scriptId].reply, demo: true }]);
+        setThinking(false);
+        if (spoken || speakAllEnabled()) say(sampleScript[scriptId].reply.paragraphs[0], "en-US");
+      }, 2200);
       return;
     }
-    // Long enough to read as real work (thinking orbs are not for < 2 s waits).
-    timer.current = window.setTimeout(() => {
-      setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: script[scriptId].reply, demo: true }]);
-      setThinking(false);
-      if (spoken || speakAllEnabled()) say(script[scriptId].reply.paragraphs[0], "en-US");
-    }, 2200);
+    void askFreeAi(clean, spoken, isSample ? scriptId : undefined);
   }
 
   async function askFreeAi(text: string, spoken: boolean, fallbackScriptId?: ScriptId) {
@@ -569,80 +671,120 @@ export function AssistantChat() {
       }
     };
     try {
-      const unoq = await fetchUnoQSnapshot(800);
-      // Direct hardware robot commands from Abhi's chatbot (drive, turn, reverse, pause, deploy/reload blanket, E-STOP)
-      if (unoq && !fallbackScriptId) {
-        const cmdRes = await executeUnoQChatCommand(text, lang, user.role === "Supervisor");
-        if (cmdRes?.handled && current()) {
-          show(cmdRes.reply, {
-            sources: [{ id: "unoq", label: "Arduino UNO Q (live control)" }],
-            actions: [{ id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" }],
-          });
-          aiHistory.current = [...turns, { role: "assistant", content: cmdRes.reply }];
-          if (spoken || speakAllEnabled()) say(cmdRes.reply);
-          return;
-        }
-      }
-
-      // Live Arduino UNO Q camera & local AI model fire/fire-type/status/movement check (instant, no 1 GB wait)
-      const asksLiveFeed =
-        fallbackScriptId === "kitchen-clear" ||
-        /(is there (a )?fire|any fire|see(s)? (a )?fire|detect.*fire|what (kind|type) of fire|fire type|kitchen clear|what.*camera|camera.*see|live feed|where.*(move|go|drive)|robot.*mov|hay fuego|ves fuego|tipo de fuego|despejada|c[aá]mara)/i.test(
-          text,
-        );
-      if (unoq && asksLiveFeed && current()) {
-        const liveReply = buildLiveFireReply(unoq, lang);
-        setThinking(false);
-        setLoadStatus(null);
-        setMessages((m) => [
-          ...m,
-          {
-            id: replyId,
-            role: "assistant",
-            reply: liveReply,
-            demo: false,
-            sources: [{ id: "unoq", label: "Arduino UNO Q (live feed & model)" }],
-            actions: [
-              { id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" },
-              { id: "robot", kind: "link", label: lang === "es" ? "Abrir control del robot" : "Open robot control", href: "/dashboard/robot" },
-            ],
-          },
-        ]);
-        aiHistory.current = [...turns, { role: "assistant", content: liveReply.paragraphs.join("\n\n") }];
-        if (spoken || speakAllEnabled()) say(liveReply.paragraphs.join(" "));
-        return;
-      }
-
-      if (fallbackScriptId && !unoq && current()) {
-        setThinking(false);
-        setLoadStatus(null);
-        setMessages((m) => [...m, { id: replyId, role: "assistant", reply: script[fallbackScriptId].reply, demo: true }]);
-        if (spoken || speakAllEnabled()) say(script[fallbackScriptId].reply.paragraphs[0], "en-US");
-        return;
-      }
-
-      const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
       const { safetyCheck } = await import("@/lib/pyro-safety");
-      const hit = safetyCheck(text, lang); // dangerous questions get a fixed, checked answer
+      const hit = safetyCheck(text, lang); // dangerous fire-safety questions always get the fixed verified answer
       safety = hit !== null;
-      if (!isLoaded() && !safety) setLoadStatus(t.starting);
-      const notes = getKitchenNotes();
-      const unoqContext = formatUnoQContext(unoq);
-      const { text: answer, docIds } = await answerPyro(
-        turns,
-        [unoqContext, kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n"),
-        (partial) => current() && show(partial),
-        ({ progress }) => {
-          if (current() && progress < 1) setLoadStatus(t.downloading(Math.round(progress * 100)));
-        },
-        lang,
-      );
+
+      if (!safety) {
+        const unoq = await fetchUnoQSnapshot(850);
+        if (current()) setUnoqLive(unoq);
+
+        // Direct hardware robot commands from Abhi's chatbot (drive, turn, reverse, pause, deploy/reload blanket, E-STOP)
+        if (!fallbackScriptId && isUnoQChatCommand(text)) {
+          const cmdRes = await executeUnoQChatCommand(text, lang, user.role === "Supervisor", Boolean(unoq));
+          if (cmdRes?.handled && current()) {
+            show(cmdRes.reply, {
+              sources: [{ id: "unoq", label: unoq ? "Arduino UNO Q (live control)" : "Arduino UNO Q (offline)" }],
+              actions: [{ id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" }],
+            });
+            aiHistory.current = [...turns, { role: "assistant", content: cmdRes.reply }];
+            if (spoken || speakAllEnabled()) say(cmdRes.reply);
+            return;
+          }
+        }
+
+        // Live Arduino UNO Q camera & Atharv model fire/obstacle/verifier/model/movement check
+        const asksLive = fallbackScriptId === "kitchen-clear" || isUnoQLiveStatusQuery(text);
+        if (asksLive && current()) {
+          if (unoq) {
+            const liveReply = buildLiveFireReply(unoq, lang, text);
+            setThinking(false);
+            setLoadStatus(null);
+            setMessages((m) => [
+              ...m,
+              {
+                id: replyId,
+                role: "assistant",
+                reply: liveReply,
+                demo: false,
+                sources: [{ id: "unoq", label: "Arduino UNO Q (live Atharv models)" }],
+                actions: [
+                  { id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" },
+                  { id: "robot", kind: "link", label: lang === "es" ? "Abrir control del robot" : "Open robot control", href: "/dashboard/robot" },
+                ],
+              },
+            ]);
+            aiHistory.current = [...turns, { role: "assistant", content: liveReply.paragraphs.join("\n\n") }];
+            if (spoken || speakAllEnabled()) say(liveReply.paragraphs.join(" "));
+            return;
+          }
+
+          if (!isSample) {
+            // Live mode (default): never simulate when UNO Q is offline — report plainly
+            const offlineReply = buildUnoQOfflineReply(lang);
+            setThinking(false);
+            setLoadStatus(null);
+            setMessages((m) => [
+              ...m,
+              {
+                id: replyId,
+                role: "assistant",
+                reply: offlineReply,
+                demo: false,
+                sources: [{ id: "unoq", label: "Arduino UNO Q (offline)" }],
+                actions: [
+                  { id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" },
+                ],
+              },
+            ]);
+            aiHistory.current = [...turns, { role: "assistant", content: offlineReply.paragraphs.join("\n\n") }];
+            if (spoken || speakAllEnabled()) say(offlineReply.paragraphs.join(" "));
+            return;
+          }
+
+          if (fallbackScriptId) {
+            setThinking(false);
+            setLoadStatus(null);
+            setMessages((m) => [...m, { id: replyId, role: "assistant", reply: sampleScript[fallbackScriptId].reply, demo: true }]);
+            if (spoken || speakAllEnabled()) say(sampleScript[fallbackScriptId].reply.paragraphs[0], "en-US");
+            return;
+          }
+        }
+
+        const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
+        if (!isLoaded()) setLoadStatus(t.starting);
+        const notes = getKitchenNotes();
+        const promptContext = isSample
+          ? [unoq ? formatUnoQContext(unoq) : "", kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n")
+          : [formatUnoQContext(unoq), buildLiveOperatorContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n");
+        const { text: answer, docIds } = await answerPyro(
+          turns,
+          promptContext,
+          (partial) => current() && show(partial),
+          ({ progress }) => {
+            if (current() && progress < 1) setLoadStatus(t.downloading(Math.round(progress * 100)));
+          },
+          lang,
+        );
+        if (!current()) return;
+        const final = answer || t.noAnswer;
+        const baseSources = answerSources(lang, { question: text, docIds, safety: false, usedNotes: notes.length > 0 });
+        const sources = unoq ? [{ id: "unoq", label: "Arduino UNO Q (live)" }, ...baseSources].slice(0, 4) : baseSources;
+        show(final, {
+          sources,
+          actions: answerActions(lang, text, final),
+        });
+        aiHistory.current = [...turns, { role: "assistant", content: final }];
+        if (spoken || speakAllEnabled()) say(final, speechLang(lang));
+        return;
+      }
+
+      const { answerPyro } = await import("@/lib/pyro-llm");
+      const { text: answer, docIds } = await answerPyro(turns, "", (partial) => current() && show(partial), undefined, lang);
       if (!current()) return;
       const final = answer || t.noAnswer;
-      const baseSources = answerSources(lang, { question: text, docIds, safety, usedNotes: notes.length > 0 && !safety });
-      const sources = unoq && !safety ? [{ id: "unoq", label: "Arduino UNO Q (live)" }, ...baseSources].slice(0, 4) : baseSources;
       show(final, {
-        sources,
+        sources: answerSources(lang, { question: text, docIds, safety: true, usedNotes: false }),
         actions: answerActions(lang, text, final),
       });
       aiHistory.current = [...turns, { role: "assistant", content: final }];
@@ -695,7 +837,13 @@ export function AssistantChat() {
   }
 
   const empty = messages.length === 0;
-  const brief = briefing(lang, user, zones, [...live, ...demoIncidents], demoRobot.battery, kitchenNotes.length);
+  const brief = isSample
+    ? briefing(lang, user, zones, [...live, ...demoIncidents], demoRobot.battery, kitchenNotes.length)
+    : buildLiveBriefing(lang, user, unoqLive, kitchenNotes.length);
+  const unoqModels = unoqLive ? getActiveUnoQModels(unoqLive) : null;
+  const unoqPillTitle = unoqLive
+    ? `${unoqModels?.summaryLine ?? ""}${unoqLive.scene_verifier ? ` · v5: ${unoqLive.scene_verifier.scene_class} (${unoqLive.scene_verifier.fire_level})` : ""} · ${unoqLive.fps.toFixed(1)} FPS`
+    : "Arduino UNO Q offline — click to open UNO Q AI Studio";
 
   return (
     <div className="flex h-full">
@@ -707,6 +855,46 @@ export function AssistantChat() {
             <h1 className="truncate text-[20px] font-semibold tracking-[-0.015em]">{empty ? t.newChat : title}</h1>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href="/dashboard/uno-q"
+              title={unoqPillTitle}
+              className={cn(
+                "press inline-flex max-w-[260px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium",
+                !unoqLive
+                  ? "border-line bg-fill text-ink-2 hover:text-ink"
+                  : unoqLive.safety.manual_stop
+                    ? "border-estop bg-alert-soft text-alert"
+                    : unoqLive.navigation.is_dangerous_fire
+                      ? "border-ember bg-ember-soft text-ember"
+                      : "border-brand/50 bg-brand/10 text-ink hover:border-brand",
+              )}
+            >
+              {unoqLive ? (
+                <Wifi
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    unoqLive.safety.manual_stop
+                      ? "text-estop"
+                      : unoqLive.navigation.is_dangerous_fire
+                        ? "text-ember"
+                        : "text-brand",
+                  )}
+                />
+              ) : (
+                <WifiOff className="size-3.5 shrink-0 text-ink-3" />
+              )}
+              <span className="truncate">
+                {!unoqLive
+                  ? "UNO Q Offline"
+                  : unoqLive.safety.manual_stop
+                    ? "UNO Q · E-STOP"
+                    : unoqLive.navigation.is_dangerous_fire
+                      ? `UNO Q · Fire${unoqModels?.primaryName ? ` · ${unoqModels.primaryName}` : ""}`
+                      : unoqModels?.primaryName
+                        ? `UNO Q · ${unoqModels.primaryName}${unoqModels.activeCount > 1 ? ` +${unoqModels.activeCount - 1}` : ""}`
+                        : "UNO Q Online · No model"}
+              </span>
+            </Link>
             <button
               onClick={() => setProactive(!proactive)}
               aria-pressed={proactive}
@@ -821,20 +1009,30 @@ export function AssistantChat() {
                   </li>
                 ))}
               </ul>
-              <ul className="mt-3 space-y-3">
-                {lang === "es" &&
-                  spanishQuestions.map((q) => (
+              {isSample ? (
+                <ul className="mt-3 space-y-3">
+                  {lang === "es" &&
+                    spanishSampleQuestions.map((q) => (
+                      <li key={q.title}>
+                        <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} onClick={() => send(q.title)} />
+                      </li>
+                    ))}
+                  {lang === "en" &&
+                    sampleSuggestions.map((s) => (
+                      <li key={s.id}>
+                        <SuggestionButton icon={s.icon} title={s.title} sub={s.sub} onClick={() => send(s.title, s.id)} />
+                      </li>
+                    ))}
+                </ul>
+              ) : (
+                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {liveQuestions[lang].map((q) => (
                     <li key={q.title}>
                       <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} onClick={() => send(q.title)} />
                     </li>
                   ))}
-                {lang === "en" &&
-                  suggestions.map((s) => (
-                    <li key={s.id}>
-                      <SuggestionButton icon={s.icon} title={s.title} sub={s.sub} onClick={() => send(s.title, s.id)} />
-                    </li>
-                  ))}
-              </ul>
+                </ul>
+              )}
               <p className="mt-6 text-center text-[13px] text-ink-3">{t.note}</p>
             </div>
           ) : (
@@ -871,7 +1069,7 @@ export function AssistantChat() {
                     sources={m.sources}
                     actions={m.actions}
                     lang={lang}
-                    onFollowUp={(id) => send(script[id].prompt, id)}
+                    onFollowUp={(id) => send(sampleScript[id].prompt, isSample ? id : undefined)}
                     onAction={doAction}
                     onRead={() => say(m.reply.paragraphs.join(" "))}
                   />

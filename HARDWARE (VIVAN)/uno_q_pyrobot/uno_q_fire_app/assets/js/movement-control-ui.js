@@ -470,12 +470,27 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     setText(dom.heroStandoff, standoffText);
     setText(dom.heroFps, formatFps(state.fps));
     if (dom.heroModelName) {
-      const model = state.fire_model;
-      setText(dom.heroModelName, model && model.name ? model.name : "No model loaded");
-      dom.heroModelName.title =
-        model && model.name
-          ? `${model.name} · ${model.backend || "onnx"}${model.imgsz ? ` (${model.imgsz}px)` : ""}`
-          : "";
+      const fireModel = state.fire_model;
+      const obsModel = state.obstacle_model;
+      const verModel = state.verifier_model;
+      setText(dom.heroModelName, fireModel && fireModel.name ? fireModel.name : "No model loaded");
+      const tooltipParts = [];
+      if (fireModel && fireModel.name) {
+        tooltipParts.push(
+          `Fire: ${fireModel.name} · ${fireModel.backend || "onnx"}${fireModel.imgsz ? ` (${fireModel.imgsz}px)` : ""}`
+        );
+      }
+      if (obsModel && obsModel.name) {
+        tooltipParts.push(
+          `Obstacle: ${obsModel.name} · ${obsModel.backend || "onnx"}${obsModel.imgsz ? ` (${obsModel.imgsz}px)` : ""}`
+        );
+      }
+      if (verModel && verModel.name) {
+        tooltipParts.push(
+          `Verifier: ${verModel.name} · ${verModel.backend || "onnx"}${verModel.imgsz ? ` (${verModel.imgsz}px)` : ""}`
+        );
+      }
+      dom.heroModelName.title = tooltipParts.join(" | ");
     }
 
     // 3. Movement Guidance Card

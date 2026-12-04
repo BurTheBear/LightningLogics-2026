@@ -1,26 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Play, Radio, Hand } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Radio, Cpu, ArrowUpRight, VideoOff } from "lucide-react";
 import { useRobot, statusLabel, type RobotAlert } from "@/lib/robot";
+import { useDataMode } from "@/lib/data-mode";
+import { getSavedUnoQUrl } from "@/lib/uno-q-live";
 import { useDemoUser } from "@/lib/demo-user";
-import { stationName } from "@/lib/demo-data";
 import { cn } from "@/lib/utils";
 
+const noopSubscribe = () => () => {};
+
 /**
- * Robot control, kept to what staff actually do:
- * everyone: see the camera, E-stop, pause Pyro, lay the fire blanket by hand (with a confirm). Pyro also lays it on its own above 80%.
- * Dana (supervisor): clear an E-stop and connect the real robot.
- * Priya (chef): keep Pyro away from her station during a rush.
+ * Arduino UNO Q robot control (defaults to Live hardware mode; supports switching to Sample preview mode):
+ * everyone: see the real camera feed, trigger E-STOP, pause drive motors, lay/reload the fire blanket, or open UNO Q AI Studio.
+ * supervisor: clear an E-STOP or optionally connect via the Pyro Connect relay server.
  */
 export function RobotControl() {
   const robot = useRobot();
-  const { user, isSupervisor } = useDemoUser();
+  const { dataMode, setDataMode } = useDataMode();
+  const { isSupervisor } = useDemoUser();
+  const unoqUrl = useSyncExternalStore(noopSubscribe, getSavedUnoQUrl, () => "");
   const [note, setNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
-  const [awayUntil, setAwayUntil] = useState<number | null>(null);
   const t = robot.telemetry;
-  const station = stationName(user.station);
+  const isSample = dataMode === "sample";
+  const connected = robot.roverConnected;
   const blanketLaid = t.blanketLoaded === false;
 
   async function run(label: string, fn: () => Promise<{ ok: boolean; error?: string }>) {
@@ -36,18 +41,66 @@ export function RobotControl() {
 
   const battery = t.batteryPct != null ? `${Math.round(t.batteryPct)}% battery` : null;
   const blanket = blanketLaid ? "blanket used, reload it" : t.blanketLoaded ? "blanket loaded" : null;
+  const arm = t.armAngleDeg != null ? `arm ${Math.round(t.armAngleDeg)}°` : null;
+  const confidence = t.fireActive && t.confidence != null ? `${t.confidence}% fire confidence` : null;
+  const details = [confidence, battery, blanket, arm].filter(Boolean);
 
   return (
     <div className="mx-auto grid max-w-[1100px] gap-5 p-5 md:p-6 lg:grid-cols-[1.5fr_1fr]">
       <section aria-label="Camera and activity" className="flex flex-col gap-4">
-        {/* One plain sentence: what Pyro is doing */}
-        <p className={cn("rounded-2xl border px-5 py-4 text-[16px] font-medium", t.fireActive ? "border-ember/40 bg-ember-soft text-ink" : "border-line bg-surface text-ink")}>
-          {t.fireActive ? "🔥 Pyro sees a fire. " : ""}
-          {statusLabel(t.status, robot.manualStop)}
-          <span className="font-normal text-ink-2">{[battery, blanket].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
-        </p>
-        <CameraPanel />
-        <AlertsPanel alerts={robot.alerts} />
+        {isSample ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ember/40 bg-ember-soft px-5 py-4 text-ink">
+            <div>
+              <p className="text-[15.5px] font-semibold">Sample preview mode</p>
+              <p className="mt-0.5 text-[13.5px] text-ink-2">
+                Showing sample camera preview. Switch to Live UNO Q for real hardware telemetry and controls.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDataMode("live")}
+                className="press h-9 rounded-xl bg-brand px-3.5 text-[13.5px] font-medium text-on-brand hover:brightness-105"
+              >
+                Switch to Live UNO Q
+              </button>
+              <Link
+                href="/dashboard/uno-q"
+                className="press inline-flex h-9 items-center gap-1 rounded-xl border border-line bg-surface px-3 text-[13.5px] font-medium text-ink hover:bg-ink/[0.05]"
+              >
+                UNO Q AI Studio <ArrowUpRight className="size-3.5" />
+              </Link>
+            </div>
+          </div>
+        ) : (
+          /* Live Arduino UNO Q hardware status */
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-5 py-4",
+              t.fireActive ? "border-ember/40 bg-ember-soft text-ink" : "border-line bg-surface text-ink",
+            )}
+          >
+            <p className="text-[16px] font-medium">
+              {t.fireActive ? "Pyro sees a fire. " : ""}
+              {connected ? statusLabel(t.status, robot.manualStop) : "Arduino UNO Q offline"}
+              {details.length > 0 && (
+                <span className="font-normal text-ink-2">{details.map((x) => ` · ${x}`).join("")}</span>
+              )}
+            </p>
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium",
+                connected ? "bg-ok-soft text-ok" : "bg-line/60 text-ink-2",
+              )}
+            >
+              <span className={cn("size-1.5 rounded-full", connected ? "bg-ok" : "bg-ink-3")} />
+              {connected ? "UNO Q Live" : "UNO Q Offline"}
+            </span>
+          </div>
+        )}
+
+        <CameraPanel isSample={isSample} onSwitchLive={() => setDataMode("live")} />
+        <AlertsPanel alerts={robot.alerts} isSample={isSample} />
       </section>
 
       <section aria-label="Controls" className="flex flex-col gap-3">
@@ -59,11 +112,14 @@ export function RobotControl() {
             </p>
             <p className="mt-1 text-[14px] text-ink-2">Wheels and arm are locked until a supervisor clears it.</p>
             {isSupervisor ? (
-              <button onClick={() => run("Pyro can move again", robot.clearEstop)} className="press mt-3 h-11 w-full rounded-xl border border-line bg-surface text-[15px] font-semibold text-ink hover:bg-ink/[0.05]">
+              <button
+                onClick={() => run("Pyro can move again", robot.clearEstop)}
+                className="press mt-3 h-11 w-full rounded-xl border border-line bg-surface text-[15px] font-semibold text-ink hover:bg-ink/[0.05]"
+              >
                 Clear the stop
               </button>
             ) : (
-              <p className="mt-3 text-[13.5px] font-medium text-ink">Ask Dana (supervisor) to clear it.</p>
+              <p className="mt-3 text-[13.5px] font-medium text-ink">Ask a supervisor to clear the E-stop.</p>
             )}
           </div>
         ) : (
@@ -78,16 +134,31 @@ export function RobotControl() {
         {/* Fire blanket: always behind a confirm */}
         {!confirmDeploy ? (
           blanketLaid ? (
-            <ActionButton icon={RotateCcw} label="Reload the fire blanket" sub="Do this after a fire, once the arm is back" onClick={() => run("Blanket reloaded", robot.reloadBlanket)} disabled={robot.manualStop} />
+            <ActionButton
+              icon={RotateCcw}
+              label="Reload the fire blanket"
+              sub="Stow the arm back to 0° after a fire"
+              onClick={() => run("Blanket reloaded", robot.reloadBlanket)}
+              disabled={robot.manualStop || !connected || isSample}
+            />
           ) : (
-            <ActionButton icon={Flame} label="Lay the fire blanket" sub="Small pan fires only. You'll confirm first." tone="ember" onClick={() => setConfirmDeploy(true)} disabled={robot.manualStop || t.deploying} />
+            <ActionButton
+              icon={Flame}
+              label="Lay the fire blanket"
+              sub="Small pan fires only. You'll confirm first."
+              tone="ember"
+              onClick={() => setConfirmDeploy(true)}
+              disabled={robot.manualStop || t.deploying || !connected || isSample}
+            />
           )
         ) : (
           <div role="alertdialog" aria-label="Confirm fire blanket" className="msg-in rounded-2xl border border-ember/40 bg-ember-soft p-4">
             <p className="text-[15px] font-semibold text-ink">Lay the fire blanket now?</p>
             <p className="mt-1 text-[13.5px] text-ink-2">Only for a small pan fire. Hands away from the pan.</p>
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <button onClick={() => setConfirmDeploy(false)} className="press h-11 rounded-lg border border-line bg-surface text-[14px] font-medium">Cancel</button>
+              <button onClick={() => setConfirmDeploy(false)} className="press h-11 rounded-lg border border-line bg-surface text-[14px] font-medium">
+                Cancel
+              </button>
               <button
                 onClick={() => {
                   setConfirmDeploy(false);
@@ -106,15 +177,13 @@ export function RobotControl() {
           </div>
         )}
 
-        <ActionButton icon={Pause} label="Pause Pyro" sub="Stops the wheels. Pyro waits where it is." onClick={() => run("Pyro paused", robot.stopMotors)} disabled={robot.manualStop} />
-
-        {/* Chef only: keep Pyro out of the way at your station */}
-        {!isSupervisor &&
-          (awayUntil ? (
-            <ActionButton icon={Play} label={`Let Pyro back to the ${station.toLowerCase()}`} sub="Pyro is staying away from your station for 20 minutes" onClick={() => { setAwayUntil(null); setNote({ tone: "ok", text: `Pyro can visit the ${station.toLowerCase()} again` }); }} />
-          ) : (
-            <ActionButton icon={Hand} label={`Keep Pyro away from the ${station.toLowerCase()}`} sub="For a rush. Pyro comes back on its own in 20 minutes." onClick={() => { setAwayUntil(Date.now() + 20 * 60_000); setNote({ tone: "ok", text: `Pyro will stay away from the ${station.toLowerCase()} for 20 minutes` }); }} />
-          ))}
+        <ActionButton
+          icon={Pause}
+          label="Pause Pyro"
+          sub="Stops the drive wheels immediately on the Arduino UNO Q."
+          onClick={() => run("Pyro paused", robot.stopMotors)}
+          disabled={robot.manualStop || !connected || isSample}
+        />
 
         {note && (
           <p role="status" className={cn("msg-in rounded-lg px-3 py-2 text-[13.5px]", note.tone === "ok" ? "bg-ok-soft text-ok" : "bg-alert-soft text-alert")}>
@@ -122,12 +191,69 @@ export function RobotControl() {
           </p>
         )}
 
-        {/* Supervisor only: hook up the real robot */}
+        {/* Direct Arduino UNO Q link & AI Studio */}
+        <div className="mt-1 rounded-2xl border border-line bg-surface p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2 text-[14.5px] font-semibold text-ink">
+              <Cpu className="size-4 shrink-0" />
+              <span>Arduino UNO Q</span>
+            </div>
+            <span
+              className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium",
+                isSample ? "bg-ember-soft text-ember" : connected ? "bg-ok-soft text-ok" : "bg-line/60 text-ink-2",
+              )}
+            >
+              {isSample ? "Sample mode" : connected ? "UNO Q Live" : "UNO Q Offline"}
+            </span>
+          </div>
+          <p className="mt-1.5 text-[13px] text-ink-2">
+            {isSample
+              ? "You're in Sample preview mode. Switch back to Live UNO Q to control hardware, or configure models in UNO Q AI Studio."
+              : connected
+                ? "Connected directly to live Arduino UNO Q hardware telemetry and camera."
+                : "Configure your Arduino UNO Q URL or load Atharv's .onnx models in UNO Q AI Studio."}
+          </p>
+          {unoqUrl && (
+            <p className="mt-1.5 truncate font-mono text-[12px] text-ink-3" title={unoqUrl}>
+              {unoqUrl}
+            </p>
+          )}
+          <div className="mt-3 flex flex-col gap-2">
+            {isSample && (
+              <button
+                type="button"
+                onClick={() => setDataMode("live")}
+                className="press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-[14px] font-medium text-on-brand hover:brightness-105"
+              >
+                Switch to Live UNO Q
+              </button>
+            )}
+            <Link
+              href="/dashboard/uno-q"
+              className={cn(
+                "press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-4 text-[14px] font-medium",
+                isSample
+                  ? "border border-line bg-surface text-ink hover:bg-ink/[0.05]"
+                  : "bg-brand text-on-brand hover:brightness-105",
+              )}
+            >
+              Open UNO Q AI Studio
+              <ArrowUpRight className="size-4" />
+            </Link>
+          </div>
+        </div>
+
+        {/* Supervisor only: optional Pyro Connect WebSocket relay */}
         {isSupervisor && (
-          <details className="group mt-2 rounded-2xl border border-line bg-surface">
+          <details className="group rounded-2xl border border-line bg-surface">
             <summary className="flex cursor-pointer select-none items-center justify-between px-5 py-4 text-[14.5px] font-semibold">
-              <span className="flex items-center gap-2"><Radio className="size-4" /> Connect the real robot</span>
-              <span className="text-[12.5px] font-normal text-ink-2">{robot.mode === "live" ? "Connected" : "Using the demo robot"}</span>
+              <span className="flex items-center gap-2">
+                <Radio className="size-4" /> Pyro Connect relay
+              </span>
+              <span className="text-[12.5px] font-normal text-ink-2">
+                {isSample ? "Sample mode" : connected ? "UNO Q Live" : robot.link === "connecting" ? "Connecting…" : "Optional"}
+              </span>
             </summary>
             <div className="-mt-2">
               <ConnectionPanel key={`${robot.serverUrl}|${robot.pairingCode}`} />
@@ -139,35 +265,72 @@ export function RobotControl() {
   );
 }
 
-function CameraPanel() {
+function CameraPanel({ isSample, onSwitchLive }: { isSample: boolean; onSwitchLive: () => void }) {
   const robot = useRobot();
-  const live = robot.mode === "live";
   const [now, setNow] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 2000);
     return () => window.clearInterval(id);
   }, []);
   const fresh = Boolean(robot.camera.at && (now === 0 || now - robot.camera.at < 6000));
-  const showFeed = live && robot.camera.src;
+  const showFeed = !isSample && Boolean(robot.roverConnected && robot.camera.src);
+  const fpsLabel = showFeed && robot.camera.fps != null && robot.camera.fps > 0 ? ` · ${robot.camera.fps.toFixed(1)} fps` : "";
 
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-[#07080a]">
       <div className="relative aspect-video">
-        {showFeed ? (
+        {isSample ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={robot.camera.src!} alt="Live view from PyroBot's camera" className="absolute inset-0 size-full object-cover" />
+          <img src="/images/demo-detect.jpg" alt="Sample preview of PyroBot camera" className="absolute inset-0 size-full object-cover opacity-80" />
+        ) : showFeed ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={robot.camera.src!} alt="Live view from PyroBot's Arduino UNO Q camera" className="absolute inset-0 size-full object-cover" />
         ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src="/images/demo-detect.jpg" alt="Sample view from PyroBot's camera" className="absolute inset-0 size-full object-cover opacity-80" />
+          <div className="flex size-full flex-col items-center justify-center gap-2.5 px-6 text-center text-white/80">
+            <VideoOff className="size-8 text-white/50" />
+            <p className="text-[15px] font-medium text-white">
+              {robot.roverConnected ? "Waiting for live camera frames from Arduino UNO Q…" : "No live camera feed"}
+            </p>
+            <p className="max-w-sm text-[13px] text-white/60">
+              {robot.roverConnected
+                ? "The Arduino UNO Q is connected. The live MJPEG stream will appear as soon as frames arrive."
+                : "Arduino UNO Q is offline. Connect real hardware in UNO Q AI Studio to view the live stream."}
+            </p>
+            {!robot.roverConnected && (
+              <Link
+                href="/dashboard/uno-q"
+                className="press mt-1 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-[12.5px] font-medium text-white hover:bg-white/20"
+              >
+                UNO Q AI Studio <ArrowUpRight className="size-3.5" />
+              </Link>
+            )}
+          </div>
         )}
         <div className="absolute left-3 top-3 flex flex-wrap gap-2">
           <span className="flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[12px] font-medium text-white backdrop-blur">
-            <span className={cn("size-2 rounded-full", showFeed && fresh ? "animate-pulse bg-[#ef4444]" : "bg-white/60")} />
-            {showFeed ? "Pyro's camera · live" : "Pyro's camera · sample"}
+            <span className={cn("size-2 rounded-full", isSample ? "bg-ember" : showFeed && fresh ? "animate-pulse bg-[#ef4444]" : "bg-white/50")} />
+            {isSample
+              ? "Sample preview · not live"
+              : showFeed
+                ? `UNO Q camera · live${fpsLabel}`
+                : robot.roverConnected
+                  ? "UNO Q camera · waiting"
+                  : "UNO Q camera · offline"}
           </span>
-          {robot.manualStop && <span className="rounded-full bg-estop px-2.5 py-1 text-[12px] font-semibold text-white">STOPPED</span>}
-          {robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-on-ink">Fire</span>}
+          {!isSample && robot.manualStop && <span className="rounded-full bg-estop px-2.5 py-1 text-[12px] font-semibold text-white">STOPPED</span>}
+          {!isSample && robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-on-ink">Fire</span>}
         </div>
+        {isSample && (
+          <div className="absolute bottom-3 right-3">
+            <button
+              type="button"
+              onClick={onSwitchLive}
+              className="press rounded-full bg-black/75 px-3 py-1.5 text-[12px] font-medium text-white backdrop-blur hover:bg-black/90"
+            >
+              Switch to Live UNO Q
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -177,98 +340,101 @@ function ConnectionPanel() {
   const robot = useRobot();
   const [url, setUrl] = useState(robot.serverUrl);
   const [code, setCode] = useState(robot.pairingCode);
-  const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
-  const live = robot.mode === "live";
+  const connected = robot.roverConnected;
 
   return (
     <div className="p-5">
-      <div className="flex items-center justify-end">
-        <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium", live ? "bg-ok-soft text-ok" : "bg-line/60 text-ink-2")}>
-          {live ? (robot.roverConnected ? (robot.simulationRunning ? "Live · simulator" : "Live · PyroBot") : "Server only · rover offline") : robot.link === "connecting" ? "Connecting…" : "Demo robot"}
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[12.5px] text-ink-2">Optional WebSocket relay for remote UNO Q rovers</p>
+        <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[12px] font-medium", connected ? "bg-ok-soft text-ok" : "bg-line/60 text-ink-2")}>
+          {connected ? "UNO Q Live" : robot.link === "connecting" ? "Connecting…" : "UNO Q Offline"}
         </span>
       </div>
 
-      {live ? (
-        <div className="mt-3 flex flex-col gap-2.5">
-          <p className="truncate text-[13px] text-ink-2">{robot.serverUrl}</p>
-          {!robot.roverConnected && (
+      <form
+        className="mt-3 flex flex-col gap-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          robot.connect(url.trim(), code.trim());
+        }}
+      >
+        <label className="text-[12.5px] font-medium text-ink-2">
+          Relay server address
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            inputMode="url"
+            className="mt-1 h-10 w-full rounded-lg border border-line bg-surface px-3 text-[14px] text-ink outline-none focus:border-ink-3"
+          />
+        </label>
+        <label className="text-[12.5px] font-medium text-ink-2">
+          Pairing code
+          <div className="mt-1 flex gap-2">
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="From the relay server window"
+              autoComplete="off"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 font-mono text-[14px] uppercase tracking-[0.12em] text-ink outline-none placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-3 focus:border-ink-3"
+            />
             <button
+              type="button"
               onClick={async () => {
-                setBusy(true);
-                const r = await robot.startSimulator();
-                setBusy(false);
-                setHint(r.ok ? "Simulated rover starting…" : r.error ?? null);
+                const c = await robot.discoverPairingCode(url.trim());
+                if (c) setCode(c);
+                setHint(c ? "Found the code on this computer's relay server." : "Couldn't find it. Copy it from the relay server window.");
               }}
-              disabled={busy}
-              className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-brand text-[14px] font-medium text-on-brand disabled:opacity-60"
+              className="press flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-ink/[0.05]"
             >
-              <Play className="size-4" /> Start the simulated rover
+              <Search className="size-3.5" /> Find
+            </button>
+          </div>
+        </label>
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            disabled={!url || !code || robot.link === "connecting"}
+            className="press flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-brand text-[14px] font-medium text-on-brand disabled:opacity-50"
+          >
+            <Plug className="size-4" /> {robot.link === "connecting" ? "Connecting…" : "Connect relay"}
+          </button>
+          {robot.link === "connected" && (
+            <button
+              type="button"
+              onClick={robot.disconnect}
+              className="press flex h-10 items-center justify-center gap-1.5 rounded-lg border border-line px-3 text-[14px] font-medium hover:bg-ink/[0.05]"
+            >
+              <Unplug className="size-4" /> Disconnect
             </button>
           )}
-          <button onClick={robot.disconnect} className="press flex h-10 items-center justify-center gap-2 rounded-lg border border-line text-[14px] font-medium hover:bg-ink/[0.05]">
-            <Unplug className="size-4" /> Disconnect
-          </button>
         </div>
-      ) : (
-        <form
-          className="mt-3 flex flex-col gap-2.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            robot.connect(url.trim(), code.trim());
-          }}
-        >
-          <label className="text-[12.5px] font-medium text-ink-2">
-            Server address
-            <input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" className="mt-1 h-10 w-full rounded-lg border border-line bg-surface px-3 text-[14px] text-ink outline-none focus:border-ink-3" />
-          </label>
-          <label className="text-[12.5px] font-medium text-ink-2">
-            Pairing code
-            <div className="mt-1 flex gap-2">
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="From the server window"
-                autoComplete="off"
-                className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 font-mono text-[14px] uppercase tracking-[0.12em] text-ink outline-none placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-3 focus:border-ink-3"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  const c = await robot.discoverPairingCode(url.trim());
-                  if (c) setCode(c);
-                  setHint(c ? "Found the code on this computer's server." : "Couldn't find it. Copy it from the server window.");
-                }}
-                className="press flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-ink/[0.05]"
-              >
-                <Search className="size-3.5" /> Find
-              </button>
-            </div>
-          </label>
-          <button type="submit" disabled={!url || !code || robot.link === "connecting"} className="press flex h-10 items-center justify-center gap-2 rounded-lg bg-brand text-[14px] font-medium text-on-brand disabled:opacity-50">
-            <Plug className="size-4" /> {robot.link === "connecting" ? "Connecting…" : "Connect"}
-          </button>
-          <details className="text-[12.5px] text-ink-2">
-            <summary className="cursor-pointer select-none font-medium">How to connect the real robot</summary>
-            <ol className="mt-2 list-decimal space-y-1 pl-4">
-              <li>
-                In <code className="font-mono">WEB APP (PRANAV)/hero-site</code>, start the server and allow this site:
-                <code suppressHydrationWarning className="mt-1 block break-all rounded bg-line/50 px-2 py-1 font-mono text-[11.5px]">
-                  PYRO_ALLOWED_ORIGINS={typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"} node server/index.mjs
-                </code>
-              </li>
-              <li>Copy the pairing code it prints (or press Find).</li>
-              <li>Turn on the rover (<code className="font-mono">server/uno_q_client.py</code>), or press &quot;Start the simulated rover&quot; once connected.</li>
-            </ol>
-          </details>
-        </form>
-      )}
-      {(robot.error || (hint && !(live && robot.roverConnected))) && <p className="mt-2.5 text-[13px] text-ink-2">{robot.error ?? hint}</p>}
+        <details className="text-[12.5px] text-ink-2">
+          <summary className="cursor-pointer select-none font-medium">How to connect via Pyro Connect relay</summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-4">
+            <li>
+              In <code className="font-mono">WEB APP (PRANAV)/hero-site</code>, start the relay server and allow this site:
+              <code suppressHydrationWarning className="mt-1 block break-all rounded bg-line/50 px-2 py-1 font-mono text-[11.5px]">
+                PYRO_ALLOWED_ORIGINS={typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"} node server/index.mjs
+              </code>
+            </li>
+            <li>Copy the pairing code it prints (or press Find).</li>
+            <li>
+              Start the real rover client (<code className="font-mono">server/uno_q_client.py</code>) on the Arduino UNO Q, or connect directly in{" "}
+              <Link href="/dashboard/uno-q" className="underline hover:text-ink">
+                UNO Q AI Studio
+              </Link>
+              .
+            </li>
+          </ol>
+        </details>
+      </form>
+      {(robot.error || hint) && <p className="mt-2.5 text-[13px] text-ink-2">{robot.error ?? hint}</p>}
     </div>
   );
 }
 
-function AlertsPanel({ alerts }: { alerts: RobotAlert[] }) {
+function AlertsPanel({ alerts, isSample }: { alerts: RobotAlert[]; isSample: boolean }) {
   const tone: Record<RobotAlert["level"], string> = {
     fire: "bg-ember",
     deploy: "bg-ember",
@@ -278,9 +444,11 @@ function AlertsPanel({ alerts }: { alerts: RobotAlert[] }) {
   };
   return (
     <div className="rounded-2xl border border-line bg-surface p-5">
-      <h2 className="text-[15px] font-semibold">What Pyro did</h2>
-      {alerts.length === 0 ? (
-        <p className="mt-2 text-[13.5px] text-ink-3">Nothing yet. Alerts from Pyro show up here as they happen.</p>
+      <h2 className="text-[15px] font-semibold">{isSample ? "Hardware alerts (Sample preview)" : "Live hardware alerts"}</h2>
+      {isSample ? (
+        <p className="mt-2 text-[13.5px] text-ink-3">Switch to Live UNO Q to stream real hardware alerts from the Arduino UNO Q.</p>
+      ) : alerts.length === 0 ? (
+        <p className="mt-2 text-[13.5px] text-ink-3">No alerts yet. Live events from the Arduino UNO Q show up here as they happen.</p>
       ) : (
         <ol className="mt-3 max-h-[260px] space-y-2.5 overflow-y-auto pr-1">
           {alerts.map((a) => (

@@ -14,27 +14,13 @@ export type UnoQLiveDetection = {
   area_ratio: number;
 };
 
-export type UnoQFireTypeResult = {
-  fireType: string;
-  label: string;
-  agreement: string;
-  frames: number;
-  tip: string;
-  note: string;
+export type UnoQSceneVerifier = {
   model: string;
-  inference_ms?: number;
-  info_only: boolean;
-  timestamp: string;
-};
-
-export type UnoQFireTypeStatus = {
-  loaded: boolean;
-  model?: string;
-  running?: boolean;
-  error?: string | null;
-  info_only: boolean;
-  note?: string;
-  latest: UnoQFireTypeResult | null;
+  scene_class: string;
+  fire_level: string;
+  fire_present_prob: number;
+  is_dangerous_prob: number;
+  inference_ms: number;
 };
 
 export type UnoQLiveSnapshot = {
@@ -43,9 +29,18 @@ export type UnoQLiveSnapshot = {
   frame_size?: [number, number];
   frame_count: number;
   fps: number;
-  inference_ms: { fire: number; obstacle: number };
+  inference_ms: { fire: number; obstacle: number; verifier?: number };
   fire_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
-  available_models: { name: string; role: string; size_mb: number; active_fire: boolean; active_obstacle: boolean }[];
+  obstacle_model?: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
+  verifier_model?: { name: string; backend: string; imgsz: number } | null;
+  available_models: {
+    name: string;
+    role: string;
+    size_mb: number;
+    active?: boolean;
+    active_fire: boolean;
+    active_obstacle: boolean;
+  }[];
   config: {
     conf_threshold: number;
     deploy_threshold: number;
@@ -63,7 +58,7 @@ export type UnoQLiveSnapshot = {
   };
   fire_detections: UnoQLiveDetection[];
   obstacle_detections: UnoQLiveDetection[];
-  fire_type?: UnoQFireTypeStatus;
+  scene_verifier?: UnoQSceneVerifier | null;
   navigation: {
     action: string;
     arrow: string;
@@ -80,7 +75,15 @@ export type UnoQLiveSnapshot = {
     confidence: number;
     timestamp: string;
   };
+  event_log?: { level: string; message: string; timestamp: string }[];
   timestamp: string;
+};
+
+export type UnoQCommandResult = {
+  ok: boolean;
+  status?: number;
+  error?: string;
+  data?: Record<string, unknown>;
 };
 
 export function saveUnoQUrl(url: string): string {
@@ -156,14 +159,70 @@ export async function fetchUnoQSnapshot(timeoutMs = 900): Promise<UnoQLiveSnapsh
   return discovered ? probe(discovered) : null;
 }
 
+const INFORMATIONAL_QUESTION =
+  /^\s*(how\s+(do|can|to|does|big|much)|what\s+(happens|is|are|board|sensors|powers|hackathon|kind)|why\s+(does|do|is)|who\s+(made|confirmed)|can\s+pyrobot\s+replace|does\s+pyro|c[oó]mo\s+(puedo|funciona|se)|qu[eé]\s+(pasa|hace)|qui[eé]n\s+hizo)\b/i;
+
+const CMD_CLEAR_STOP =
+  /\b(clear|reset|release|resume)\b.{0,18}\b(e-?stop|stop|pyro)\b|\b(start pyro|clear stop)\b|\b(quitar|desactivar)\b.{0,18}\b(paro|e-?stop)\b/i;
+const CMD_ESTOP = /\b(e-?stop|emergency stop|stop pyro|halt pyro|stop the robot|freeze|paro de emergencia|det[eé]n a pyro)\b/i;
+const CMD_DEPLOY_BLANKET = /\b(deploy|lay|launch|drop|swing)\b.{0,22}\b(blanket|arm|manta)\b|\bdesplegar\b.{0,18}\bmanta\b/i;
+const CMD_RELOAD_BLANKET = /\b(reload|stow|retract|reset)\b.{0,20}\b(blanket|arm|manta)\b|\brecargar\b.{0,18}\bmanta\b/i;
+const CMD_FORWARD = /\b(move|drive|go)\b.{0,12}\b(forward|ahead|straight)\b|\badelante\b/i;
+const CMD_REVERSE = /\b(back up|move back|drive back|reverse)\b|\batr[aá]s\b/i;
+const CMD_LEFT = /\b(turn|steer|rotate|move|go)\b.{0,10}\b(left)\b|\bizquierda\b/i;
+const CMD_RIGHT = /\b(turn|steer|rotate|move|go)\b.{0,10}\b(right)\b|\bderecha\b/i;
+const CMD_PAUSE = /\b(pause|stop moving|stop wheels|halt wheels|hold position)\b|\bpausa\b/i;
+
+export function isUnoQChatCommand(text: string): boolean {
+  const t = text.trim();
+  if (!t || INFORMATIONAL_QUESTION.test(t)) return false;
+  return (
+    CMD_CLEAR_STOP.test(t) ||
+    CMD_ESTOP.test(t) ||
+    CMD_DEPLOY_BLANKET.test(t) ||
+    CMD_RELOAD_BLANKET.test(t) ||
+    CMD_FORWARD.test(t) ||
+    CMD_REVERSE.test(t) ||
+    CMD_LEFT.test(t) ||
+    CMD_RIGHT.test(t) ||
+    CMD_PAUSE.test(t)
+  );
+}
+
+const NON_LIVE_DOC_QUERY =
+  /^\s*(how\s+(does|do|big|much)|what\s+happens\s+when|why\s+(does|do|is)|who\s+(made|confirmed)|what\s+(hackathon|board|sensors|powers|happened\s+at\s+the\s+grill)|can\s+pyrobot\s+replace|does\s+pyro|where\s+is\s+the\s+fire\s+extinguisher|is\s+a\s+large|what'?s\s+my\s+station|qui[eé]n\s+hizo|qu[eé]\s+hace\s+pyro\s+cuando|qu[eé]\s+pas[oó]\s+en\s+la\s+parrilla)\b/i;
+
+/** Matches live questions about fire, kitchen status, camera view, humans/obstacles, Atharv models, or navigation. */
+export function isUnoQLiveStatusQuery(text: string): boolean {
+  const t = text.trim();
+  if (!t || NON_LIVE_DOC_QUERY.test(t)) return false;
+  return (
+    /(is there (a |any )?fire|any fire|do you see (a )?fire|does (the )?(camera|pyro) see|detect(ing|ed)?.*(fire|smoke|human|person|obstacle)|fire status|fire level|scene (class|verifier|status)|dangerous fire|kitchen clear|kitchen status|is the kitchen (safe|clear|okay|ok)|what.*camera|camera.*see|what (do you|does pyro) see|live (feed|camera|snapshot|status)|show.*camera|(any )?(human|humans|person|people|obstacle|obstacles|pet).*(camera|path|ahead|nearby|detected|see|way|clear)|(is|are) (there )?(any )?(human|humans|person|people|obstacle|obstacles)|path clear|(ai |uno ?q |atharv )?model(s)? (status|loaded|active|running|info)|which model|what model|active model|verifier (status|model)|uno ?q status|where.*(pyro|robot|should).*(move|go|drive|head|turn|steer)|movement guidance|navigation status|robot.*(moving|heading|steering|navigation)|hay fuego|ves fuego|nivel de fuego|estado de la cocina|cocina.*despejada|c[aá]mara|hay (personas|humanos|obst[aá]culos)|estado del modelo|modelos activos|d[oó]nde debe moverse|navegaci[oó]n)/i.test(
+      t,
+    )
+  );
+}
+
+function formatMotorFeedback(data?: Record<string, unknown>): string {
+  const l = typeof data?.motor_left_pct === "number" ? data.motor_left_pct : null;
+  const r = typeof data?.motor_right_pct === "number" ? data.motor_right_pct : null;
+  const ms = typeof data?.duration_ms === "number" ? data.duration_ms : null;
+  if (l === null || r === null) return "";
+  const fmt = (v: number) => (v > 0 ? `+${v}%` : `${v}%`);
+  const dur = ms && ms > 0 ? `, auto-brake after ${(ms / 1000).toFixed(2).replace(/0$/, "")}s` : "";
+  return ` (L ${fmt(l)} / R ${fmt(r)}${dur})`;
+}
+
 export async function executeUnoQChatCommand(
   text: string,
   lang: "en" | "es",
   isSupervisor: boolean,
+  online = true,
 ): Promise<{ handled: boolean; ok: boolean; reply: string } | null> {
-  const t = text.toLowerCase();
+  const t = text.trim();
+  if (!isUnoQChatCommand(t)) return null;
 
-  if (/\b(clear|reset|release|resume)\b.{0,18}\b(e-?stop|stop|pyro)\b|\b(start pyro|clear stop)\b/i.test(t)) {
+  if (CMD_CLEAR_STOP.test(t)) {
     if (!isSupervisor) {
       return {
         handled: true,
@@ -171,115 +230,144 @@ export async function executeUnoQChatCommand(
         reply: lang === "es" ? "Solo un supervisor puede quitar el paro de emergencia." : "Only a supervisor can clear E-STOP.",
       };
     }
-    const ok = await sendUnoQCommand("/api/clear_estop");
+    if (!online) {
+      return {
+        handled: true,
+        ok: false,
+        reply:
+          lang === "es"
+            ? "No se pudo quitar el paro de emergencia: el Arduino UNO Q está desconectado."
+            : "Could not clear E-STOP — the Arduino UNO Q is offline. Check the connection in UNO Q AI Studio.",
+      };
+    }
+    const res = await postUnoQCommand("/api/clear_estop");
     return {
       handled: true,
-      ok,
-      reply: ok
+      ok: res.ok,
+      reply: res.ok
         ? lang === "es"
           ? "Paro de emergencia desactivado en el Arduino UNO Q. PyroBot está listo."
           : "E-STOP cleared on the Arduino UNO Q. PyroBot is ready."
-        : "Could not clear E-STOP — check if the physical red E-STOP button on the robot is released.",
+        : `Could not clear E-STOP${res.error ? ` (${res.error})` : ""} — verify the physical red E-STOP button on the robot is released.`,
     };
   }
 
-  if (/\b(e-?stop|emergency stop|stop pyro|halt pyro|stop the robot|freeze)\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/estop");
+  if (CMD_ESTOP.test(t)) {
+    const res = await postUnoQCommand("/api/estop");
     return {
       handled: true,
-      ok,
-      reply: ok
+      ok: res.ok,
+      reply: res.ok
         ? lang === "es"
           ? "Paro de emergencia activado en el Arduino UNO Q. Motores y brazo detenidos."
           : "Emergency stop latched on the Arduino UNO Q. Drive motors and 180° fire-blanket arm are halted."
-        : "Failed to reach Arduino UNO Q for E-STOP — press the physical E-STOP switch on the robot.",
+        : `Failed to reach Arduino UNO Q for E-STOP${res.error ? ` (${res.error})` : ""} — press the physical E-STOP switch on the robot immediately.`,
     };
   }
 
-  if (/\b(deploy|lay|launch|drop|swing)\b.{0,22}\b(blanket|arm|manta)\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/deploy_blanket");
+  if (!online) {
     return {
       handled: true,
-      ok,
-      reply: ok
+      ok: false,
+      reply:
+        lang === "es"
+          ? "El Arduino UNO Q está desconectado. Conéctalo en UNO Q AI Studio antes de enviar comandos de movimiento o manta."
+          : "Arduino UNO Q is offline — command not sent. Connect the robot in UNO Q AI Studio first.",
+    };
+  }
+
+  if (CMD_DEPLOY_BLANKET.test(t)) {
+    const res = await postUnoQCommand("/api/deploy_blanket");
+    let reason = res.error;
+    if (!res.ok && !reason) {
+      if (res.data?.deploying === true) reason = "blanket deployment is already in progress";
+      else if (res.data?.blanket_loaded === false) reason = "fire blanket is already deployed — reload it to 0° first";
+      else reason = "verify E-STOP is clear and the blanket is loaded";
+    }
+    return {
+      handled: true,
+      ok: res.ok,
+      reply: res.ok
         ? lang === "es"
           ? "Desplegando el brazo de la manta ignífuga (0° → 180°) en el Arduino UNO Q."
           : "Deploying the 180° fire-blanket arm on the Arduino UNO Q (0° → 180°). Say 'stop pyro' anytime to halt."
-        : "Could not deploy blanket — verify E-STOP is clear and the blanket is loaded.",
+        : `Could not deploy blanket — ${reason}.`,
     };
   }
 
-  if (/\b(reload|stow|retract|reset)\b.{0,20}\b(blanket|arm|manta)\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/reload_blanket");
+  if (CMD_RELOAD_BLANKET.test(t)) {
+    const res = await postUnoQCommand("/api/reload_blanket");
     return {
       handled: true,
-      ok,
-      reply: ok
+      ok: res.ok,
+      reply: res.ok
         ? lang === "es"
           ? "Brazo de la manta recogido a 0° y marcado como recargado."
           : "Fire-blanket arm stowed back to 0° and marked reloaded on the Arduino UNO Q."
-        : "Could not reload blanket right now.",
+        : `Could not reload blanket${res.error ? ` — ${res.error}` : " right now"}.`,
     };
   }
 
-  if (/\b(move|drive|go)\b.{0,12}\b(forward|ahead|straight)\b|\badelante\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/drive", { throttle: 0.48, steer: 0.0, duration_ms: 900 });
+  if (CMD_FORWARD.test(t)) {
+    const res = await postUnoQCommand("/api/drive", { throttle: 0.48, steer: 0.0, duration_ms: 900 });
     return {
       handled: true,
-      ok,
-      reply: ok
-        ? "Moving PyroBot forward on the Arduino UNO Q (auto-brake after 0.9s for safety)."
-        : "Could not drive forward — check that E-STOP is clear.",
+      ok: res.ok,
+      reply: res.ok
+        ? `Moving PyroBot forward on the Arduino UNO Q${formatMotorFeedback(res.data) || " (auto-brake after 0.9s)"}.`
+        : `Could not drive forward — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
-  if (/\b(back up|move back|drive back|reverse)\b|\batr[aá]s\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/drive", { throttle: -0.38, steer: 0.0, duration_ms: 850 });
+  if (CMD_REVERSE.test(t)) {
+    const res = await postUnoQCommand("/api/drive", { throttle: -0.38, steer: 0.0, duration_ms: 850 });
     return {
       handled: true,
-      ok,
-      reply: ok
-        ? "Reversing PyroBot slightly on the Arduino UNO Q (auto-brake after 0.85s)."
-        : "Could not reverse — check that E-STOP is clear.",
+      ok: res.ok,
+      reply: res.ok
+        ? `Backing PyroBot up on the Arduino UNO Q${formatMotorFeedback(res.data) || " (auto-brake after 0.85s)"}.`
+        : `Could not back up — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
-  if (/\b(turn|steer|rotate|move|go)\b.{0,10}\b(left)\b|\bizquierda\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/drive", { throttle: 0.0, steer: -0.58, duration_ms: 650 });
+  if (CMD_LEFT.test(t)) {
+    const res = await postUnoQCommand("/api/drive", { throttle: 0.0, steer: -0.58, duration_ms: 650 });
     return {
       handled: true,
-      ok,
-      reply: ok
-        ? "Turning PyroBot left on the Arduino UNO Q."
-        : "Could not turn left — check that E-STOP is clear.",
+      ok: res.ok,
+      reply: res.ok
+        ? `Turning PyroBot left on the Arduino UNO Q${formatMotorFeedback(res.data)}.`
+        : `Could not turn left — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
-  if (/\b(turn|steer|rotate|move|go)\b.{0,10}\b(right)\b|\bderecha\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/drive", { throttle: 0.0, steer: 0.58, duration_ms: 650 });
+  if (CMD_RIGHT.test(t)) {
+    const res = await postUnoQCommand("/api/drive", { throttle: 0.0, steer: 0.58, duration_ms: 650 });
     return {
       handled: true,
-      ok,
-      reply: ok
-        ? "Turning PyroBot right on the Arduino UNO Q."
-        : "Could not turn right — check that E-STOP is clear.",
+      ok: res.ok,
+      reply: res.ok
+        ? `Turning PyroBot right on the Arduino UNO Q${formatMotorFeedback(res.data)}.`
+        : `Could not turn right — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
-  if (/\b(pause|stop moving|stop wheels|halt wheels)\b/i.test(t)) {
-    const ok = await sendUnoQCommand("/api/drive", { throttle: 0.0, steer: 0.0, duration_ms: 0 });
+  if (CMD_PAUSE.test(t)) {
+    const res = await postUnoQCommand("/api/drive", { throttle: 0.0, steer: 0.0, duration_ms: 0 });
     return {
       handled: true,
-      ok,
-      reply: ok ? "Wheels stopped. PyroBot is holding position." : "Could not reach Arduino UNO Q.",
+      ok: res.ok,
+      reply: res.ok
+        ? "Wheels stopped (L 0% / R 0%). PyroBot is holding position."
+        : `Could not pause wheels — ${res.error || "could not reach Arduino UNO Q"}.`,
     };
   }
 
   return null;
 }
 
-export async function sendUnoQCommand(path: string, payload: Record<string, unknown> = {}): Promise<boolean> {
-  if (typeof window === "undefined") return false;
+export async function postUnoQCommand(path: string, payload: Record<string, unknown> = {}): Promise<UnoQCommandResult> {
+  if (typeof window === "undefined") return { ok: false, error: "Browser environment unavailable" };
   const baseUrl = getSavedUnoQUrl();
   const ctrl = new AbortController();
   const tid = window.setTimeout(() => ctrl.abort(), 1800);
@@ -291,74 +379,169 @@ export async function sendUnoQCommand(path: string, payload: Record<string, unkn
       signal: ctrl.signal,
     });
     window.clearTimeout(tid);
-    return res.ok;
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok) {
+      const detail = typeof data?.detail === "string" ? data.detail : typeof data?.error === "string" ? data.error : `HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: detail, data: data ?? undefined };
+    }
+    if (data && data.ok === false) {
+      const err = typeof data.error === "string" ? data.error : "Command rejected by Arduino UNO Q";
+      return { ok: false, status: res.status, error: err, data };
+    }
+    return { ok: true, status: res.status, data: data ?? undefined };
   } catch {
     window.clearTimeout(tid);
-    return false;
+    return { ok: false, error: "Arduino UNO Q unreachable" };
   }
+}
+
+export async function sendUnoQCommand(path: string, payload: Record<string, unknown> = {}): Promise<boolean> {
+  const res = await postUnoQCommand(path, payload);
+  return res.ok;
 }
 
 export function getUnoQSnapshotUrl(): string {
   return `${getSavedUnoQUrl()}/api/snapshot.jpg?t=${Date.now()}`;
 }
 
+export function getActiveUnoQModels(snap: UnoQLiveSnapshot): {
+  primaryName: string | null;
+  activeCount: number;
+  summaryLine: string;
+} {
+  const parts: string[] = [];
+  if (snap.fire_model) parts.push(`Fire: ${snap.fire_model.name} (${snap.inference_ms.fire} ms)`);
+  if (snap.obstacle_model) parts.push(`Obstacle: ${snap.obstacle_model.name} (${snap.inference_ms.obstacle} ms)`);
+  const verifierName = snap.verifier_model?.name ?? snap.scene_verifier?.model ?? null;
+  const verifierMs = snap.inference_ms.verifier ?? snap.scene_verifier?.inference_ms;
+  if (verifierName) parts.push(`v5 Verifier: ${verifierName}${verifierMs != null ? ` (${verifierMs} ms)` : ""}`);
+  const primaryName = snap.fire_model?.name ?? verifierName ?? snap.obstacle_model?.name ?? null;
+  return {
+    primaryName,
+    activeCount: parts.length,
+    summaryLine: parts.length > 0 ? parts.join(" · ") : "No Atharv .onnx models loaded",
+  };
+}
+
+function formatDetections(dets: UnoQLiveDetection[], emptyText: string): string {
+  if (!dets.length) return emptyText;
+  return dets.map((d) => `${d.label} (${Math.round(d.confidence * 100)}%)`).join(", ");
+}
+
 export function buildLiveFireReply(
   snap: UnoQLiveSnapshot,
   lang: "en" | "es",
+  question?: string,
 ): { heading: string; paragraphs: string[]; status: { icon: "ok" | "warn"; text: string }[]; snapshotUrl?: string } {
   const nav = snap.navigation;
   const safety = snap.safety;
+  const ver = snap.scene_verifier;
   const hasFrame = snap.frame_count > 0;
   const snapshotUrl = hasFrame ? getUnoQSnapshotUrl() : undefined;
-  const modelText = snap.fire_model
-    ? `${snap.fire_model.name} (${snap.inference_ms.fire} ms)`
-    : lang === "es"
-      ? "ningún modelo .onnx cargado todavía"
-      : "no .onnx model loaded yet";
+  const models = getActiveUnoQModels(snap);
+  const fireSummary = formatDetections(snap.fire_detections, lang === "es" ? "ninguna" : "none");
+  const obstacleSummary = formatDetections(snap.obstacle_detections, lang === "es" ? "despejado (sin personas ni obstáculos)" : "clear (no humans or obstacles)");
+  const verifierText = ver
+    ? `v5 Scene Verifier: ${ver.scene_class} · level ${ver.fire_level} · fire ${Math.round(ver.fire_present_prob * 100)}% · danger ${Math.round(ver.is_dangerous_prob * 100)}% (${ver.inference_ms} ms)`
+    : null;
+  const navBullet: { icon: "ok" | "warn"; text: string } = {
+    icon: nav.is_dangerous_fire || !nav.person_clear || safety.manual_stop ? "warn" : "ok",
+    text: `Navigation: ${nav.arrow ? `${nav.arrow} ` : ""}${nav.action} · Motors L:${nav.motor_left_pct}% / R:${nav.motor_right_pct}%${
+      nav.standoff_cm != null ? ` · Standoff ~${Math.round(nav.standoff_cm)} cm (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°)` : ""
+    }`,
+  };
+  const baseStatus: { icon: "ok" | "warn"; text: string }[] = [
+    navBullet,
+    ...(verifierText
+      ? [{ icon: (ver && ver.is_dangerous_prob >= 0.5 ? "warn" : "ok") as "ok" | "warn", text: verifierText }]
+      : []),
+    {
+      icon: snap.fire_detections.some((d) => d.label === "dangerous_fire" || d.label === "smoke") ? "warn" : "ok",
+      text: `Fire detections: ${fireSummary}`,
+    },
+    {
+      icon: !nav.person_clear || nav.obstacle_blocking ? "warn" : "ok",
+      text: `Humans / obstacles: ${obstacleSummary}${!nav.person_clear ? " — HOLD (<55 cm safety zone)" : ""}`,
+    },
+    {
+      icon: models.activeCount > 0 ? "ok" : "warn",
+      text: `Atharv models (${models.activeCount}/3): ${models.summaryLine}`,
+    },
+    {
+      icon: safety.manual_stop ? "warn" : safety.stm32_bridge_connected ? "ok" : "warn",
+      text: safety.manual_stop
+        ? `E-STOP ACTIVE — motors & arm locked · Camera ${snap.fps.toFixed(1)} FPS`
+        : `Camera: ${snap.camera_source} (${snap.fps.toFixed(1)} FPS) · STM32 ${safety.stm32_bridge_connected ? "connected" : "standby"} · Blanket ${safety.arm_angle_deg}° (${safety.blanket_loaded ? "loaded" : "deployed"})`,
+    },
+  ];
 
-  const ftLatest = snap.fire_type?.latest;
+  const q = (question || "").toLowerCase();
+  const asksModels = /\b(model|models|onnx|verifier|modelo|modelos)\b/i.test(q);
+  const asksHumans = /\b(human|humans|person|people|obstacle|obstacles|pet|blocking|personas|humanos|obst[aá]culos)\b/i.test(q);
+  const asksMove = /\b(where|move|drive|navigation|steer|turn|guidance|moverse|navegaci[oó]n)\b/i.test(q);
+
+  if (safety.manual_stop) {
+    return {
+      heading: lang === "es" ? "🛑 Paro de emergencia activo (Arduino UNO Q)" : "🛑 E-STOP Active (Arduino UNO Q)",
+      paragraphs: [
+        lang === "es"
+          ? `El paro de emergencia está activado en el Arduino UNO Q. Motores y brazo detenidos. Detecciones actuales — fuego: ${fireSummary}; personas/obstáculos: ${obstacleSummary}.`
+          : `E-STOP is latched on the Arduino UNO Q, so all drive motors and the 180° blanket arm are locked out. Live detections — fire: ${fireSummary}; humans/obstacles: ${obstacleSummary}.`,
+        ...(verifierText ? [`${verifierText}.`] : []),
+      ],
+      status: baseStatus,
+      snapshotUrl,
+    };
+  }
+
   if (nav.is_dangerous_fire) {
     const pct = Math.round(nav.confidence * 100);
     const dist = nav.standoff_cm != null ? `~${Math.round(nav.standoff_cm)} cm` : "unknown distance";
-    const fireTypeLine = ftLatest
-      ? `Fire type (AI guess, not verified — info only): ${ftLatest.label} (${ftLatest.agreement}). ${ftLatest.tip}`
-      : null;
     return {
       heading: lang === "es" ? "🔥 Fuego detectado en vivo (Arduino UNO Q)" : "🔥 Live Fire Detected (Arduino UNO Q)",
       paragraphs: [
         lang === "es"
-          ? `Sí — el modelo local en el Arduino UNO Q (${modelText}) detectó un fuego peligroso con ${pct}% de confianza a ${dist} (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°).`
-          : `Yes — the local AI model on the Arduino UNO Q (${modelText}) detects a dangerous fire at ${pct}% confidence, ${dist} away (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}° bearing).`,
-        ...(fireTypeLine ? [fireTypeLine] : []),
+          ? `Sí — el detector de fuego de Atharv en el Arduino UNO Q (${snap.fire_model?.name ?? "modelo local"}) detectó un fuego peligroso con ${pct}% de confianza a ${dist} (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°).`
+          : `Yes — Atharv's on-chip Fire Detector (${snap.fire_model?.name ?? "local model"}) detects a dangerous fire at ${pct}% confidence, ${dist} away (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}° bearing).`,
+        ...(ver
+          ? [
+              `Atharv v5 Scene Verifier confirms ${ver.scene_class} (fire level: ${ver.fire_level}, fire present ${Math.round(ver.fire_present_prob * 100)}%, danger ${Math.round(ver.is_dangerous_prob * 100)}%).`,
+            ]
+          : []),
         lang === "es"
           ? `Movimiento del robot: ${nav.direction_text}`
-          : `Robot movement guidance: ${nav.direction_text}`,
+          : `Movement guidance: ${nav.direction_text}`,
       ],
-      status: [
-        { icon: "warn", text: `Action: ${nav.action} · Motors L:${nav.motor_left_pct}% / R:${nav.motor_right_pct}%` },
-        ...(ftLatest ? [{ icon: "warn" as const, text: `Fire type (${ftLatest.note}): ${ftLatest.label} (${ftLatest.agreement})` }] : []),
-        { icon: nav.person_clear ? "ok" : "warn", text: nav.person_clear ? "Path person-clear (>55 cm)" : "HOLD — Person detected nearby (blanket blocked)" },
-        { icon: safety.manual_stop ? "warn" : "ok", text: safety.manual_stop ? "E-STOP ACTIVE — motors & arm locked" : `Blanket arm: ${safety.arm_angle_deg}° (${safety.blanket_loaded ? "loaded" : "deployed"})` },
-      ],
+      status: baseStatus,
       snapshotUrl,
     };
   }
 
   if (!snap.fire_model) {
     return {
-      heading: lang === "es" ? "Arduino UNO Q conectado · Esperando modelo IA" : "Arduino UNO Q Connected · Awaiting Local AI Model",
+      heading: lang === "es" ? "Arduino UNO Q conectado · Esperando modelo IA" : "Arduino UNO Q Connected · Awaiting Fire Model",
       paragraphs: [
         lang === "es"
-          ? `El Arduino UNO Q está en línea (cámara: ${snap.camera_source}, STM32: ${safety.stm32_bridge_connected ? "conectado" : "en espera"}), pero todavía no tiene cargado el modelo unificado .onnx.`
-          : `The Arduino UNO Q is online (camera: ${snap.camera_source}, STM32 bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}), and waiting for Atharv's unified .onnx AI model before reporting live fire detections.`,
+          ? `El Arduino UNO Q está en línea (cámara: ${snap.camera_source}, STM32: ${safety.stm32_bridge_connected ? "conectado" : "en espera"}), pero todavía no tiene cargado el detector de fuego .onnx.`
+          : `The Arduino UNO Q is online (camera: ${snap.camera_source}, STM32 bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}), and waiting for Atharv's fire detector .onnx model.`,
         lang === "es"
-          ? "Sube el archivo .onnx en la pestaña UNO Q AI Studio para activar la detección de fuego, personas, obstáculos y movimiento autónomo."
-          : "Drop the unified .onnx model into the UNO Q AI Studio tab to activate live fire, human, and obstacle detection plus autonomous movement.",
+          ? "Sube o activa los modelos .onnx en la pestaña UNO Q AI Studio para activar la detección completa."
+          : "Load or activate Atharv's .onnx models in UNO Q AI Studio to enable full live detection and autonomous navigation.",
       ],
-      status: [
-        { icon: "ok", text: `Camera: ${snap.camera_source} (${snap.fps.toFixed(1)} FPS)` },
-        { icon: safety.stm32_bridge_connected ? "ok" : "warn", text: `STM32 motor/servo bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}` },
+      status: baseStatus,
+      snapshotUrl,
+    };
+  }
+
+  if (!nav.person_clear) {
+    return {
+      heading: lang === "es" ? "✋ Persona cerca · PyroBot en espera (UNO Q)" : "✋ Person Nearby · Safety Hold (Arduino UNO Q)",
+      paragraphs: [
+        lang === "es"
+          ? `No hay fuego peligroso, pero el detector de obstáculos/personas vio a alguien demasiado cerca. ${nav.direction_text}`
+          : `No dangerous fire, and Atharv's Obstacle/Human Detector spotted a person inside the 55 cm safety zone. ${nav.direction_text}`,
       ],
+      status: baseStatus,
       snapshotUrl,
     };
   }
@@ -370,67 +553,135 @@ export function buildLiveFireReply(
       heading: lang === "es" ? "Humo detectado en cámara UNO Q" : "Smoke Detected on UNO Q Camera",
       paragraphs: [
         lang === "es"
-          ? `No hay llama peligrosa, pero el modelo local (${modelText}) detectó humo (${Math.round(smoke.confidence * 100)}%). ${nav.direction_text}`
-          : `No open dangerous fire, but the on-chip model (${modelText}) sees smoke (${Math.round(smoke.confidence * 100)}%). ${nav.direction_text}`,
+          ? `No hay llama peligrosa, pero el detector de Atharv (${snap.fire_model.name}) detectó humo (${Math.round(smoke.confidence * 100)}%). ${nav.direction_text}`
+          : `No open dangerous fire, but Atharv's Fire Detector (${snap.fire_model.name}) sees smoke (${Math.round(smoke.confidence * 100)}%). ${nav.direction_text}`,
+        ...(verifierText ? [`${verifierText}.`] : []),
       ],
-      status: [{ icon: "warn", text: `Action: ${nav.action} · Blanket not deployed on smoke alone` }],
+      status: baseStatus,
       snapshotUrl,
     };
   }
 
-  return {
-    heading: lang === "es" ? "Cocina despejada · Cámara Arduino UNO Q en vivo" : "Kitchen Clear · Live Arduino UNO Q Camera",
-    paragraphs: [
-      candle
+  const leadParagraph = asksModels
+    ? lang === "es"
+      ? `Modelos activos en el Arduino UNO Q (${models.activeCount}/3): ${models.summaryLine}.`
+      : `Atharv's on-chip AI models currently loaded on the Arduino UNO Q (${models.activeCount}/3): ${models.summaryLine}.`
+    : asksHumans
+      ? lang === "es"
+        ? `Detecciones actuales de personas y obstáculos en la cámara del Arduino UNO Q: ${obstacleSummary}.`
+        : `Live human & obstacle detections on the Arduino UNO Q camera: ${obstacleSummary}.`
+      : asksMove
         ? lang === "es"
-          ? `No hay fuego peligroso. El modelo local (${modelText}) vio una llama segura/vela (${Math.round(candle.confidence * 100)}%) y la ignoró.`
-          : `No dangerous fire. The on-chip model (${modelText}) spotted a benign candle/safe flame (${Math.round(candle.confidence * 100)}%) and safely ignored it.`
+          ? `Guía de movimiento actual (${nav.action}): ${nav.direction_text}`
+          : `Current movement guidance (${nav.action}): ${nav.direction_text}`
+        : candle
+          ? lang === "es"
+            ? `No hay fuego peligroso. El detector de Atharv (${snap.fire_model.name}) vio una llama segura/vela (${Math.round(candle.confidence * 100)}%) y la ignoró.`
+            : `No dangerous fire. Atharv's Fire Detector (${snap.fire_model.name}) spotted a benign candle/safe flame (${Math.round(candle.confidence * 100)}%) and safely ignored it.`
+          : lang === "es"
+            ? `Cocina despejada en la cámara en vivo del Arduino UNO Q. Detecciones de fuego: ${fireSummary}; personas/obstáculos: ${obstacleSummary}.`
+            : `No fire detected on the live Arduino UNO Q camera feed. Fire detections: ${fireSummary}; humans/obstacles: ${obstacleSummary}.`;
+
+  const heading = asksModels
+    ? lang === "es"
+      ? "Modelos IA de Atharv en vivo (Arduino UNO Q)"
+      : "Atharv On-Chip AI Models · Live Status"
+    : asksHumans
+      ? lang === "es"
+        ? "Personas y obstáculos · Cámara UNO Q en vivo"
+        : "Humans & Obstacles · Live UNO Q Camera"
+      : asksMove
+        ? lang === "es"
+          ? "Guía de movimiento · Arduino UNO Q en vivo"
+          : "PyroBot Movement Guidance · Live UNO Q"
         : lang === "es"
-          ? `No hay fuego en la cámara del Arduino UNO Q. El modelo local (${modelText}) reporta cocina despejada.`
-          : `No fire detected on the live Arduino UNO Q camera feed. The on-chip model (${modelText}) reports the area is clear.`,
+          ? "Cocina despejada · Cámara Arduino UNO Q en vivo"
+          : "Kitchen Clear · Live Arduino UNO Q Camera";
+
+  return {
+    heading,
+    paragraphs: [
+      leadParagraph,
+      ...(!asksMove && nav.direction_text ? [`${lang === "es" ? "Movimiento" : "Movement"}: ${nav.direction_text}`] : []),
     ],
-    status: [
-      { icon: "ok", text: `Camera: ${snap.camera_source} (${snap.fps.toFixed(1)} FPS)` },
-      { icon: nav.person_clear ? "ok" : "warn", text: nav.person_clear ? "No person blocking path" : "Person detected nearby — motors on safety hold" },
-      { icon: safety.stm32_bridge_connected ? "ok" : "warn", text: `STM32 Bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"} · Blanket ${safety.blanket_loaded ? "loaded" : "deployed"}` },
-    ],
+    status: baseStatus,
     snapshotUrl,
   };
 }
 
+export function buildUnoQOfflineReply(
+  lang: "en" | "es",
+): { heading: string; paragraphs: string[]; status: { icon: "ok" | "warn"; text: string }[] } {
+  const url = typeof window !== "undefined" ? getSavedUnoQUrl() : DEFAULT_UNOQ_URL;
+  return {
+    heading: lang === "es" ? "Arduino UNO Q desconectado" : "Arduino UNO Q Offline",
+    paragraphs: [
+      lang === "es"
+        ? `No puedo reportar datos en vivo de la cocina, cámara, modelos de Atharv ni estado del robot porque el Arduino UNO Q (${url}) está desconectado.`
+        : `I can't report live fire detections, camera status, Atharv model readings, or kitchen status right now because the Arduino UNO Q (${url}) is offline.`,
+      lang === "es"
+        ? "Conecta el Arduino UNO Q en UNO Q AI Studio para ver lecturas reales en vivo (no se muestran datos simulados)."
+        : "Connect the Arduino UNO Q in UNO Q AI Studio to get real live telemetry — no simulated data is shown.",
+    ],
+    status: [
+      { icon: "warn", text: `UNO Q endpoint unreachable: ${url}` },
+      { icon: "warn", text: lang === "es" ? "Sin transmisión de cámara ni telemetría en vivo" : "No live camera feed or Atharv model telemetry" },
+    ],
+  };
+}
+
+export function formatUnoQOfflineContext(): string {
+  const url = typeof window !== "undefined" ? getSavedUnoQUrl() : DEFAULT_UNOQ_URL;
+  return [
+    `LIVE ARDUINO UNO Q HARDWARE STATUS: OFFLINE (cannot reach ${url}).`,
+    "- Do NOT invent, simulate, or fabricate live kitchen status, fire detections, camera observations, battery numbers, or demo incidents.",
+    "- If the user asks about live kitchen, camera, sensor, or robot state right now, state plainly that the Arduino UNO Q is offline and direct them to UNO Q AI Studio (/dashboard/uno-q).",
+  ].join("\n");
+}
+
 export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
-  if (!snap) return "";
+  if (!snap) return formatUnoQOfflineContext();
   const nav = snap.navigation;
   const safety = snap.safety;
-  const modelLine = snap.fire_model
+  const fireModelLine = snap.fire_model
     ? `${snap.fire_model.name} (${snap.fire_model.backend}, ${snap.fire_model.imgsz}px, ${snap.inference_ms.fire} ms)`
-    : "No .onnx AI model loaded yet (waiting for Atharv's unified model in /app/models/)";
+    : "not loaded";
+  const obstacleModelLine = snap.obstacle_model
+    ? `${snap.obstacle_model.name} (${snap.obstacle_model.backend}, ${snap.obstacle_model.imgsz}px, ${snap.inference_ms.obstacle} ms)`
+    : "not loaded";
+  const verifierModelLine = snap.verifier_model
+    ? `${snap.verifier_model.name} (${snap.verifier_model.backend}, ${snap.verifier_model.imgsz}px, ${snap.inference_ms.verifier ?? snap.scene_verifier?.inference_ms ?? 0} ms)`
+    : snap.scene_verifier
+      ? `${snap.scene_verifier.model} (${snap.scene_verifier.inference_ms} ms)`
+      : "not loaded";
 
-  const fires =
-    snap.fire_detections.length > 0
-      ? snap.fire_detections.map((d) => `${d.label} (${Math.round(d.confidence * 100)}%)`).join(", ")
-      : "none";
-  const obstacles =
-    snap.obstacle_detections.length > 0
-      ? snap.obstacle_detections.map((d) => `${d.label} (${Math.round(d.confidence * 100)}%)`).join(", ")
-      : "path clear";
+  const fires = formatDetections(snap.fire_detections, "none");
+  const obstacles = formatDetections(snap.obstacle_detections, "path clear");
+  const recentLogs =
+    snap.event_log && snap.event_log.length > 0
+      ? snap.event_log
+          .slice(0, 5)
+          .map((e) => `  * [${e.level}] ${e.message} (${e.timestamp})`)
+      : ["  * none recorded yet"];
 
   return [
-    "LIVE ARDUINO UNO Q HARDWARE TELEMETRY (authoritative real-time state from the robot right now — prefer these live facts over demo data):",
+    "LIVE ARDUINO UNO Q HARDWARE TELEMETRY (authoritative real-time state from the robot right now — NEVER fabricate or cite simulated demo incidents or stations):",
     `- Board: ${snap.board} | STM32 motor/servo bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}`,
     `- Camera: ${snap.camera_source} (${snap.fps.toFixed(1)} FPS, ${snap.frame_count} frames)`,
-    `- Unified on-chip AI model: ${modelLine}`,
-    `- Fire/smoke detections (Atharv unified model — controls motion & blanket): ${fires}`,
-    `- Fire type guess (Pranav SigLIP — information only, AI guess not verified, NEVER controls motion or blanket): ${
-      snap.fire_type?.latest
-        ? `${snap.fire_type.latest.label} (${snap.fire_type.latest.agreement}) — ${snap.fire_type.latest.tip}`
-        : snap.fire_type?.loaded
-          ? "SigLIP model installed & standing by"
-          : "not loaded"
-    }`,
-    `- Humans/obstacles detected: ${obstacles} (person clear: ${nav.person_clear ? "yes" : "NO — holding for safety"})`,
+    `- Atharv Fire Detector model: ${fireModelLine}`,
+    `- Atharv Obstacle/Human Detector model: ${obstacleModelLine}`,
+    `- Atharv v5 Scene Verifier model: ${verifierModelLine}`,
+    `- Fire/smoke detections: ${fires}`,
+    ...(snap.scene_verifier
+      ? [
+          `- Atharv v5 scene verifier output: class=${snap.scene_verifier.scene_class}, fire_level=${snap.scene_verifier.fire_level}, fire_present=${Math.round(snap.scene_verifier.fire_present_prob * 100)}%, danger=${Math.round(snap.scene_verifier.is_dangerous_prob * 100)}% (${snap.scene_verifier.inference_ms} ms)`,
+        ]
+      : []),
+    `- Humans/obstacles detected: ${obstacles} (person clear: ${nav.person_clear ? "yes" : "NO — holding for safety"}, obstacle blocking: ${nav.obstacle_blocking ? "yes" : "no"})`,
     `- Robot movement guidance: ${nav.action} — ${nav.direction_text}`,
     `- Drive motors: left ${nav.motor_left_pct}%, right ${nav.motor_right_pct}% | bearing ${nav.bearing_deg} deg | standoff ${nav.standoff_cm != null ? `${Math.round(nav.standoff_cm)} cm` : "n/a"} (target ${nav.target_standoff_cm} cm)`,
     `- Safety: E-STOP ${safety.manual_stop ? "ACTIVE (locked)" : "clear"} | 180-deg blanket arm ${safety.arm_angle_deg} deg (${safety.blanket_loaded ? "loaded" : "deployed"})`,
+    "- Recent hardware events from Arduino UNO Q:",
+    ...recentLogs,
   ].join("\n");
 }

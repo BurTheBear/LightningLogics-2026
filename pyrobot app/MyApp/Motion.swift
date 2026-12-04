@@ -245,6 +245,21 @@ struct FireProgressCard: View {
                         .font(.subheadline)
                         .foregroundStyle(Color.ink2)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let ver = store.sceneVerifier, ver.fireLevel != "none" {
+                        Text("\(ver.readableClass) · \(ver.readableLevel) (\(ver.dangerPct)% danger)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.amber)
+                    }
+                    if !store.personClear {
+                        Text("HOLD — Person detected nearby. Blanket blocked.")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.stopRed)
+                    } else if !store.movementGuidance.isEmpty {
+                        Text(store.movementGuidance)
+                            .font(.caption)
+                            .foregroundStyle(Color.ink3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             HStack(spacing: 0) {
