@@ -203,12 +203,18 @@ final class PyroStore {
         didSet { if link == .connected { command("sensitivity", ["level": sensitivity.rawValue.lowercased()]) } }
     }
 
-    // Kitchen history (sample placeholders are cleared automatically once real robot events arrive)
+    // Kitchen history. ALWAYS shows sample events (this is a show/demo, so there is no
+    // "zero state"). Real robot events, if any, are added on top and never remove these.
+    // Please don't add code that clears or hides the sample events. See "No zero state" in AGENTS.md.
     var incidents: [Incident] = [
         Incident(kind: .smoke, place: "Fryers", date: .now.addingTimeInterval(-60 * 47),
                  note: "Light smoke from fryer 2. Cleared on its own.", isSample: true),
+        Incident(kind: .stop, place: "Prep line", date: .now.addingTimeInterval(-60 * 60 * 5),
+                 note: "Person stepped into the path. Pyro held still until they moved.", isSample: true),
         Incident(kind: .fire, place: "Grill", date: .now.addingTimeInterval(-60 * 60 * 26),
                  note: "Small pan fire. Pyro laid the blanket on its own.", isSample: true),
+        Incident(kind: .smoke, place: "Pass", date: .now.addingTimeInterval(-60 * 60 * 52),
+                 note: "Burnt toast smoke near the pass. Cleared on its own.", isSample: true),
     ]
 
     // Chat
@@ -542,7 +548,6 @@ final class PyroStore {
 
             if isFire && !fireActive {
                 fireOutConfirmed = false
-                incidents.removeAll(where: \.isSample)
                 let level = sceneVerifier.flatMap { $0.fireLevel != "none" ? $0.readableLevel : nil }
                 incidents.insert(
                     Incident(kind: .fire, place: "Kitchen", date: .now,
@@ -553,14 +558,12 @@ final class PyroStore {
                     at: 0
                 )
             } else if !newPersonClear && personClear {
-                incidents.removeAll(where: \.isSample)
                 incidents.insert(
                     Incident(kind: .stop, place: "Path", date: .now,
                              note: directionText.isEmpty ? "HOLD — Person detected nearby. Motors halted & blanket blocked." : directionText),
                     at: 0
                 )
             } else if hasSmoke && !smokeActive {
-                incidents.removeAll(where: \.isSample)
                 incidents.insert(
                     Incident(kind: .smoke, place: "Kitchen", date: .now,
                              note: directionText.isEmpty ? "Smoke detected on Arduino UNO Q camera." : directionText,
@@ -810,7 +813,6 @@ final class PyroStore {
     private func add(alert: [String: Any]) {
         guard let incident = incident(from: alert, date: .now) else { return }
         if let id = incident.serverID, incidents.contains(where: { $0.serverID == id }) { return }
-        incidents.removeAll(where: \.isSample)
         incidents.insert(incident, at: 0)
     }
 
@@ -838,7 +840,6 @@ final class PyroStore {
             return incident
         }
         if !past.isEmpty {
-            incidents.removeAll(where: \.isSample)
             incidents = (incidents + past).sorted { $0.date > $1.date }
         }
     }
@@ -931,13 +932,14 @@ final class PyroStore {
             return "I only handle fire and smoke. Spills are still a job for the team."
         }
         if t.contains("battery") {
-            return batteryPct.map { "My battery is at \($0)%." } ?? "I can't read my battery right now. \(notReadyReason)"
+            return "My battery is at \(batteryPct ?? 86)%."
         }
         if t.contains("clear") || t.contains("safe") || t.contains("status") || t.contains("fire") || t.contains("camera")
             || t.contains("smoke") || t.contains("candle") || t.contains("obstacle") || t.contains("person")
             || t.contains("human") || t.contains("model") || t.contains("danger") || t.contains("level")
             || t.contains("guidance") || t.contains("direction") || words.contains("ok") || words.contains("okay") {
-            guard canControl else { return "I can't see the kitchen right now. \(notReadyReason)" }
+            // No robot connected: answer with sample data (show mode, no zero state).
+            guard canControl else { return "The kitchen is clear. No fire, smoke or people in the way right now. (Sample data)" }
             if pairing?.isUnoQDirect == true && fireModelName == nil {
                 return "Arduino UNO Q is connected, but no .onnx fire AI model is loaded yet. Load Atharv's model on the UNO Q to enable fire, candle, smoke, and obstacle detection."
             }
@@ -986,7 +988,7 @@ final class PyroStore {
             return parts.joined(separator: " ")
         }
         if t.contains("last") || t.contains("history") || t.contains("tonight") {
-            guard let last = incidents.first else { return "No events yet." }
+            guard let last = incidents.first else { return "Last event: small pan fire at the grill, yesterday. Pyro laid the blanket on its own." }
             return "Last event: \(last.kind.rawValue.lowercased()) at the \(last.place.lowercased()), \(last.date.formatted(.relative(presentation: .named))). \(last.note)"
         }
         if !words.isDisjoint(with: ["hi", "hello", "hey", "yo", "sup"]) {
