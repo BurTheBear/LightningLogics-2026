@@ -79,6 +79,8 @@ struct SceneVerifierState: Equatable {
 struct VisionDetection: Equatable {
     var label: String
     var confidence: Double
+    /// Box around the thing the model found: [left, top, right, bottom] in camera-frame pixels.
+    var bbox: [Double]? = nil
 
     var readableLabel: String {
         switch label {
@@ -183,6 +185,7 @@ final class PyroStore {
     var sceneVerifier: SceneVerifierState?
     var fireDetections: [VisionDetection] = []
     var obstacleDetections: [VisionDetection] = []
+    var detectionFrameSize: CGSize?   // size of the picture the boxes were measured on
     var personClear = true
     var obstacleBlocking = false
     var standoffCm: Double?
@@ -402,6 +405,7 @@ final class PyroStore {
         sceneVerifier = nil
         fireDetections = []
         obstacleDetections = []
+        detectionFrameSize = nil
         personClear = true
         obstacleBlocking = false
         standoffCm = nil
@@ -481,7 +485,8 @@ final class PyroStore {
         return list.compactMap { item in
             guard let label = item["label"] as? String else { return nil }
             let conf = doubleValue(item["confidence"]) ?? 0.0
-            return VisionDetection(label: label, confidence: conf)
+            let box = (item["bbox_xyxy"] as? [Any])?.compactMap { doubleValue($0) }
+            return VisionDetection(label: label, confidence: conf, bbox: box?.count == 4 ? box : nil)
         }
     }
 
@@ -515,6 +520,9 @@ final class PyroStore {
 
         fireDetections = parseDetections(json["fire_detections"])
         obstacleDetections = parseDetections(json["obstacle_detections"])
+        if let size = (json["frame_size"] as? [Any])?.compactMap({ doubleValue($0) }), size.count == 2, size[0] > 0, size[1] > 0 {
+            detectionFrameSize = CGSize(width: size[0], height: size[1])
+        }
 
         if let safety = json["safety"] as? [String: Any] {
             manualStop = safety["manual_stop"] as? Bool ?? false
