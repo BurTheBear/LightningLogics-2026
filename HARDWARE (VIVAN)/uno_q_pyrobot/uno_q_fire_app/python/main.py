@@ -51,7 +51,7 @@ APP_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = APP_DIR / "models"
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
-DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL", "yolo11s_fire.onnx")).strip()
+DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL", "PyroBot-Fire-Spotter-YOLO26n.onnx")).strip()
 DEFAULT_OBSTACLE_MODEL = os.environ.get("PYRO_OBSTACLE_MODEL", "yolo11s_obstacles_v5.onnx").strip()
 DEFAULT_VERIFIER_MODEL = os.environ.get("PYRO_VERIFIER_MODEL", "swin_small_224_v5_int8.onnx").strip()
 DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.35"))
@@ -737,9 +737,10 @@ class PyroBotVisionRuntime:
         return items
 
     def _load_initial_models(self) -> None:
-        # 1. Load Atharv's Fire / Safe-Candle / Smoke detector
+        # 1. Load Atharv's Fire & Smoke Spotter (prefer PyroBot-Fire-Spotter-YOLO26n.onnx)
         fire_candidates = [
             MODELS_DIR / DEFAULT_MODEL if DEFAULT_MODEL else None,
+            MODELS_DIR / "PyroBot-Fire-Spotter-YOLO26n.onnx",
             MODELS_DIR / "yolo11s_fire.onnx",
             MODELS_DIR / "yolo11m_fire_v5.onnx",
             MODELS_DIR / "yolo11m_fire.onnx",

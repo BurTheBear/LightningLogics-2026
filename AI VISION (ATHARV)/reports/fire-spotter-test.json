@@ -1,0 +1,44 @@
+{
+  "weights": "models/PyroBot-Fire-Spotter-YOLO26n.onnx",
+  "split": "test",
+  "image_size": 416,
+  "metrics": {
+    "metrics/precision(B)": 0.7549919872350789,
+    "metrics/recall(B)": 0.6570192291902721,
+    "metrics/mAP50(B)": 0.7280308874086665,
+    "metrics/mAP50-95(B)": 0.40689962206037994,
+    "fitness": 0.40689962206037994
+  },
+  "per_class": [
+    {
+      "Class": "smoke",
+      "Images": 2069,
+      "Instances": 2298,
+      "Box-P": 0.7999,
+      "Box-R": 0.73542,
+      "Box-F1": 0.76631,
+      "mAP50": 0.79637,
+      "mAP75": 0.49329,
+      "mAP50-95": 0.47827
+    },
+    {
+      "Class": "fire",
+      "Images": 1107,
+      "Instances": 2862,
+      "Box-P": 0.71008,
+      "Box-R": 0.57862,
+      "Box-F1": 0.63764,
+      "mAP50": 0.65969,
+      "mAP75": 0.30055,
+      "mAP50-95": 0.33553
+    }
+  ],
+  "milliseconds_per_image": {
+    "preprocess": 1.3058045848641886,
+    "inference": 64.6641984884291,
+    "loss": 0.0017424271889655573,
+    "postprocess": 0.7486647760784441
+  },
+  "dataset": "D-Fire",
+  "images": 4294
+}

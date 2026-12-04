@@ -46,7 +46,8 @@ APP_SRC_DIR = SCRIPT_DIR / "uno_q_fire_app"
 REMOTE_APP_DIR = "/home/arduino/ArduinoApps/pyrobot-fire-vision"
 REMOTE_APP_ID = "user:pyrobot-fire-vision"
 
-DEFAULT_FIRE_MODEL = Path(r"D:\LightningLogics-FireLLM\models\detector\yolo11s_fire.onnx")
+REPO_ROOT = SCRIPT_DIR.parent.parent
+DEFAULT_FIRE_MODEL = REPO_ROOT / "AI VISION (ATHARV)" / "models" / "PyroBot-Fire-Spotter-YOLO26n.onnx"
 DEFAULT_OBSTACLE_MODEL = Path(r"D:\LightningLogics-FireLLM\models\obstacles\yolo11s_obstacles_v5.onnx")
 DEFAULT_VERIFIER_MODEL = Path(r"D:\LightningLogics-FireLLM\uno_q_deploy\models\swin_small_224_v5_int8.onnx")
 DEFAULT_CLOUDFLARED_BIN = Path(r"D:\pyrobot-work\tmp\unoq_bins\cloudflared-linux-arm64")

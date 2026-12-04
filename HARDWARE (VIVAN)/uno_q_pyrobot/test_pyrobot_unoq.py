@@ -660,8 +660,25 @@ class TestUnoQBridgeUtilities(unittest.TestCase):
 
     def test_default_atharv_model_paths_exist_on_d_drive(self) -> None:
         self.assertTrue(bridge_mod.DEFAULT_FIRE_MODEL.is_file())
+        self.assertEqual(bridge_mod.DEFAULT_FIRE_MODEL.name, "PyroBot-Fire-Spotter-YOLO26n.onnx")
         self.assertTrue(bridge_mod.DEFAULT_OBSTACLE_MODEL.is_file())
         self.assertTrue(bridge_mod.DEFAULT_VERIFIER_MODEL.is_file())
+
+    def test_atharv_yolo26n_fire_spotter_on_pan_fire_and_clear(self) -> None:
+        det = unoq_main.OnnxYoloDetector(bridge_mod.DEFAULT_FIRE_MODEL, unoq_main.UNIFIED_DEFAULT_NAMES, threads=4)
+        self.assertEqual(det.imgsz, 416)
+        self.assertEqual(det.names, {0: "smoke", 1: "fire"})
+
+        img_fire = cv2.imread(str(PAN_FIRE_JPG))
+        self.assertIsNotNone(img_fire)
+        dets, ms = det.detect(img_fire, conf_th=0.35)
+        self.assertGreater(len(dets), 0)
+        self.assertTrue(any(d["label"] == "fire" and d["confidence"] >= 0.60 for d in dets), f"Expected high-conf fire: {dets}")
+        self.assertGreater(ms, 0.0)
+
+        clear_img = cv2.imread(str(REPO_ROOT / "WEB APP (PRANAV)" / "public" / "images" / "demo-app.jpg"))
+        clear_dets, _ = det.detect(clear_img, conf_th=0.35)
+        self.assertFalse(any(d["label"] == "fire" for d in clear_dets), f"Unexpected fire on clear image: {clear_dets}")
 
     def test_atharv_v5_scene_verifier_on_pan_fire_and_clear_frame(self) -> None:
         verifier = unoq_main.AtharvSceneVerifier(bridge_mod.DEFAULT_VERIFIER_MODEL, threads=2)
