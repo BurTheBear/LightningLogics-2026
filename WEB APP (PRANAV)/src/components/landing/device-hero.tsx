@@ -89,7 +89,7 @@ export function DeviceHero() {
           <Link href="/dashboard" className="hidden min-h-11 items-center hover:text-white md:inline-flex">Dashboard</Link>
         </nav>
         <Link href="/" aria-label="PyroBot home" className="absolute left-1/2 inline-flex min-h-11 -translate-x-1/2 items-center normal-case tracking-normal"><Logo tone="light" /></Link>
-        <Link href="/dashboard" className="inline-flex min-h-11 items-center text-[#ff7a3d] hover:text-[#ff9a66]">Open app</Link>
+        <Link href="/dashboard" className="inline-flex min-h-11 items-center text-[#ff7a3d] hover:text-[#ff9a66]">Go to dashboard</Link>
       </header>
 
       {/* Name, spaced across the top */}
