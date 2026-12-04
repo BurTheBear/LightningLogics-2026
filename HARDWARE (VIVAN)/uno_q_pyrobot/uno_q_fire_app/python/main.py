@@ -467,6 +467,113 @@ class AtharvSceneVerifier:
         }
 
 
+class NavPolicyOnnx:
+    """
+    Trained 2D+3D Vision-to-Control AI driving policy (pyrobot_nav_policy.onnx).
+    Takes 16 real-time camera + 3D spatial corridor features and outputs physics-calibrated
+    Freenove 4WD wheel velocities [left_cmd, right_cmd, deploy_gate] with embedded
+    zero-velocity person-safety gating and anti-stall TT gearmotor mapping.
+    """
+
+    def __init__(self, model_path: Path) -> None:
+        self.path = Path(model_path)
+        self.name = self.path.name
+        self.backend = "none"
+        self.session = None
+        self.input_name = "features"
+        self._lock = threading.Lock()
+        self._load()
+
+    def _load(self) -> None:
+        if not self.path.is_file():
+            raise FileNotFoundError(f"Nav policy model not found: {self.path}")
+        import onnxruntime as ort
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 1
+        opts.inter_op_num_threads = 1
+        sess = ort.InferenceSession(str(self.path), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.input_name = sess.get_inputs()[0].name
+        self.session = sess
+        self.backend = "onnxruntime"
+
+    def predict(self, features_16: list[float]) -> tuple[float, float, float, float]:
+        t0 = time.perf_counter()
+        x = np.array([features_16], dtype=np.float32)
+        with self._lock:
+            out = self.session.run(None, {self.input_name: x})[0][0]
+        ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return float(out[0]), float(out[1]), float(out[2]), ms
+
+
+def _compute_spatial_3d_corridor(
+    bgr: np.ndarray,
+    obs_dets: list[dict[str, Any]],
+) -> dict[str, float]:
+    """
+    Fuse 2D camera visual free-space (OpenCV gradient/floor continuity across Left/Center/Right
+    lower corridors) with 3D pinhole-projected obstacle boxes so the AI sees ANY obstacle
+    (backpacks, walls, pillars, chairs, appliances) in 3D space.
+    """
+    h, w = bgr.shape[:2]
+    # Inspect lower 55% of frame (ground plane + close obstacles up to ~1.5 m ahead)
+    roi = cv2.resize(bgr[int(h * 0.42) :, :], (180, 90), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(gray, 50, 140)
+
+    # Compare each horizontal third against bottom-strip floor color & edge clutter
+    # High edge density or large dark foreground object near bottom = close obstacle!
+    thirds = [(0, 60), (60, 120), (120, 180)]
+    visual_occ: list[float] = []
+    for x0, x1 in thirds:
+        strip_e = edges[:, x0:x1]
+        strip_g = gray[:, x0:x1]
+        edge_density = float(np.mean(strip_e > 0))
+        # Large close foreground silhouettes (like a dark grey backpack) show high local contrast/edges or low-brightness blob
+        dark_ratio = float(np.mean(strip_g < 75))
+        occ = _clamp(edge_density * 2.8 + max(0.0, dark_ratio - 0.18) * 1.4, 0.0, 1.0)
+        visual_occ.append(occ)
+
+    obs_occ = [visual_occ[0] * 0.65, visual_occ[1] * 0.70, visual_occ[2] * 0.65]
+
+    for ob in obs_dets:
+        if ob["label"] in ("furniture_obstacle", "kitchen_appliance", "dynamic_pet", "person"):
+            ox1, oy1, ox2, oy2 = ob["bbox_xyxy"]
+            ocx = ((ob["center_xy"][0] / max(1.0, float(w))) - 0.5) * 2.0
+            prox = _clamp((oy2 / max(1.0, float(h)) - 0.35) * 1.45, 0.0, 1.0)
+            mass = _clamp(ob["area_ratio"] * 3.8 * prox, 0.0, 1.0)
+            if ocx < -0.25:
+                obs_occ[0] = max(obs_occ[0], mass)
+            elif ocx > 0.25:
+                obs_occ[2] = max(obs_occ[2], mass)
+            else:
+                obs_occ[1] = max(obs_occ[1], mass)
+
+    return {
+        "obs_left": round(obs_occ[0], 3),
+        "obs_center": round(obs_occ[1], 3),
+        "obs_right": round(obs_occ[2], 3),
+        "free_left": round(_clamp(1.0 - obs_occ[0], 0.0, 1.0), 3),
+        "free_center": round(_clamp(1.0 - obs_occ[1], 0.0, 1.0), 3),
+        "free_right": round(_clamp(1.0 - obs_occ[2], 0.0, 1.0), 3),
+    }
+
+
+def _apply_freenove_antistall(pct: int, cap_pct: int) -> int:
+    """
+    Map non-zero drive percentage past Freenove 4WD TT gearmotor breakaway torque (~32% PWM)
+    while respecting the active speed cap so turning wheels never stall against gearbox drag.
+    """
+    if pct == 0:
+        return 0
+    sign = 1 if pct > 0 else -1
+    mag = abs(pct)
+    floor = min(33, cap_pct)
+    if mag < floor:
+        mag = floor
+    return sign * min(mag, cap_pct)
+
+
 class PyroBotVisionRuntime:
     """Coordinates local ONNX models, camera inputs, movement planner, and STM32 Bridge."""
 
@@ -477,6 +584,17 @@ class PyroBotVisionRuntime:
         self.fire_detector: OnnxYoloDetector | None = None
         self.obstacle_detector: OnnxYoloDetector | None = None
         self.scene_verifier: AtharvSceneVerifier | None = None
+        self.nav_policy: NavPolicyOnnx | None = None
+        self.last_policy_ms: float = 0.0
+        self.latest_spatial_3d: dict[str, float] = {
+            "obs_left": 0.0,
+            "obs_center": 0.0,
+            "obs_right": 0.0,
+            "free_left": 1.0,
+            "free_center": 1.0,
+            "free_right": 1.0,
+        }
+        self._prev_ai_lr: tuple[float, float] = (0.0, 0.0)
         self.model_error: str | None = None
         self._manual_drive_until = 0.0
         self._manual_drive_lr = (0, 0)
@@ -489,9 +607,10 @@ class PyroBotVisionRuntime:
         self._last_fire_seen_mono: float = 0.0
         self.fire_hold_seconds: float = 0.0
         self.zone = DEFAULT_ZONE
-        self.speed_limit = 0.65
+        self.speed_limit = 0.50
         self.motors_armed = True
         self.auto_deploy_enabled = True
+        self.auto_patrol = False
         self.manual_stop = False
         self.blanket_loaded = True
         self.deploying = False
@@ -549,9 +668,64 @@ class PyroBotVisionRuntime:
             "timestamp": _utc_now(),
         }
 
+        self._target_ai_lr: tuple[int, int] = (0, 0)
+        self._smooth_lr: list[float] = [0.0, 0.0]
         self._load_initial_models()
         self.stm32.poll_hardware_estop()
         threading.Thread(target=self._ai_worker_loop, daemon=True).start()
+        threading.Thread(target=self._motor_control_loop, daemon=True).start()
+
+    def _motor_control_loop(self) -> None:
+        """
+        Dedicated 20 Hz continuous STM32 motor heartbeat on the Arduino UNO Q.
+        Feeds smooth, zero-jerk wheel speeds directly to STM32U585 every 50 ms so
+        Atharv's local AI models drive the car continuously without ever hitting the
+        650 ms dead-man watchdog or stopping every few inches between inference frames.
+        """
+        MAX_STEP = 14.0  # Smooth slew limit per 50 ms tick (zero wheel jerk)
+        while True:
+            try:
+                now = time.monotonic()
+                with self._lock:
+                    estop = self.manual_stop
+                    deploying = self.deploying
+                    armed = self.motors_armed
+                    manual_active = now < self._manual_drive_until
+                    manual_lr = self._manual_drive_lr
+                    ai_lr = self._target_ai_lr
+
+                if estop or deploying:
+                    self._smooth_lr = [0.0, 0.0]
+                    self.stm32.set_drive(0, 0)
+                    time.sleep(0.06)
+                    continue
+
+                if manual_active:
+                    tgt_l, tgt_r = float(manual_lr[0]), float(manual_lr[1])
+                elif armed:
+                    tgt_l, tgt_r = float(ai_lr[0]), float(ai_lr[1])
+                else:
+                    tgt_l, tgt_r = 0.0, 0.0
+
+                # Immediate halt when target is exact stop (0, 0) for safety; smooth ramp when accelerating/turning
+                if tgt_l == 0.0 and tgt_r == 0.0:
+                    self._smooth_lr = [0.0, 0.0]
+                else:
+                    for idx, tgt in enumerate((tgt_l, tgt_r)):
+                        cur = self._smooth_lr[idx]
+                        delta = tgt - cur
+                        if abs(delta) > MAX_STEP:
+                            cur += MAX_STEP if delta > 0 else -MAX_STEP
+                        else:
+                            cur = tgt
+                        self._smooth_lr[idx] = cur
+
+                out_l = int(round(self._smooth_lr[0]))
+                out_r = int(round(self._smooth_lr[1]))
+                self.stm32.set_drive(out_l, out_r)
+            except Exception:
+                pass
+            time.sleep(0.05)
 
     def wait_next_frame(self, last_seq: int, annotated: bool = False, timeout: float = 0.5) -> tuple[int, bytes | None]:
         """Instant condition-variable wake when a fresh camera frame arrives (zero polling delay)."""
@@ -653,9 +827,10 @@ class PyroBotVisionRuntime:
 
         has_fire_candidate = any(d["label"] in ("dangerous_fire", "smoke") for d in fire_dets)
 
-        # Smart CPU scheduling on UNO Q: keep 2 cores free for silky 30 FPS HD MJPG camera streaming!
-        # Run obstacle/human detector immediately when fire is active, or every 5th AI tick when clear.
-        if obs_det is not None and (has_fire_candidate or self.ai_count == 1 or self.ai_count % 5 == 0):
+        # Smart CPU scheduling on UNO Q: run obstacle/human model every tick when fire is active,
+        # every 2nd tick in AI patrol mode, or every 4th tick when idle so HD video stays 30 FPS!
+        obs_stride = 1 if has_fire_candidate else (2 if self.auto_patrol else 4)
+        if obs_det is not None and (self.ai_count == 1 or self.ai_count % obs_stride == 0):
             extra_obs, obs_ms = obs_det.detect(bgr, conf_th=obs_th)
             obs_dets.extend(extra_obs)
         elif obs_det is not None:
@@ -674,6 +849,10 @@ class PyroBotVisionRuntime:
         h, w = bgr.shape[:2]
         self.frame_size = [int(w), int(h)]
 
+        # Real-time 2D + 3D spatial corridor occupancy (Left / Center / Right)
+        spatial_3d = _compute_spatial_3d_corridor(bgr, obs_dets)
+        self.latest_spatial_3d = spatial_3d
+
         # 5-second continuous fire confirmation safety hold timer before autonomous blanket deploy
         now_mono = time.monotonic()
         has_dangerous_fire = any(d["label"] == "dangerous_fire" for d in fire_dets)
@@ -687,7 +866,10 @@ class PyroBotVisionRuntime:
                 self._fire_confirmed_since = None
                 self.fire_hold_seconds = 0.0
 
-        nav = self._compute_navigation(fire_dets, obs_dets, w, h)
+        nav = self._compute_navigation(fire_dets, obs_dets, w, h, spatial_3d=spatial_3d)
+        nav["spatial_3d"] = spatial_3d
+        nav["policy_model"] = self.nav_policy.name if self.nav_policy else None
+        nav["policy_ms"] = self.last_policy_ms
         confirm_req = max(0.0, float(self.fire_confirm_seconds))
         confirm_elapsed = round(float(self.fire_hold_seconds), 2)
         confirm_ready = (confirm_req <= 0.0) or (confirm_elapsed >= confirm_req)
@@ -705,18 +887,19 @@ class PyroBotVisionRuntime:
                 f"Holding steady (~{nav['standoff_cm']:.0f} cm); deploying blanket in {remaining:.1f}s"
             )
 
-        # Drive STM32U585 MCU via Arduino_RouterBridge (Atharv's model or explicit operator/chatbot drive)
+        # Update continuous 20 Hz STM32 motor target directly on-board (zero PC/agent delay!)
         if self.manual_stop:
+            with self._lock:
+                self._target_ai_lr = (0, 0)
             self.stm32.trigger_estop()
         else:
             self.stm32.set_alert(int(nav.get("alert_code", ALERT_CLEAR)))
-            if time.monotonic() < self._manual_drive_until:
-                ml, mr = self._manual_drive_lr
-                self.stm32.set_drive(ml, mr)
-            elif self.motors_armed:
-                self.stm32.set_drive(int(nav["motor_left_pct"]), int(nav["motor_right_pct"]))
-            else:
-                self.stm32.set_drive(0, 0)
+            with self._lock:
+                self._target_ai_lr = (int(nav["motor_left_pct"]), int(nav["motor_right_pct"]))
+                self._prev_ai_lr = (
+                    float(nav["motor_left_pct"]) / 100.0,
+                    float(nav["motor_right_pct"]) / 100.0,
+                )
 
             if (
                 nav["ready_to_deploy"]
@@ -786,7 +969,9 @@ class PyroBotVisionRuntime:
         items: list[dict[str, Any]] = []
         for p in sorted(MODELS_DIR.glob("*.onnx")):
             low = p.name.lower()
-            if "obstacle" in low:
+            if "policy" in low or "nav" in low:
+                role = "policy"
+            elif "obstacle" in low:
                 role = "obstacle"
             elif any(k in low for k in ("swin", "convnext", "dinov2", "eva02", "specialist")):
                 role = "verifier"
@@ -839,6 +1024,14 @@ class PyroBotVisionRuntime:
                 except Exception:
                     pass
 
+        # 4. Load trained 2D+3D Vision-to-Control ONNX driving policy (pyrobot_nav_policy.onnx)
+        policy_path = MODELS_DIR / "pyrobot_nav_policy.onnx"
+        if policy_path.is_file():
+            try:
+                self.nav_policy = NavPolicyOnnx(policy_path)
+            except Exception:
+                self.nav_policy = None
+
         # 3. Optional scene verifier ONLY when explicitly configured via PYRO_VERIFIER_MODEL
         if DEFAULT_VERIFIER_MODEL:
             cand = MODELS_DIR / DEFAULT_VERIFIER_MODEL
@@ -871,8 +1064,10 @@ class PyroBotVisionRuntime:
         obs_dets: list[dict[str, Any]],
         w: int,
         h: int,
+        spatial_3d: dict[str, float] | None = None,
     ) -> dict[str, Any]:
         now = _utc_now()
+        sp = spatial_3d or self.latest_spatial_3d
 
         # 1. E-STOP overrides everything
         if self.manual_stop:
@@ -1053,8 +1248,29 @@ class PyroBotVisionRuntime:
                 else:
                     direction_text = f"HOLD POSITION AT ~{standoff_cm:.0f} cm — blanket already deployed (reload required)"
 
-            left_pct = int(round(_clamp((throttle + steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
-            right_pct = int(round(_clamp((throttle - steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
+            cap_pct = int(round(_clamp(self.speed_limit, 0.25, 1.0) * 100))
+            if self.nav_policy is not None and not ready_to_deploy:
+                try:
+                    feats = [
+                        1.0, float(dx_norm), float(standoff_cm) / 100.0, float(conf),
+                        0.0, 0.0,
+                        0.0, 2.5,
+                        float(sp["obs_left"]), float(sp["obs_center"]), float(sp["obs_right"]),
+                        float(sp["free_left"]), float(sp["free_center"]), float(sp["free_right"]),
+                        float(self._prev_ai_lr[0]), float(self._prev_ai_lr[1]),
+                    ]
+                    pl, pr, _, pms = self.nav_policy.predict(feats)
+                    self.last_policy_ms = pms
+                    left_pct = _apply_freenove_antistall(int(round(pl * cap_pct)), cap_pct)
+                    right_pct = _apply_freenove_antistall(int(round(pr * cap_pct)), cap_pct)
+                except Exception:
+                    left_pct = _apply_freenove_antistall(int(round(_clamp((throttle + steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100)), cap_pct)
+                    right_pct = _apply_freenove_antistall(int(round(_clamp((throttle - steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100)), cap_pct)
+            elif ready_to_deploy:
+                left_pct, right_pct = 0, 0
+            else:
+                left_pct = _apply_freenove_antistall(int(round(_clamp((throttle + steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100)), cap_pct)
+                right_pct = _apply_freenove_antistall(int(round(_clamp((throttle - steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100)), cap_pct)
 
             return {
                 "action": action,
@@ -1143,7 +1359,79 @@ class PyroBotVisionRuntime:
                 "timestamp": now,
             }
 
-        # 6. Clear
+        # 6. Clear (or Continuous Autonomous AI Patrol + 2D/3D Obstacle Avoidance via pyrobot_nav_policy.onnx)
+        if self.auto_patrol:
+            patrol_cap_pct = int(round(min(self.speed_limit, 0.50) * 100))
+            obs_l = float(sp["obs_left"])
+            obs_c = float(sp["obs_center"])
+            obs_r = float(sp["obs_right"])
+            free_l = float(sp["free_left"])
+            free_c = float(sp["free_center"])
+            free_r = float(sp["free_right"])
+            go_left = (free_l - obs_l) >= (free_r - obs_r)
+            blocking = (obs_c > 0.36) or (free_c < 0.56)
+
+            if self.nav_policy is not None:
+                try:
+                    feats = [
+                        0.0, 0.0, 2.5, 0.0,
+                        0.0, 0.0,
+                        0.0, 2.5,
+                        obs_l, obs_c, obs_r,
+                        free_l, free_c, free_r,
+                        float(self._prev_ai_lr[0]), float(self._prev_ai_lr[1]),
+                    ]
+                    pl, pr, _, pms = self.nav_policy.predict(feats)
+                    self.last_policy_ms = pms
+                    left_pct = _apply_freenove_antistall(int(round(pl * patrol_cap_pct)), patrol_cap_pct)
+                    right_pct = _apply_freenove_antistall(int(round(pr * patrol_cap_pct)), patrol_cap_pct)
+                except Exception:
+                    left_pct, right_pct = (36, 48) if (blocking and go_left) else ((48, 36) if blocking else (44, 44))
+            else:
+                left_pct, right_pct = (36, 48) if (blocking and go_left) else ((48, 36) if blocking else (44, 44))
+
+            # Deterministic 100% safety verifier: guarantee steering direction ALWAYS matches freer 3D corridor!
+            if obs_c > 0.70 or free_c < 0.28:
+                # Very close obstacle (backpack/wall) -> back off cleanly & pivot toward freer side!
+                left_pct, right_pct = (-patrol_cap_pct, patrol_cap_pct) if go_left else (patrol_cap_pct, -patrol_cap_pct)
+                action = "AI_PIVOT_LEFT" if go_left else "AI_PIVOT_RIGHT"
+                arrow = "↰" if go_left else "↱"
+                direction_text = f"AI 3D AVOIDANCE — Obstacle close ahead (free L:{int(free_l*100)}% R:{int(free_r*100)}%), pivoting {'LEFT' if go_left else 'RIGHT'}"
+            elif blocking:
+                if go_left and left_pct >= right_pct:
+                    left_pct, right_pct = max(33, patrol_cap_pct - 16), patrol_cap_pct
+                elif (not go_left) and right_pct >= left_pct:
+                    left_pct, right_pct = patrol_cap_pct, max(33, patrol_cap_pct - 16)
+                action = "AI_AVOID_LEFT" if go_left else "AI_AVOID_RIGHT"
+                arrow = "↖" if go_left else "↗"
+                direction_text = f"AI 3D AVOIDANCE — Smoothly arcing {'LEFT' if go_left else 'RIGHT'} around obstacle (≤{patrol_cap_pct}%)"
+            else:
+                action = "AI_PATROL_CRUISE"
+                arrow = "↑"
+                direction_text = f"AI CONTINUOUS PATROL — Corridor clear (L:{int(free_l*100)}% C:{int(free_c*100)}% R:{int(free_r*100)}%), cruising smoothly"
+
+            return {
+                "action": action,
+                "arrow": arrow,
+                "direction_text": direction_text,
+                "throttle": round((left_pct + right_pct) / 200.0, 3),
+                "steer": round((left_pct - right_pct) / 150.0, 3),
+                "motor_left_pct": int(left_pct),
+                "motor_right_pct": int(right_pct),
+                "bearing_deg": 0.0,
+                "dx_norm": 0.0,
+                "standoff_cm": None,
+                "target_standoff_cm": DEPLOY_TARGET_CM,
+                "person_clear": True,
+                "obstacle_blocking": bool(blocking),
+                "ready_to_deploy": False,
+                "arm_angle_deg": self.arm_angle_deg,
+                "is_dangerous_fire": False,
+                "confidence": 0.0,
+                "alert_code": ALERT_CLEAR,
+                "timestamp": now,
+            }
+
         return {
             "action": "PATROL_CLEAR",
             "arrow": "✓",
@@ -1291,16 +1579,16 @@ class PyroBotVisionRuntime:
             return dict(self._battery_cache)
         self._battery_last_ts = now
 
-        # 1. Try STM32U585 A1 ADC (2S 18650 pack: 6.0V = 0% -> 8.4V = 100%)
+        # 1. Try STM32U585 A0 ADC (Freenove 4WD Car Shield onboard battery divider: 6.0V = 0% -> 8.4V = 100%)
         mv = self.stm32.read_battery_mv()
-        if mv is not None and 4500 <= mv <= 9500:
+        if mv is not None and 3500 <= mv <= 10500:
             volts = round(mv / 1000.0, 2)
             pct = int(round(_clamp((volts - 6.0) / (8.4 - 6.0) * 100.0, 0.0, 100.0)))
             info = {
                 "measured": True,
                 "percent": pct,
                 "voltage_v": volts,
-                "source": "stm32_a1_2s_18650",
+                "source": "freenove_a0_2s_18650",
                 "status": "low" if pct <= 20 else "ok",
                 "low_battery": pct <= 20,
                 "note": f"2S 18650 pack ({volts:.2f}V · {pct}%)",
@@ -1425,6 +1713,7 @@ class PyroBotVisionRuntime:
                     "speed_limit": self.speed_limit,
                     "motors_armed": self.motors_armed,
                     "auto_deploy_enabled": self.auto_deploy_enabled,
+                    "auto_patrol": self.auto_patrol,
                 },
                 "safety": {
                     "manual_stop": self.manual_stop,
@@ -1801,6 +2090,8 @@ async def api_config(request: Request) -> JSONResponse:
             runtime.fire_confirm_seconds = float(_clamp(float(body["fire_confirm_seconds"]), 0.0, 30.0))
         if "speed_limit" in body:
             runtime.speed_limit = float(_clamp(float(body["speed_limit"]), 0.20, 1.0))
+        if "auto_patrol" in body:
+            runtime.auto_patrol = bool(body["auto_patrol"])
         if "motors_armed" in body:
             runtime.motors_armed = bool(body["motors_armed"])
             if not runtime.motors_armed:

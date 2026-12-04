@@ -79,6 +79,7 @@ type UnoQStatus = {
     speed_limit: number;
     motors_armed: boolean;
     auto_deploy_enabled: boolean;
+    auto_patrol?: boolean;
   };
   safety: {
     manual_stop: boolean;
@@ -917,6 +918,15 @@ export function UnoQStudio() {
                     onChange={(e) => postApi("/api/config", { auto_deploy_enabled: e.target.checked })}
                   />
                   <span>Autonomous 180° fire-blanket deploy when centered (&ge;80%)</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cfg?.auto_patrol)}
+                    disabled={!online || busyAction}
+                    onChange={(e) => postApi("/api/config", { auto_patrol: e.target.checked })}
+                  />
+                  <span>AI Autonomous Patrol &amp; Obstacle Avoidance (&le;50% speed)</span>
                 </label>
               </div>
             </div>
