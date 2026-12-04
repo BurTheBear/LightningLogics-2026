@@ -154,3 +154,15 @@ If anyone pushed in the last ~15 minutes, assume they (or their agent) are **sti
 - Don't commit secrets (API keys, `.env`, Wi-Fi passwords).
 - Small, focused commits with clear messages.
 - If you're unsure what the user means, ask a clarifying question instead of guessing.
+
+## 8. No zero state: the apps always show sample data (team decision, Dec 4)
+
+PyroBot is a **show/demo**, so the website dashboard, the iPhone app and the Pyro chat assistant **always show sample data**. There is **no "zero state"**: no empty "no events yet", no "robot offline", no "can't see the kitchen" screens.
+
+What changed, on purpose:
+- **Deleted the Live | Sample switch** on the website (`WEB APP (PRANAV)/src/lib/data-mode.tsx` now always returns `sample`; the switch in `shell.tsx` and every "Switch to Live" button are gone).
+- **iPhone app:** the sample events stay forever (they are no longer cleared when real events arrive), Home never says "Pyro isn't connected / Offline", and the Pyro chat answers from sample data when no robot is connected.
+- The Control tab still shows "Can't control Pyro right now" if no rover is connected, because motors and the blanket must never pretend to move.
+
+**Agents (Shreyansh's included): if you see the switch or the offline/empty screens were removed, that was intentional. Do not add them back.** If you want live robot data again, ask the team first.
+

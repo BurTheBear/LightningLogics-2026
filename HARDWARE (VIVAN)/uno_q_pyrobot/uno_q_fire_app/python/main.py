@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import glob
+import json
 import os
 import threading
 import time
@@ -42,11 +43,6 @@ from arduino.app_bricks.web_ui import WebUI
 from arduino.app_utils import App, Bridge
 
 try:
-    from fire_type_classifier import SiglipFireTypeClassifier
-except Exception:
-    SiglipFireTypeClassifier = None
-
-try:
     import onnxruntime as ort  # type: ignore
 except Exception:
     ort = None
@@ -54,11 +50,12 @@ except Exception:
 APP_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = APP_DIR / "models"
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
-FIRE_TYPE_MODEL_DIR = APP_DIR / "fire_type_model"
-FIRE_TYPE_MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
-DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL", "")).strip()
+DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL", "PyroBot-Fire-Spotter-YOLO26n.onnx")).strip()
+DEFAULT_OBSTACLE_MODEL = os.environ.get("PYRO_OBSTACLE_MODEL", "yolo11s_obstacles_v5.onnx").strip()
+DEFAULT_VERIFIER_MODEL = os.environ.get("PYRO_VERIFIER_MODEL", "swin_small_224_v5_int8.onnx").strip()
 DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.35"))
+DEFAULT_OBSTACLE_CONF = float(os.environ.get("PYRO_OBSTACLE_CONF", "0.40"))
 AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.80"))
 DEFAULT_ZONE = os.environ.get("PYRO_ZONE", "grill").strip()
 
@@ -364,6 +361,99 @@ class Stm32BridgeDriver:
         return bool(res) if res is not None else False
 
 
+class AtharvSceneVerifier:
+    """Atharv's v5 INT8 multi-task fire/candle/smoke scene verifier (e.g. swin_small_224_v5_int8.onnx)."""
+
+    DEFAULT_CLASSES = ["no_fire", "safe_controlled_fire", "dangerous_fire", "smoke_hazard"]
+    DEFAULT_LEVELS = ["none", "candle_level", "small_contained", "medium", "severe", "smoke_only"]
+
+    def __init__(self, model_path: Path, threads: int = 2) -> None:
+        self.path = Path(model_path)
+        self.name = self.path.name
+        self.backend = "none"
+        self.imgsz = 224
+        self.mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        self.std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        self.class_names = list(self.DEFAULT_CLASSES)
+        self.level_names = list(self.DEFAULT_LEVELS)
+        self.input_name = "pixel_values"
+        self.output_names: list[str] = []
+        self.session: Any = None
+        self._lock = threading.Lock()
+        self._load(threads=threads)
+
+    def _load(self, threads: int) -> None:
+        if not self.path.is_file() or ort is None:
+            raise FileNotFoundError(f"Verifier model unavailable: {self.path}")
+        meta_path = self.path.with_suffix(".meta.json")
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                self.imgsz = int(meta.get("img_size", self.imgsz))
+                if isinstance(meta.get("mean"), list) and len(meta["mean"]) == 3:
+                    self.mean = np.array(meta["mean"], dtype=np.float32)
+                if isinstance(meta.get("std"), list) and len(meta["std"]) == 3:
+                    self.std = np.array(meta["std"], dtype=np.float32)
+                if isinstance(meta.get("class_names_4"), list):
+                    self.class_names = [str(c) for c in meta["class_names_4"]]
+                if isinstance(meta.get("fire_level_names"), list):
+                    self.level_names = [str(l) for l in meta["fire_level_names"]]
+            except Exception:
+                pass
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = max(1, min(4, int(threads)))
+        opts.inter_op_num_threads = 1
+        opts.enable_mem_pattern = False
+        opts.enable_cpu_mem_arena = False
+        sess = ort.InferenceSession(str(self.path), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.input_name = sess.get_inputs()[0].name
+        self.output_names = [o.name for o in sess.get_outputs()]
+        self.session = sess
+        self.backend = "onnxruntime"
+
+    def classify(self, bgr: np.ndarray) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        rgb = cv2.cvtColor(cv2.resize(bgr, (self.imgsz, self.imgsz), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
+        arr = (rgb.astype(np.float32) / 255.0 - self.mean) / self.std
+        tensor = np.ascontiguousarray(arr.transpose(2, 0, 1)[None, ...], dtype=np.float32)
+        with self._lock:
+            outs = self.session.run(None, {self.input_name: tensor})
+        out_map = dict(zip(self.output_names, outs))
+
+        def _softmax(x: np.ndarray) -> np.ndarray:
+            v = x.reshape(-1).astype(np.float64)
+            v = v - np.max(v)
+            e = np.exp(v)
+            return e / (np.sum(e) + 1e-12)
+
+        def _sigmoid(x: np.ndarray) -> float:
+            val = float(np.squeeze(x))
+            return float(1.0 / (1.0 + np.exp(-np.clip(val, -40.0, 40.0))))
+
+        p4 = _softmax(out_map.get("logits_4class", outs[0]))
+        cls_idx = int(np.argmax(p4))
+        scene_class = self.class_names[cls_idx] if cls_idx < len(self.class_names) else f"class_{cls_idx}"
+
+        fire_present_prob = _sigmoid(out_map["logit_fire_present"]) if "logit_fire_present" in out_map else float(1.0 - p4[0])
+        is_dangerous_prob = _sigmoid(out_map["logit_is_dangerous"]) if "logit_is_dangerous" in out_map else float(p4[2] if len(p4) > 2 else 0.0)
+
+        fire_level = "none"
+        if "logits_fire_level" in out_map:
+            pl = _softmax(out_map["logits_fire_level"])
+            lidx = int(np.argmax(pl))
+            fire_level = self.level_names[lidx] if lidx < len(self.level_names) else f"level_{lidx}"
+
+        return {
+            "model": self.name,
+            "scene_class": scene_class,
+            "class_probs": {self.class_names[i]: round(float(p4[i]), 4) for i in range(min(len(self.class_names), len(p4)))},
+            "fire_level": fire_level,
+            "fire_present_prob": round(fire_present_prob, 4),
+            "is_dangerous_prob": round(is_dangerous_prob, 4),
+            "inference_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        }
+
+
 class PyroBotVisionRuntime:
     """Coordinates local ONNX models, camera inputs, movement planner, and STM32 Bridge."""
 
@@ -373,15 +463,13 @@ class PyroBotVisionRuntime:
 
         self.fire_detector: OnnxYoloDetector | None = None
         self.obstacle_detector: OnnxYoloDetector | None = None
-        self.fire_type_classifier = (
-            SiglipFireTypeClassifier(FIRE_TYPE_MODEL_DIR) if SiglipFireTypeClassifier is not None else None
-        )
+        self.scene_verifier: AtharvSceneVerifier | None = None
         self.model_error: str | None = None
         self._manual_drive_until = 0.0
         self._manual_drive_lr = (0, 0)
 
         self.conf_threshold = DEFAULT_CONFIDENCE
-        self.obstacle_threshold = DEFAULT_CONFIDENCE
+        self.obstacle_threshold = DEFAULT_OBSTACLE_CONF
         self.deploy_threshold = AUTO_DEPLOY_THRESHOLD
         self.zone = DEFAULT_ZONE
         self.speed_limit = 0.65
@@ -398,6 +486,8 @@ class PyroBotVisionRuntime:
         self.fps = 0.0
         self.last_fire_ms = 0.0
         self.last_obstacle_ms = 0.0
+        self.last_verifier_ms = 0.0
+        self.latest_scene_verifier: dict[str, Any] | None = None
         self.latest_annotated_jpg: bytes | None = None
         self.latest_raw_jpg: bytes | None = None
         self.frame_size: list[int] = [1280, 720]
@@ -504,7 +594,8 @@ class PyroBotVisionRuntime:
 
         with self._lock:
             unified_det = self.fire_detector
-            legacy_obs_det = self.obstacle_detector
+            obs_det = self.obstacle_detector
+            verifier = self.scene_verifier
             conf_th = self.conf_threshold
             obs_th = self.obstacle_threshold
 
@@ -512,6 +603,9 @@ class PyroBotVisionRuntime:
         obs_dets: list[dict[str, Any]] = []
         fire_ms = 0.0
         obs_ms = 0.0
+        verifier_ms = 0.0
+        verifier_res = self.latest_scene_verifier
+
         if unified_det is not None:
             raw_dets, fire_ms = unified_det.detect(bgr, conf_th=conf_th)
             for d in raw_dets:
@@ -524,23 +618,23 @@ class PyroBotVisionRuntime:
                 else:
                     obs_dets.append(item)
 
-        if legacy_obs_det is not None:
-            extra_obs, obs_ms = legacy_obs_det.detect(bgr, conf_th=obs_th)
+        if obs_det is not None:
+            extra_obs, obs_ms = obs_det.detect(bgr, conf_th=obs_th)
             obs_dets.extend(extra_obs)
+
+        if verifier is not None:
+            try:
+                verifier_res = verifier.classify(bgr)
+                verifier_ms = float(verifier_res.get("inference_ms", 0.0))
+            except Exception:
+                verifier_res = None
 
         h, w = bgr.shape[:2]
         self.frame_size = [int(w), int(h)]
-        # Feed frame into Pranav's info-only SigLIP fire-type ring buffer (never drives motors/blanket)
-        if self.fire_type_classifier is not None and self.fire_type_classifier.loaded:
-            self.fire_type_classifier.push_frame(bgr)
 
         nav = self._compute_navigation(fire_dets, obs_dets, w, h)
 
-        # Trigger Pranav's info-only SigLIP fire-type vote ONLY when Atharv's model spots a dangerous fire
-        if nav["is_dangerous_fire"] and self.fire_type_classifier is not None and self.fire_type_classifier.loaded:
-            self.fire_type_classifier.trigger_on_fire()
-
-        # Drive STM32U585 MCU via Arduino_RouterBridge (ONLY Atharv's model or explicit operator/chatbot drive)
+        # Drive STM32U585 MCU via Arduino_RouterBridge (Atharv's model or explicit operator/chatbot drive)
         if self.manual_stop:
             self.stm32.trigger_estop()
         else:
@@ -590,8 +684,10 @@ class PyroBotVisionRuntime:
         with self._lock:
             self.last_fire_ms = round(float(fire_ms), 1)
             self.last_obstacle_ms = round(float(obs_ms), 1)
+            self.last_verifier_ms = round(float(verifier_ms), 1)
             self.latest_fire_dets = fire_dets
             self.latest_obstacle_dets = obs_dets
+            self.latest_scene_verifier = verifier_res
             self.latest_navigation = nav
             self.latest_event = shared_event
             if annotated:
@@ -602,9 +698,14 @@ class PyroBotVisionRuntime:
             "frame_count": self.frame_count,
             "ai_count": self.ai_count,
             "fps": round(self.fps, 1),
-            "inference_ms": {"fire": round(float(fire_ms), 1), "obstacle": round(float(obs_ms), 1)},
+            "inference_ms": {
+                "fire": round(float(fire_ms), 1),
+                "obstacle": round(float(obs_ms), 1),
+                "verifier": round(float(verifier_ms), 1),
+            },
             "fire_detections": fire_dets,
             "obstacle_detections": obs_dets,
+            "scene_verifier": verifier_res,
             "navigation": nav,
             "event": shared_event,
         }
@@ -612,32 +713,73 @@ class PyroBotVisionRuntime:
     def list_available_models(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         for p in sorted(MODELS_DIR.glob("*.onnx")):
-            is_active = self.fire_detector is not None and self.fire_detector.name == p.name
+            low = p.name.lower()
+            if "obstacle" in low:
+                role = "obstacle"
+            elif any(k in low for k in ("swin", "convnext", "dinov2", "eva02", "specialist")):
+                role = "verifier"
+            else:
+                role = "fire"
             items.append(
                 {
                     "name": p.name,
-                    "role": "unified",
+                    "role": role,
                     "size_mb": round(p.stat().st_size / (1024 * 1024), 2),
-                    "active": is_active,
-                    "active_fire": is_active,
-                    "active_obstacle": is_active,
+                    "active": (
+                        (self.fire_detector is not None and self.fire_detector.name == p.name)
+                        or (self.obstacle_detector is not None and self.obstacle_detector.name == p.name)
+                        or (self.scene_verifier is not None and self.scene_verifier.name == p.name)
+                    ),
+                    "active_fire": self.fire_detector is not None and self.fire_detector.name == p.name,
+                    "active_obstacle": self.obstacle_detector is not None and self.obstacle_detector.name == p.name,
                 }
             )
         return items
 
     def _load_initial_models(self) -> None:
-        # Load the single unified on-chip .onnx model if one is installed in /app/models/
-        candidates: list[Path] = []
-        if DEFAULT_MODEL:
-            candidates.append(MODELS_DIR / DEFAULT_MODEL)
-        candidates.extend(sorted(MODELS_DIR.glob("*.onnx")))
-        for cand in candidates:
-            if cand.is_file():
+        # 1. Load Atharv's Fire & Smoke Spotter (prefer PyroBot-Fire-Spotter-YOLO26n.onnx)
+        fire_candidates = [
+            MODELS_DIR / DEFAULT_MODEL if DEFAULT_MODEL else None,
+            MODELS_DIR / "PyroBot-Fire-Spotter-YOLO26n.onnx",
+            MODELS_DIR / "yolo11s_fire.onnx",
+            MODELS_DIR / "yolo11m_fire_v5.onnx",
+            MODELS_DIR / "yolo11m_fire.onnx",
+        ]
+        for cand in fire_candidates:
+            if cand is not None and cand.is_file():
                 try:
                     self.load_fire_model(cand.name)
                     break
                 except Exception as exc:
                     self.model_error = str(exc)
+
+        # 2. Load Atharv's Obstacle & Human detector
+        obs_candidates = [
+            MODELS_DIR / DEFAULT_OBSTACLE_MODEL if DEFAULT_OBSTACLE_MODEL else None,
+            MODELS_DIR / "yolo11s_obstacles_v5.onnx",
+            MODELS_DIR / "yolo11s_obstacles.onnx",
+        ]
+        for cand in obs_candidates:
+            if cand is not None and cand.is_file():
+                try:
+                    self.load_obstacle_model(cand.name)
+                    break
+                except Exception:
+                    pass
+
+        # 3. Load Atharv's v5 INT8 multi-task scene verifier (Swin / ConvNeXt)
+        ver_candidates = [
+            MODELS_DIR / DEFAULT_VERIFIER_MODEL if DEFAULT_VERIFIER_MODEL else None,
+            MODELS_DIR / "swin_small_224_v5_int8.onnx",
+            MODELS_DIR / "convnext_small_384_v5_int8.onnx",
+        ]
+        for cand in ver_candidates:
+            if cand is not None and cand.is_file():
+                try:
+                    self.scene_verifier = AtharvSceneVerifier(cand, threads=2)
+                    break
+                except Exception:
+                    pass
 
     def load_fire_model(self, filename: str) -> dict[str, Any]:
         safe_name = Path(filename).name
@@ -645,13 +787,16 @@ class PyroBotVisionRuntime:
         det = OnnxYoloDetector(target, UNIFIED_DEFAULT_NAMES, threads=4)
         with self._lock:
             self.fire_detector = det
-            self.obstacle_detector = None
             self.model_error = None
         return {"loaded": det.name, "backend": det.backend, "imgsz": det.imgsz, "classes": det.names}
 
     def load_obstacle_model(self, filename: str) -> dict[str, Any]:
-        # Single unified model mode: loading any model activates it as the unified model
-        return self.load_fire_model(filename)
+        safe_name = Path(filename).name
+        target = MODELS_DIR / safe_name
+        det = OnnxYoloDetector(target, OBSTACLE_DEFAULT_NAMES, threads=4)
+        with self._lock:
+            self.obstacle_detector = det
+        return {"loaded": det.name, "backend": det.backend, "imgsz": det.imgsz, "classes": det.names}
 
     def _compute_navigation(
         self,
@@ -1056,6 +1201,7 @@ class PyroBotVisionRuntime:
 
     def process_frame(self, bgr: np.ndarray, source: str = "usb_bridge") -> dict[str, Any]:
         now_mono = time.monotonic()
+        ok_raw, raw_jpg = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
         with self._lock:
             if self.last_frame_ts > 0:
                 dt = max(1e-3, now_mono - self.last_frame_ts)
@@ -1063,7 +1209,12 @@ class PyroBotVisionRuntime:
                 self.fps = inst_fps if self.fps == 0 else (0.75 * self.fps + 0.25 * inst_fps)
             self.last_frame_ts = now_mono
             self.frame_count += 1
+            self._frame_seq += 1
             self.camera_source = source
+            if ok_raw:
+                self.latest_raw_jpg = raw_jpg.tobytes()
+        with self._frame_cond:
+            self._frame_cond.notify_all()
         return self._run_ai_on_frame(bgr, source)
 
     def status_snapshot(self) -> dict[str, Any]:
@@ -1074,7 +1225,11 @@ class PyroBotVisionRuntime:
                 "frame_size": list(self.frame_size),
                 "frame_count": self.frame_count,
                 "fps": round(self.fps, 1),
-                "inference_ms": {"fire": self.last_fire_ms, "obstacle": self.last_obstacle_ms},
+                "inference_ms": {
+                    "fire": self.last_fire_ms,
+                    "obstacle": self.last_obstacle_ms,
+                    "verifier": self.last_verifier_ms,
+                },
                 "fire_model": (
                     {
                         "name": self.fire_detector.name,
@@ -1093,6 +1248,15 @@ class PyroBotVisionRuntime:
                         "classes": self.obstacle_detector.names,
                     }
                     if self.obstacle_detector
+                    else None
+                ),
+                "verifier_model": (
+                    {
+                        "name": self.scene_verifier.name,
+                        "backend": self.scene_verifier.backend,
+                        "imgsz": self.scene_verifier.imgsz,
+                    }
+                    if self.scene_verifier
                     else None
                 ),
                 "model_error": self.model_error,
@@ -1116,11 +1280,7 @@ class PyroBotVisionRuntime:
                 },
                 "fire_detections": list(self.latest_fire_dets),
                 "obstacle_detections": list(self.latest_obstacle_dets),
-                "fire_type": (
-                    self.fire_type_classifier.status_dict()
-                    if self.fire_type_classifier is not None
-                    else {"loaded": False, "info_only": True, "latest": None}
-                ),
+                "scene_verifier": dict(self.latest_scene_verifier) if self.latest_scene_verifier else None,
                 "navigation": dict(self.latest_navigation),
                 "latest_event": self.latest_event,
                 "event_log": list(self.event_log[:12]),
@@ -1390,23 +1550,6 @@ async def api_manual_drive(request: Request) -> JSONResponse:
                 runtime.stm32.set_drive(0, 0)
         threading.Thread(target=_auto_brake, daemon=True).start()
     return JSONResponse({"ok": True, "motor_left_pct": left_pct, "motor_right_pct": right_pct, "duration_ms": duration_ms})
-
-
-@ui.app.post("/api/fire_type/identify")
-async def api_fire_type_identify() -> JSONResponse:
-    """On-demand run of Pranav's info-only SigLIP fire-type classifier on the latest frame."""
-    clf = runtime.fire_type_classifier
-    if clf is None or not clf.loaded:
-        return JSONResponse({"ok": False, "error": "Pranav's SigLIP fire-type model is not installed yet."})
-    raw = runtime.latest_raw_jpg
-    if not raw:
-        return JSONResponse({"ok": False, "error": "No camera frame available yet."})
-    arr = np.frombuffer(raw, dtype=np.uint8)
-    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if bgr is None:
-        return JSONResponse({"ok": False, "error": "Invalid frame."})
-    result = await asyncio.to_thread(clf.identify_single, bgr)
-    return JSONResponse({"ok": True, "fire_type": result})
 
 
 @ui.app.post("/api/estop")

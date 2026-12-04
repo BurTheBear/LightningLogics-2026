@@ -36,11 +36,6 @@ struct EventsView: View {
                         }
                     }
 
-                    if store.incidents.contains(where: \.isSample) {
-                        Text("Sample events. Real ones appear once Pyro is connected.")
-                            .font(.footnote)
-                            .foregroundStyle(Color.ink3)
-                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)

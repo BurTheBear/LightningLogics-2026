@@ -70,9 +70,8 @@ All JSON text frames.
 | `confirm_token` | `ok`, `token` (valid 20 s, one use). |
 | `command_ack` | `cmd`, `ok`, `error`. Every command gets one. Show `error` to the user. |
 | `deadman_brake` | The server braked because drive messages stopped. |
-| `fire_type` | Optional AI guess of the fire type, sent once after a fire starts: `fireType` grease / electrical / oven_microwave / combustible / unknown, `agreement` (e.g. `"4/5"` frames agreed), `frames`, `model` (`"simulator"` with `--sim`), `timestamp`, `note` = `"AI guess, not verified"`. The last one is also in `status.fireType` (or `null`). Apps that don't know it ignore it. |
 
-> **`fire_type` is information only.** The server makes it from camera frames it already receives (no rover change needed). It never triggers, enables, gates or blocks `deploy_blanket`, drive, stop or e-stop. The rover deploys on its own fire confidence, not on the fire type. Details: `WEB APP (PRANAV)/hero-site/FIRE-TYPE.md`.
+> **On-chip AI stack (Arduino UNO Q).** Atharv's local on-chip AI models on the Arduino UNO Q handle real-time fire detection, candle/benign-flame immunity, smoke detection, fire danger level verification (`scene_verifier`), human/obstacle safety holds (`obstacle_detections`), and autonomous movement guidance. Direct UNO Q `/api/status` responses surface these live readings to both the web dashboard and iOS app.
 
 ## 6. Rover requirements (what the robot code must do)
 

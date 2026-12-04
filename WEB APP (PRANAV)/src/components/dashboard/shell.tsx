@@ -27,17 +27,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <div className="app-cool flex h-svh flex-col bg-app p-2 pt-2">
       <div className="mb-2 flex flex-col gap-2 rounded-xl border border-banner-line bg-banner px-4 py-2.5 text-[14px] text-ink sm:ml-12 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
         <p>
-          You&apos;re in the demo dashboard as{" "}
+          Signed in as{" "}
           <span className="font-semibold">
             {user.firstName} ({user.role}
             {user.station !== "all" && ` · ${stationName(user.station)}`})
           </span>
-          . Switch people from your avatar.{" "}
+          .{" "}
           <RobotModePill className="ml-1 align-middle" />
         </p>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <GlobalEstop />
-          <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">Exit demo</Link>
+          <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">Exit</Link>
         </div>
       </div>
 

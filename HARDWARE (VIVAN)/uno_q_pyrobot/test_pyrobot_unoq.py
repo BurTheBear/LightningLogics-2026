@@ -658,25 +658,43 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
 class TestUnoQBridgeUtilities(unittest.TestCase):
     """Verify helper logic in `pyrobot_unoq_bridge.py` without touching hardware."""
 
-    def test_default_model_paths_are_optional_until_atharv_model(self) -> None:
-        self.assertIsNone(bridge_mod.DEFAULT_FIRE_MODEL)
-        self.assertIsNone(bridge_mod.DEFAULT_OBSTACLE_MODEL)
+    def test_default_atharv_model_paths_exist_on_d_drive(self) -> None:
+        self.assertTrue(bridge_mod.DEFAULT_FIRE_MODEL.is_file())
+        self.assertEqual(bridge_mod.DEFAULT_FIRE_MODEL.name, "PyroBot-Fire-Spotter-YOLO26n.onnx")
+        self.assertTrue(bridge_mod.DEFAULT_OBSTACLE_MODEL.is_file())
+        self.assertTrue(bridge_mod.DEFAULT_VERIFIER_MODEL.is_file())
 
-    def test_pranav_siglip_fire_type_classifier_on_pan_fire(self) -> None:
-        sys.path.insert(0, str(SCRIPT_DIR / "uno_q_fire_app" / "python"))
-        import fire_type_classifier as ftc
+    def test_atharv_yolo26n_fire_spotter_on_pan_fire_and_clear(self) -> None:
+        det = unoq_main.OnnxYoloDetector(bridge_mod.DEFAULT_FIRE_MODEL, unoq_main.UNIFIED_DEFAULT_NAMES, threads=4)
+        self.assertEqual(det.imgsz, 416)
+        self.assertEqual(det.names, {0: "smoke", 1: "fire"})
 
-        bundle = Path(r"D:\pyrobot-work\tmp\siglip_fire_type\unoq_bundle")
-        self.assertTrue((bundle / "vision_model_quantized.onnx").is_file())
-        self.assertTrue((bundle / "fire_type_embeddings.npz").is_file())
-        clf = ftc.SiglipFireTypeClassifier(bundle)
-        self.assertTrue(clf.loaded, f"SigLIP failed to load: {clf.load_error}")
-        img = cv2.imread(str(PAN_FIRE_JPG))
-        self.assertIsNotNone(img)
-        res = clf.identify_single(img)
-        self.assertEqual(res["fireType"], "grease")
-        self.assertEqual(res["note"], "AI guess, not verified")
-        self.assertTrue(res["info_only"])
+        img_fire = cv2.imread(str(PAN_FIRE_JPG))
+        self.assertIsNotNone(img_fire)
+        dets, ms = det.detect(img_fire, conf_th=0.35)
+        self.assertGreater(len(dets), 0)
+        self.assertTrue(any(d["label"] == "fire" and d["confidence"] >= 0.60 for d in dets), f"Expected high-conf fire: {dets}")
+        self.assertGreater(ms, 0.0)
+
+        clear_img = cv2.imread(str(REPO_ROOT / "WEB APP (PRANAV)" / "public" / "images" / "demo-app.jpg"))
+        clear_dets, _ = det.detect(clear_img, conf_th=0.35)
+        self.assertFalse(any(d["label"] == "fire" for d in clear_dets), f"Unexpected fire on clear image: {clear_dets}")
+
+    def test_atharv_v5_scene_verifier_on_pan_fire_and_clear_frame(self) -> None:
+        verifier = unoq_main.AtharvSceneVerifier(bridge_mod.DEFAULT_VERIFIER_MODEL, threads=2)
+        img_fire = cv2.imread(str(PAN_FIRE_JPG))
+        self.assertIsNotNone(img_fire)
+        res_fire = verifier.classify(img_fire)
+        self.assertEqual(res_fire["scene_class"], "dangerous_fire")
+        self.assertGreater(res_fire["fire_present_prob"], 0.85)
+        self.assertGreater(res_fire["is_dangerous_prob"], 0.80)
+        self.assertIn(res_fire["fire_level"], {"small_contained", "medium", "severe"})
+
+        clear_img_path = REPO_ROOT / "WEB APP (PRANAV)" / "public" / "images" / "demo-app.jpg"
+        clear_img = cv2.imread(str(clear_img_path)) if clear_img_path.is_file() else np.full((480, 640, 3), (30, 80, 160), dtype=np.uint8)
+        res_clear = verifier.classify(clear_img)
+        self.assertEqual(res_clear["scene_class"], "no_fire")
+        self.assertLess(res_clear["is_dangerous_prob"], 0.25)
 
     def test_select_webcam_prefers_logitech_usb_over_integrated(self) -> None:
         fake_cams = [(0, "Integrated Camera"), (1, "Logitech Webcam C925e")]

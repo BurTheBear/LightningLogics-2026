@@ -79,13 +79,12 @@ final class FireNotifier: NSObject, UNUserNotificationCenterDelegate {
         Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
     }
 
-    func postFire(confidence: Double?, fireType: String?) {
+    func postFire(confidence: Double?) {
         let content = UNMutableNotificationContent()
         content.title = "🔥 FIRE"
         var body = "Pyro sees a fire in the kitchen"
         if let confidence { body += " (\(Int(confidence.rounded()))% sure)" }
         body += "."
-        if let fireType { body += " AI guess: \(fireType)." }
         content.body = body + " Tap to see the camera."
         content.sound = .default
         content.interruptionLevel = .timeSensitive
@@ -192,11 +191,6 @@ struct FireAlertView: View {
 
     private var contacts: EmergencyContacts { store.emergencyContacts }
 
-    private var fireTypeText: String? {
-        guard let code = store.incidents.first(where: { $0.isDetection })?.fireType else { return nil }
-        return FireTypeGuess.label(code)
-    }
-
     var body: some View {
         ZStack {
             Color.night.ignoresSafeArea()
@@ -256,7 +250,6 @@ struct FireAlertView: View {
     private var summary: String {
         var parts = ["Pyro sees a fire in the kitchen"]
         if let c = store.confidence { parts.append("\(Int(c.rounded()))% sure") }
-        if let t = fireTypeText { parts.append("AI guess: \(t)") }
         return parts.joined(separator: " · ")
     }
 
@@ -265,7 +258,6 @@ struct FireAlertView: View {
         var text = "🔥 PyroBot FIRE ALERT (\(time)): Pyro sees a fire in the kitchen"
         if let c = store.confidence { text += " (\(Int(c.rounded()))% sure)" }
         text += "."
-        if let t = fireTypeText { text += " AI guess: \(t)." }
         return text + " Camera picture attached. Check the PyroBot app."
     }
 

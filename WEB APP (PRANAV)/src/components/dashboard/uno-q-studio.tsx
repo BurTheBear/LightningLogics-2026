@@ -20,7 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { discoverUnoQUrl, saveUnoQUrl, type UnoQFireTypeStatus } from "@/lib/uno-q-live";
+import { discoverUnoQUrl, saveUnoQUrl, type UnoQSceneVerifier } from "@/lib/uno-q-live";
 
 type Detection = {
   class_id: number;
@@ -33,8 +33,9 @@ type Detection = {
 
 type ModelItem = {
   name: string;
-  role: "fire" | "obstacle";
+  role: "fire" | "obstacle" | "verifier";
   size_mb: number;
+  active?: boolean;
   active_fire: boolean;
   active_obstacle: boolean;
 };
@@ -45,9 +46,10 @@ type UnoQStatus = {
   frame_size?: [number, number];
   frame_count: number;
   fps: number;
-  inference_ms: { fire: number; obstacle: number };
+  inference_ms: { fire: number; obstacle: number; verifier?: number };
   fire_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
   obstacle_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
+  verifier_model?: { name: string; backend: string; imgsz: number } | null;
   model_error: string | null;
   available_models: ModelItem[];
   config: {
@@ -69,7 +71,7 @@ type UnoQStatus = {
   };
   fire_detections: Detection[];
   obstacle_detections: Detection[];
-  fire_type?: UnoQFireTypeStatus;
+  scene_verifier?: UnoQSceneVerifier | null;
   navigation: {
     action: string;
     arrow: string;
@@ -561,6 +563,13 @@ export function UnoQStudio() {
   const nav = status?.navigation;
   const safety = status?.safety;
   const cfg = status?.config;
+  const ver = status?.scene_verifier ?? null;
+  const verifierName = status?.verifier_model?.name ?? ver?.model ?? null;
+  const verifierMs = status?.inference_ms?.verifier ?? ver?.inference_ms ?? null;
+  const firePresentPct = ver ? Math.round(ver.fire_present_prob * 100) : null;
+  const dangerPct = ver ? Math.round(ver.is_dangerous_prob * 100) : null;
+  const fireDets = status?.fire_detections ?? [];
+  const obsDets = status?.obstacle_detections ?? [];
   const lPct = nav?.motor_left_pct ?? 0;
   const rPct = nav?.motor_right_pct ?? 0;
 
@@ -648,7 +657,15 @@ export function UnoQStudio() {
               </div>
               <span className="font-mono text-[12px] text-ink-2">
                 {(status?.fps ?? 0).toFixed(1)} FPS ·{" "}
-                {status?.fire_model ? `Fire ${status.inference_ms.fire} ms` : "Awaiting AI model"}
+                {status?.fire_model || status?.obstacle_model || verifierName
+                  ? [
+                      status?.fire_model ? `Fire ${status.inference_ms.fire} ms` : null,
+                      status?.obstacle_model ? `Obs ${status.inference_ms.obstacle} ms` : null,
+                      verifierName && verifierMs != null ? `v5 ${verifierMs} ms` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Awaiting AI models"}
               </span>
             </div>
 
@@ -663,12 +680,11 @@ export function UnoQStudio() {
                     className="h-full w-full object-contain"
                   />
                   <canvas ref={hudCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
-                  {hudMode === "optical" && status?.fire_type?.latest && (
-                    <div className="pointer-events-none absolute bottom-3 left-3 max-w-[85%] rounded-lg border border-ember/60 bg-[#02070a]/85 px-3 py-1.5 backdrop-blur-md">
-                      <div className="font-mono text-[11px] font-bold text-ember">
-                        FIRE TYPE (AI GUESS, NOT VERIFIED · INFO ONLY): {status.fire_type.latest.label.toUpperCase()} ({status.fire_type.latest.agreement})
+                  {hudMode === "optical" && ver && (
+                    <div className="pointer-events-none absolute bottom-3 left-3 max-w-[85%] rounded-lg border border-brand/60 bg-app/85 px-3 py-1.5 backdrop-blur-md">
+                      <div className="font-mono text-[11px] font-bold text-ink">
+                        ATHARV V5 VERIFIER: {ver.scene_class.toUpperCase()} · LEVEL {ver.fire_level.toUpperCase()} · DANGER {dangerPct}%
                       </div>
-                      <div className="mt-0.5 text-[11px] text-ink-2">{status.fire_type.latest.tip}</div>
                     </div>
                   )}
                 </>
@@ -684,28 +700,194 @@ export function UnoQStudio() {
               )}
             </div>
 
-            {/* Dual-model Optical Info Strip: Atharv's motion/blanket model + Pranav's info-only Fire-Type SigLIP */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-fill px-3 py-2 text-[12px]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-ink-2">
-                  Pranav Fire-Type ID (info only):{" "}
-                  <strong className="text-ink">
-                    {status?.fire_type?.latest
-                      ? `${status.fire_type.latest.label} (${status.fire_type.latest.agreement}) — ${status.fire_type.latest.note}`
-                      : status?.fire_type?.loaded
-                        ? "SigLIP installed · standing by"
-                        : "Not installed"}
-                  </strong>
+            {/* Active Atharv On-Chip Models */}
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <div className="rounded-xl border border-line bg-fill p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Fire Detector</span>
+                  <span
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      !status?.fire_model ? "bg-ink-3" : nav?.is_dangerous_fire ? "bg-ember" : "bg-brand",
+                    )}
+                  />
+                </div>
+                <p className="mt-1 truncate font-mono text-[12.5px] font-semibold text-ink">
+                  {status?.fire_model ? status.fire_model.name : "Not loaded"}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-ink-2">
+                  {status?.fire_model
+                    ? `${status.fire_model.imgsz}px · ${status.inference_ms.fire} ms`
+                    : "Awaiting fire .onnx"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-line bg-fill p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Obstacle / Human</span>
+                  <span
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      !status?.obstacle_model ? "bg-ink-3" : nav?.person_clear === false ? "bg-ember" : "bg-brand",
+                    )}
+                  />
+                </div>
+                <p className="mt-1 truncate font-mono text-[12.5px] font-semibold text-ink">
+                  {status?.obstacle_model ? status.obstacle_model.name : "Not loaded"}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-ink-2">
+                  {status?.obstacle_model
+                    ? `${status.obstacle_model.imgsz}px · ${status.inference_ms.obstacle} ms`
+                    : "Awaiting obstacle .onnx"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-line bg-fill p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">v5 Scene Verifier</span>
+                  <span
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      !verifierName ? "bg-ink-3" : (ver?.is_dangerous_prob ?? 0) >= 0.5 ? "bg-ember" : "bg-brand",
+                    )}
+                  />
+                </div>
+                <p className="mt-1 truncate font-mono text-[12.5px] font-semibold text-ink">
+                  {verifierName || "Not loaded"}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-ink-2">
+                  {verifierName
+                    ? `${status?.verifier_model?.imgsz ?? "—"}px · ${verifierMs != null ? `${verifierMs} ms` : "standby"}`
+                    : "Awaiting v5 verifier .onnx"}
+                </p>
+              </div>
+            </div>
+
+            {/* Live Atharv v5 Scene Verifier Telemetry */}
+            <div className="rounded-xl border border-line bg-fill p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11.5px] font-semibold uppercase tracking-wider text-ink-2">
+                  Atharv v5 Scene Verifier Metrics
+                </span>
+                <span className="font-mono text-[11.5px] text-ink-2">
+                  {ver ? `${ver.inference_ms} ms` : online ? "Awaiting frame" : "Offline"}
                 </span>
               </div>
-              <button
-                type="button"
-                disabled={!online || !status?.fire_type?.loaded || busyAction}
-                onClick={() => postApi("/api/fire_type/identify")}
-                className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] font-semibold text-ink hover:border-brand/60 disabled:opacity-40"
-              >
-                Identify Fire Type
-              </button>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                  <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Scene Class</span>
+                  <p className="mt-0.5 truncate font-mono text-[13px] font-semibold text-ink">
+                    {ver ? ver.scene_class : "—"}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                  <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Fire Level</span>
+                  <p
+                    className={cn(
+                      "mt-0.5 truncate font-mono text-[13px] font-semibold uppercase",
+                      ver && ver.is_dangerous_prob >= 0.5 ? "text-ember" : "text-brand",
+                    )}
+                  >
+                    {ver ? ver.fire_level : "—"}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                  <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Fire Present</span>
+                  <p className="mt-0.5 font-mono text-[13px] font-bold text-ink">
+                    {firePresentPct != null ? `${firePresentPct}%` : "—"}
+                  </p>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-fill">
+                    <div
+                      className="h-full w-full origin-left bg-brand transition-transform duration-150"
+                      style={{ transform: `scaleX(${ver ? Math.min(1, Math.max(0, ver.fire_present_prob)) : 0})` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                  <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Dangerous Prob</span>
+                  <p
+                    className={cn(
+                      "mt-0.5 font-mono text-[13px] font-bold",
+                      ver && ver.is_dangerous_prob >= 0.5 ? "text-ember" : "text-ink",
+                    )}
+                  >
+                    {dangerPct != null ? `${dangerPct}%` : "—"}
+                  </p>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-fill">
+                    <div
+                      className={cn(
+                        "h-full w-full origin-left transition-transform duration-150",
+                        ver && ver.is_dangerous_prob >= 0.5 ? "bg-ember" : "bg-brand",
+                      )}
+                      style={{ transform: `scaleX(${ver ? Math.min(1, Math.max(0, ver.is_dangerous_prob)) : 0})` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                  <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Inference</span>
+                  <p className="mt-0.5 font-mono text-[13px] font-bold text-ink">
+                    {ver ? `${ver.inference_ms} ms` : "—"}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Fire & Obstacle Detection Tags */}
+            <div className="flex flex-col gap-2 rounded-xl border border-line bg-fill p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-ink-2">Fire Tags:</span>
+                {fireDets.length > 0 ? (
+                  fireDets.map((fd, idx) => (
+                    <span
+                      key={`${fd.label}-${idx}`}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11.5px] font-semibold",
+                        fd.label === "dangerous_fire"
+                          ? "border-ember bg-ember-soft text-ember"
+                          : fd.label === "safe_candle_or_flame"
+                            ? "border-ok/40 bg-ok-soft text-ok"
+                            : "border-warn/40 bg-warn-soft text-warn",
+                      )}
+                    >
+                      {fd.label} {Math.round(fd.confidence * 100)}%
+                    </span>
+                  ))
+                ) : (
+                  <span className="inline-flex items-center rounded-full border border-line bg-app px-2.5 py-0.5 font-mono text-[11.5px] text-ink-2">
+                    No fire detections
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-ink-2">
+                  Obstacle / Human Tags:
+                </span>
+                {obsDets.length > 0 ? (
+                  obsDets.map((ob, idx) => (
+                    <span
+                      key={`${ob.label}-${idx}`}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11.5px] font-semibold",
+                        ob.label === "person"
+                          ? "border-warn/50 bg-warn-soft text-warn"
+                          : "border-brand/50 bg-brand/15 text-ink",
+                      )}
+                    >
+                      {ob.label} {Math.round(ob.confidence * 100)}%
+                    </span>
+                  ))
+                ) : (
+                  <span className="inline-flex items-center rounded-full border border-line bg-app px-2.5 py-0.5 font-mono text-[11.5px] text-ink-2">
+                    Path clear (no humans or obstacles)
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -868,54 +1050,77 @@ export function UnoQStudio() {
               </button>
             </div>
 
-            <div className="rounded-xl border border-line bg-fill p-3 text-[12.5px]">
-              <div className="flex items-center justify-between">
-                <span className="text-ink-2">Unified On-Chip AI Model</span>
-                <span className="font-mono font-semibold text-ink">
-                  {status?.fire_model ? `${status.fire_model.name} (${status.fire_model.imgsz}px)` : "None (awaiting Atharv's unified .onnx model)"}
+            <div className="space-y-1.5 rounded-xl border border-line bg-fill p-3 text-[12.5px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-2">Fire Detector</span>
+                <span className="truncate font-mono font-semibold text-ink">
+                  {status?.fire_model ? `${status.fire_model.name} (${status.fire_model.imgsz}px)` : "Not loaded"}
                 </span>
               </div>
-              <p className="mt-1.5 text-[11.5px] text-ink-2">
-                Single on-chip model handles fire, candle immunity, smoke, humans &amp; obstacles in one pass.
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-2">Obstacle / Human Detector</span>
+                <span className="truncate font-mono font-semibold text-ink">
+                  {status?.obstacle_model ? `${status.obstacle_model.name} (${status.obstacle_model.imgsz}px)` : "Not loaded"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-2">v5 Scene Verifier</span>
+                <span className="truncate font-mono font-semibold text-ink">
+                  {verifierName
+                    ? `${verifierName}${status?.verifier_model?.imgsz ? ` (${status.verifier_model.imgsz}px)` : ""}`
+                    : "Not loaded"}
+                </span>
+              </div>
             </div>
 
             {/* Installed models on UNO Q */}
             {(status?.available_models?.length ?? 0) > 0 && (
               <div className="flex flex-col gap-2">
-                {status!.available_models.map((m) => (
-                  <div key={m.name} className="flex items-center justify-between rounded-xl border border-line bg-fill px-3 py-2 text-[12.5px]">
-                    <div className="min-w-0">
-                      <p className="truncate font-mono font-semibold text-ink">{m.name}</p>
-                      <p className="text-[11px] text-ink-2">
-                        {m.role} · {m.size_mb} MB
-                      </p>
-                    </div>
-                    {m.active_fire || m.active_obstacle ? (
-                      <div className="flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-semibold text-on-brand">
-                          <CheckCircle2 className="size-3" /> Active
+                {status!.available_models.map((m) => {
+                  const isVerifierActive =
+                    m.role === "verifier" &&
+                    (Boolean(m.active) || (verifierName !== null && verifierName === m.name));
+                  const isActive = m.active_fire || m.active_obstacle || isVerifierActive;
+                  return (
+                    <div key={m.name} className="flex items-center justify-between rounded-xl border border-line bg-fill px-3 py-2 text-[12.5px]">
+                      <div className="min-w-0">
+                        <p className="truncate font-mono font-semibold text-ink">{m.name}</p>
+                        <p className="text-[11px] text-ink-2">
+                          {m.role} · {m.size_mb} MB
+                        </p>
+                      </div>
+                      {isActive ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-semibold text-on-brand">
+                            <CheckCircle2 className="size-3" /> Active
+                          </span>
+                          {(m.active_fire || m.active_obstacle) && (
+                            <button
+                              type="button"
+                              onClick={() => postApi("/api/model", m.active_fire ? { fire_model: "" } : { obstacle_model: "" })}
+                              aria-label={`Unload ${m.name}`}
+                              className="rounded-lg border border-line bg-surface p-1 text-ink-2 hover:text-ink"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ) : m.role === "verifier" ? (
+                        <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-medium text-ink-2">
+                          Standby
                         </span>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => postApi("/api/model", m.active_fire ? { fire_model: "" } : { obstacle_model: "" })}
-                          aria-label={`Unload ${m.name}`}
-                          className="rounded-lg border border-line bg-surface p-1 text-ink-2 hover:text-ink"
+                          onClick={() => postApi("/api/model", m.role === "obstacle" ? { obstacle_model: m.name } : { fire_model: m.name })}
+                          className="rounded-lg bg-brand px-2.5 py-1 text-[11.5px] font-semibold text-on-brand hover:opacity-90"
                         >
-                          <Trash2 className="size-3.5" />
+                          Activate
                         </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => postApi("/api/model", m.role === "obstacle" ? { obstacle_model: m.name } : { fire_model: m.name })}
-                        className="rounded-lg bg-brand px-2.5 py-1 text-[11.5px] font-semibold text-on-brand hover:opacity-90"
-                      >
-                        Activate
-                      </button>
-                    )}
-                  </div>
-                ))}
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 

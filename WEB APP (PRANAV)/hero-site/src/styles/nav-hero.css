@@ -480,7 +480,7 @@
 /* Context-aware CTA hierarchy: calm dark-bordered ghost pill on Hero & In Action
    so the centered Hero CTA and In Action Deploy action stay the sole white primary pills.
    Transitions cleanly to solid white in What is Pyro, How It's Built, and Why Pyro. */
-#hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #btn-toggle-command {
+#hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #nav-dashboard-cta {
   background-color: color-mix(in srgb, var(--surface) 80%, transparent);
   border-color: var(--line-strong);
   color: var(--ink);
@@ -491,7 +491,7 @@
     0 1px 3px rgba(0, 0, 0, 0.36);
 }
 
-#hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #btn-toggle-command:hover {
+#hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #nav-dashboard-cta:hover {
   background-color: color-mix(in srgb, var(--ink) 10%, var(--surface));
   border-color: color-mix(in srgb, var(--ink) 32%, transparent);
   box-shadow:
@@ -500,7 +500,7 @@
     0 4px 14px rgba(0, 0, 0, 0.46);
 }
 
-#hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #btn-toggle-command:active {
+#hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #nav-dashboard-cta:active {
   background-color: color-mix(in srgb, var(--ink) 15%, var(--surface));
   border-color: var(--ink);
 }
@@ -1035,7 +1035,7 @@
   :is(
     .cta-btn--outline,
     .cta-btn:not([data-open-kitchen-demo]):not([data-action="preview-3d-demo"]),
-    #hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #btn-toggle-command
+    #hud-top:is([data-chapter="meet-pyro"], [data-chapter="in-action"]) #nav-dashboard-cta
   )::before {
     display: none;
   }
@@ -1443,4 +1443,10 @@
     background-color: Highlight;
     forced-color-adjust: none;
   }
+}
+
+/* Top-right "Go to dashboard" is a plain link, not a button. */
+#nav-dashboard-cta,
+#nav-dashboard-cta:hover {
+  text-decoration: none;
 }

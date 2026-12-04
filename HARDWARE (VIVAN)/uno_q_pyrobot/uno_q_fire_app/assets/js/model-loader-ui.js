@@ -73,6 +73,80 @@ const FALLBACK_CSS = `
   color: var(--ember, #fc734d);
   border-color: rgba(252, 115, 77, 0.35);
 }
+.model-role-pill.role-verifier {
+  background-color: #2ecc71;
+  color: var(--text-on-bright, #02070a);
+  border-color: rgba(46, 204, 113, 0.55);
+}
+.active-models-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+.active-model-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-well, #07131a);
+  border: 1px solid var(--border-line, #183444);
+  min-width: 0;
+}
+.active-model-slot.slot-fire {
+  border-color: rgba(252, 115, 77, 0.34);
+}
+.active-model-slot.slot-fire .active-model-role {
+  color: var(--ember, #fc734d);
+}
+.active-model-slot.slot-obstacle {
+  border-color: rgba(2, 151, 222, 0.34);
+}
+.active-model-slot.slot-obstacle .active-model-role {
+  color: var(--brand, #0297de);
+}
+.active-model-slot.slot-verifier {
+  border-color: rgba(46, 204, 113, 0.34);
+}
+.active-model-slot.slot-verifier .active-model-role {
+  color: #2ecc71;
+}
+.active-model-slot.is-unloaded {
+  opacity: 0.72;
+}
+.active-model-role {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-ink-2, #9ab8c9);
+}
+.active-model-name {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-ink, #eaf4fa);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.active-model-meta {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: var(--text-ink-3, #6d8c9e);
+}
+.model-standby-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-ink-2, #9ab8c9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
 :where(.model-item-actions) {
   flex-shrink: 0;
   display: flex;
@@ -162,44 +236,93 @@ function formatMb(bytesOrMb, isBytes = false) {
   return `${mb.toFixed(1)} MB`;
 }
 
+function isVerifierFilename(name) {
+  const lower = String(name || "").toLowerCase();
+  return (
+    lower.includes("swin") ||
+    lower.includes("convnext") ||
+    lower.includes("dinov2") ||
+    lower.includes("eva02") ||
+    lower.includes("specialist") ||
+    lower.includes("verifier")
+  );
+}
+
 function getModelHint(name, role) {
   const lower = String(name || "").toLowerCase();
+  if (role === "verifier" || isVerifierFilename(lower)) {
+    if (lower.includes("v5") && lower.includes("int8")) return "v5 INT8 scene verifier";
+    if (lower.includes("v5")) return "v5 scene verifier";
+    if (lower.includes("int8")) return "INT8 scene verifier";
+    return "scene verifier";
+  }
+  if (role === "obstacle" || lower.includes("obstacle")) {
+    return lower.includes("v5") ? "v5 person & obstacle" : "person & obstacle";
+  }
+  if (lower.includes("yolo11m") && lower.includes("v5")) return "v5 high accuracy";
+  if (lower.includes("yolo11s_fire") || lower.includes("11s_fire")) return "fast on-chip";
   if (lower.includes("v5")) return "v5 high accuracy";
-  if (lower.includes("yolo11s_fire") || lower.includes("11s_fire")) return "fast";
   if (lower.includes("yolo11n") || lower.includes("nano")) return "ultra-fast";
   if (lower.includes("yolo11m")) return "high accuracy";
   if (lower.includes("yolo11l") || lower.includes("yolo11x")) return "max accuracy";
-  if (role === "obstacle" || lower.includes("obstacle")) return "person & obstacle";
   return "";
 }
 
 function normalizeRole(model) {
+  if (model.role === "verifier" || isVerifierFilename(model.name)) return "verifier";
   if (model.active_obstacle && !model.active_fire) return "obstacle";
   if (model.active_fire && !model.active_obstacle) return "fire";
-  if (model.role === "obstacle") return "obstacle";
+  if (model.role === "obstacle" || String(model.name || "").toLowerCase().includes("obstacle")) {
+    return "obstacle";
+  }
   return "fire";
 }
 
-function normalizeModels(models) {
+function roleSortOrder(role) {
+  if (role === "fire") return 0;
+  if (role === "obstacle") return 1;
+  if (role === "verifier") return 2;
+  return 3;
+}
+
+function normalizeModels(models, activeVerifierName = null) {
   if (!Array.isArray(models)) return [];
   return models
     .filter((m) => m && typeof m.name === "string" && m.name.length > 0)
-    .map((m) => ({
-      name: m.name,
-      role: normalizeRole(m),
-      size_mb: Number.isFinite(Number(m.size_mb)) ? Number(m.size_mb) : 0,
-      active_fire: Boolean(m.active_fire),
-      active_obstacle: Boolean(m.active_obstacle),
-    }))
+    .map((m) => {
+      const role = normalizeRole(m);
+      const active_fire = Boolean(m.active_fire);
+      const active_obstacle = Boolean(m.active_obstacle);
+      const active_verifier =
+        role === "verifier" &&
+        (Boolean(m.active_verifier) ||
+          Boolean(m.active) ||
+          (Boolean(activeVerifierName) && m.name === activeVerifierName));
+      return {
+        name: m.name,
+        role,
+        size_mb: Number.isFinite(Number(m.size_mb)) ? Number(m.size_mb) : 0,
+        active_fire,
+        active_obstacle,
+        active_verifier,
+      };
+    })
     .sort((a, b) => {
-      if (a.role !== b.role) return a.role === "fire" ? -1 : 1;
+      if (a.role !== b.role) return roleSortOrder(a.role) - roleSortOrder(b.role);
       return a.name.localeCompare(b.name);
     });
 }
 
 function modelsSignature(models) {
   return JSON.stringify(
-    models.map((m) => [m.name, m.role, m.size_mb, m.active_fire ? 1 : 0, m.active_obstacle ? 1 : 0])
+    models.map((m) => [
+      m.name,
+      m.role,
+      m.size_mb,
+      m.active_fire ? 1 : 0,
+      m.active_obstacle ? 1 : 0,
+      m.active_verifier ? 1 : 0,
+    ])
   );
 }
 
@@ -291,13 +414,37 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
       ["btnRefreshModels", "refreshBtn", "refreshModelsBtn", "btn-refresh-models"],
       "btn-refresh-models"
     ),
+    activeFireModel: resolveElement(elements, ["activeFireModel", "active-fire-model"], "active-fire-model"),
+    activeFireMeta: resolveElement(elements, ["activeFireMeta", "active-fire-meta"], "active-fire-meta"),
+    activeObstacleModel: resolveElement(
+      elements,
+      ["activeObstacleModel", "active-obstacle-model"],
+      "active-obstacle-model"
+    ),
+    activeObstacleMeta: resolveElement(
+      elements,
+      ["activeObstacleMeta", "active-obstacle-meta"],
+      "active-obstacle-meta"
+    ),
+    activeVerifierModel: resolveElement(
+      elements,
+      ["activeVerifierModel", "active-verifier-model"],
+      "active-verifier-model"
+    ),
+    activeVerifierMeta: resolveElement(
+      elements,
+      ["activeVerifierMeta", "active-verifier-meta"],
+      "active-verifier-meta"
+    ),
   };
 
   let currentModels = [];
+  let activeVerifierName = null;
   let lastFireSelectKey = "";
   let lastObsSelectKey = "";
   let lastCardsKey = "";
   let lastBackendText = "";
+  let lastSummaryKey = "";
 
   let switchingModelName = null;
   let isUploading = false;
@@ -404,7 +551,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     if (!force && document.activeElement === sel) return;
     if (!force && sig === lastFireSelectKey) return;
 
-    const fireOpts = models.filter((m) => m.role === "fire" || m.active_fire);
+    const fireOpts = models.filter((m) => m.role !== "verifier" && (m.role === "fire" || m.active_fire));
     const active = fireOpts.find((m) => m.active_fire)?.name || "";
     renderSelectOptions(sel, fireOpts, "No fire .onnx model loaded yet", active);
     lastFireSelectKey = sig;
@@ -416,7 +563,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     if (!force && document.activeElement === sel) return;
     if (!force && sig === lastObsSelectKey) return;
 
-    const obsOpts = models.filter((m) => m.role === "obstacle" || m.active_obstacle);
+    const obsOpts = models.filter((m) => m.role !== "verifier" && (m.role === "obstacle" || m.active_obstacle));
     const active = obsOpts.find((m) => m.active_obstacle)?.name || "";
     renderSelectOptions(sel, obsOpts, "None (fire model only)", active);
     lastObsSelectKey = sig;
@@ -443,7 +590,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     }
 
     for (const m of models) {
-      const isActive = m.active_fire || m.active_obstacle;
+      const isActive = m.active_fire || m.active_obstacle || m.active_verifier;
       const isLoading = switchingModelName === m.name;
       const hint = getModelHint(m.name, m.role);
 
@@ -494,6 +641,11 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
         activePill.className = "model-active-pill";
         activePill.textContent = "ACTIVE";
         actions.appendChild(activePill);
+      } else if (m.role === "verifier") {
+        const standbyPill = document.createElement("span");
+        standbyPill.className = "model-standby-pill";
+        standbyPill.textContent = "STANDBY";
+        actions.appendChild(standbyPill);
       } else {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -516,22 +668,60 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
   }
 
   function renderAllModels(models, force = false) {
-    currentModels = normalizeModels(models);
+    currentModels = normalizeModels(models, activeVerifierName);
     const sig = modelsSignature(currentModels);
     syncFireSelect(currentModels, sig, force);
     syncObsSelect(currentModels, sig, force);
     syncModelCards(currentModels, sig, force);
   }
 
+  function syncActiveSummary(state) {
+    const fire = state.fire_model || null;
+    const obs = state.obstacle_model || null;
+    const ver = state.verifier_model || null;
+
+    const key = JSON.stringify([
+      fire ? [fire.name, fire.backend, fire.imgsz] : null,
+      obs ? [obs.name, obs.backend, obs.imgsz] : null,
+      ver ? [ver.name, ver.backend, ver.imgsz] : null,
+    ]);
+    if (key === lastSummaryKey) return;
+    lastSummaryKey = key;
+
+    const updateSlot = (nameEl, metaEl, model, emptyName) => {
+      if (nameEl) {
+        nameEl.textContent = model && model.name ? model.name : emptyName;
+        nameEl.title = model && model.name ? model.name : emptyName;
+        const slot = nameEl.closest ? nameEl.closest(".active-model-slot") : null;
+        if (slot) slot.classList.toggle("is-unloaded", !(model && model.name));
+      }
+      if (metaEl) {
+        if (model && model.name) {
+          const backend = model.backend || "onnxruntime";
+          metaEl.textContent = model.imgsz ? `${backend} · ${model.imgsz}px` : backend;
+        } else {
+          metaEl.textContent = "Not loaded";
+        }
+      }
+    };
+
+    updateSlot(els.activeFireModel, els.activeFireMeta, fire, "None loaded");
+    updateSlot(els.activeObstacleModel, els.activeObstacleMeta, obs, "None loaded");
+    updateSlot(els.activeVerifierModel, els.activeVerifierMeta, ver, "Standby");
+  }
+
   function updateBackendBadge(state) {
     const el = els.modelBackend;
     if (!el) return;
 
-    const primary = state.fire_model || state.obstacle_model || null;
+    const loadedModels = [state.fire_model, state.obstacle_model, state.verifier_model].filter(
+      (m) => m && m.name
+    );
+    const primary = loadedModels[0] || null;
     let text = "No Model";
     if (primary) {
       const backend = primary.backend || "ONNX";
-      text = primary.imgsz ? `${backend} · ${primary.imgsz}px` : backend;
+      text = `${backend} · ${loadedModels.length}/3 ACTIVE`;
     }
 
     if (text !== lastBackendText) {
@@ -546,6 +736,11 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     if (state.obstacle_model) {
       parts.push(
         `Obstacle: ${state.obstacle_model.name} (${state.obstacle_model.backend}, ${state.obstacle_model.imgsz}px)`
+      );
+    }
+    if (state.verifier_model) {
+      parts.push(
+        `Verifier: ${state.verifier_model.name} (${state.verifier_model.backend}, ${state.verifier_model.imgsz}px)`
       );
     }
     if (state.model_error) {
@@ -1036,7 +1231,9 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
   function update(state) {
     if (!state || typeof state !== "object") return;
 
+    activeVerifierName = state.verifier_model && state.verifier_model.name ? state.verifier_model.name : null;
     updateBackendBadge(state);
+    syncActiveSummary(state);
     syncSliders(state.config);
 
     if (Array.isArray(state.available_models)) {

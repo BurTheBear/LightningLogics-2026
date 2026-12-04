@@ -251,7 +251,7 @@
 
   .brand-lockup, .hud-actions { flex: 0 0 auto; }
   .hud-actions { min-width: 0; gap: 8px; }
-  #btn-toggle-command {
+  #nav-dashboard-cta {
     height: 44px;
     min-height: 44px;
     max-width: calc(100vw - 148px - var(--sal) - var(--sar));
@@ -685,7 +685,7 @@
 /* Compact 375px–390px Phone Tuning (Zero Horizontal Overflow) */
 @media screen and (max-width: 390px) {
   #hud-top { padding: var(--sat) calc(12px + var(--sar)) 0 calc(12px + var(--sal)); gap: 6px; }
-  #btn-toggle-command { padding: 0 12px; font-size: var(--text-floor); }
+  #nav-dashboard-cta { padding: 0 12px; font-size: var(--text-floor); }
   .mobile-nav-link { font-size: clamp(1.25rem, 6vw, var(--text-lg)); }
   :is(#what-stage, #why-stage) { padding: 14px 16px; }
   #build-stage { padding: 10px 14px 8px; }
@@ -716,7 +716,7 @@
 }
 
 @media screen and (max-width: 360px) {
-  #btn-toggle-command { padding: 0 10px; }
+  #nav-dashboard-cta { padding: 0 10px; }
   .build-header { grid-template-columns: minmax(0, 1fr); }
   .build-header-links { grid-column: 1; grid-row: 4; justify-content: flex-start; }
 }

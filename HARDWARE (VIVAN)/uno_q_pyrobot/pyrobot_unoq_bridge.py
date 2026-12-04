@@ -46,10 +46,10 @@ APP_SRC_DIR = SCRIPT_DIR / "uno_q_fire_app"
 REMOTE_APP_DIR = "/home/arduino/ArduinoApps/pyrobot-fire-vision"
 REMOTE_APP_ID = "user:pyrobot-fire-vision"
 
-DEFAULT_FIRE_MODEL = None
-DEFAULT_OBSTACLE_MODEL = None
-DEFAULT_SIGLIP_BUNDLE_DIR = Path(r"D:\pyrobot-work\tmp\siglip_fire_type\unoq_bundle")
-FIRE_TYPE_BUNDLE_FILES = ("vision_model_quantized.onnx", "fire_type_embeddings.npz", "fire_type_meta.json")
+REPO_ROOT = SCRIPT_DIR.parent.parent
+DEFAULT_FIRE_MODEL = REPO_ROOT / "AI VISION (ATHARV)" / "models" / "PyroBot-Fire-Spotter-YOLO26n.onnx"
+DEFAULT_OBSTACLE_MODEL = Path(r"D:\LightningLogics-FireLLM\models\obstacles\yolo11s_obstacles_v5.onnx")
+DEFAULT_VERIFIER_MODEL = Path(r"D:\LightningLogics-FireLLM\uno_q_deploy\models\swin_small_224_v5_int8.onnx")
 DEFAULT_CLOUDFLARED_BIN = Path(r"D:\pyrobot-work\tmp\unoq_bins\cloudflared-linux-arm64")
 DEFAULT_WHEELS_DIR = Path(r"D:\pyrobot-work\tmp\unoq_wheels")
 
@@ -189,24 +189,17 @@ def deploy_to_uno_q(
     *,
     fire_model: Path | None,
     obstacle_model: Path | None,
+    verifier_model: Path | None = None,
     extra_models: list[Path],
     wheels_dir: Path | None,
     skip_restart: bool = False,
-    fire_type_bundle: Path | None = None,
 ) -> None:
-    if fire_type_bundle is not None:
-        missing = [name for name in FIRE_TYPE_BUNDLE_FILES if not (fire_type_bundle / name).is_file()]
-        if missing:
-            raise ValueError(f"Incomplete fire-type bundle {fire_type_bundle}: {', '.join(missing)}")
-    elif all((DEFAULT_SIGLIP_BUNDLE_DIR / name).is_file() for name in FIRE_TYPE_BUNDLE_FILES):
-        fire_type_bundle = DEFAULT_SIGLIP_BUNDLE_DIR
-
-    print(f"[deploy] Deploying PyroBot Fire Vision app -> {REMOTE_APP_DIR}")
+    print(f"[deploy] Deploying PyroBot Fire Vision app (Atharv AI stack) -> {REMOTE_APP_DIR}")
     run_adb(
         adb,
         [
             "shell",
-            f"mkdir -p {REMOTE_APP_DIR}/python {REMOTE_APP_DIR}/sketch {REMOTE_APP_DIR}/assets/js {REMOTE_APP_DIR}/assets/vendor {REMOTE_APP_DIR}/models {REMOTE_APP_DIR}/fire_type_model {REMOTE_APP_DIR}/.wheels /home/arduino/bin",
+            f"mkdir -p {REMOTE_APP_DIR}/python {REMOTE_APP_DIR}/sketch {REMOTE_APP_DIR}/assets/js {REMOTE_APP_DIR}/assets/vendor {REMOTE_APP_DIR}/models {REMOTE_APP_DIR}/.wheels /home/arduino/bin",
         ],
     )
 
@@ -215,7 +208,6 @@ def deploy_to_uno_q(
         "app.yaml",
         "README.md",
         "python/main.py",
-        "python/fire_type_classifier.py",
         "sketch/sketch.ino",
         "sketch/sketch.yaml",
         "models/README.md",
@@ -235,13 +227,7 @@ def deploy_to_uno_q(
                 if f.is_file():
                     push_file(adb, f, f"{REMOTE_APP_DIR}/{sub}/{f.name}", skip_if_same_size=True)
 
-    # 1b. Install Pranav's info-only SigLIP Fire-Type identification model onto the Arduino UNO Q
-    if fire_type_bundle is not None:
-        print("[deploy] Installing the SigLIP fire-type model (info-only) onto Arduino UNO Q...")
-        for name in FIRE_TYPE_BUNDLE_FILES:
-            push_file(adb, fire_type_bundle / name, f"{REMOTE_APP_DIR}/fire_type_model/{name}")
-
-    # 1c. Install ARM64 cloudflared for one-and-done auto-connect over internet when on Wi-Fi
+    # 1b. Install ARM64 cloudflared for one-and-done auto-connect over internet when on Wi-Fi
     if DEFAULT_CLOUDFLARED_BIN.is_file():
         push_file(adb, DEFAULT_CLOUDFLARED_BIN, "/home/arduino/bin/cloudflared", skip_if_same_size=True)
         run_adb(adb, ["shell", "chmod +x /home/arduino/bin/cloudflared"], check=False)
@@ -256,11 +242,14 @@ def deploy_to_uno_q(
         check=False,
     )
 
-    # 2. Push local ONNX AI models onto the Arduino UNO Q
+    # 2. Push Atharv's local ONNX AI models onto the Arduino UNO Q
     models_to_push: list[Path] = []
-    for m in [fire_model, obstacle_model, *extra_models]:
+    for m in [fire_model, obstacle_model, verifier_model, *extra_models]:
         if m is not None and m.is_file() and m not in models_to_push:
             models_to_push.append(m)
+            meta_file = m.with_suffix(".meta.json")
+            if meta_file.is_file() and meta_file not in models_to_push:
+                models_to_push.append(meta_file)
 
     if not models_to_push:
         print("[deploy][WARN] No local .onnx model files found to push. Use --fire-model <path.onnx>.")
@@ -478,8 +467,9 @@ def run_webcam_bridge(
     status = wait_for_uno_q_api(adb, port)
     fire_m = (status.get("fire_model") or {}).get("name", "none")
     obs_m = (status.get("obstacle_model") or {}).get("name", "none")
+    ver_m = (status.get("verifier_model") or {}).get("name", "none")
     print(f"[bridge] Connected to Arduino UNO Q at http://127.0.0.1:{port}")
-    print(f"[bridge] Active on-board AI models -> fire: {fire_m} | obstacles: {obs_m}")
+    print(f"[bridge] Active on-board AI models -> fire: {fire_m} | obstacles: {obs_m} | verifier: {ver_m}")
 
     cam_idx, cam_name = select_webcam(camera_index)
     print(f"[bridge] Opening PC webcam [{cam_idx}] {cam_name} at {width}x{height} @ {fps:.0f} FPS (MJPG)...")
@@ -550,8 +540,10 @@ def run_webcam_bridge(
                         last_action = action
                         last_print = now
                         standoff = f"{nav['standoff_cm']:.0f}cm" if nav.get("standoff_cm") is not None else "--"
+                        ver_ms = inf.get("verifier")
+                        ver_part = f" | ver {ver_ms:4.0f}ms" if ver_ms is not None else ""
                         print(
-                            f"[cam {hub.fps:4.1f} FPS | fire {inf.get('fire', 0):4.0f}ms] "
+                            f"[cam {hub.fps:4.1f} FPS | fire {inf.get('fire', 0):4.0f}ms{ver_part}] "
                             f"{action:<24} | L:{nav.get('motor_left_pct', 0):+4d}% R:{nav.get('motor_right_pct', 0):+4d}% | "
                             f"dist:{standoff:<6} | {nav.get('direction_text', '')}",
                             flush=True,
@@ -629,9 +621,9 @@ def main() -> None:
     parser.add_argument("--bridge", action="store_true", help="Bridge the PC USB webcam (Logitech C925e) live to the UNO Q over USB")
     parser.add_argument("--load-model", type=Path, default=None, help="Push & hot-activate a local .onnx model onto the UNO Q")
     parser.add_argument("--role", choices=["fire", "obstacle"], default=None, help="Model role when using --load-model")
-    parser.add_argument("--fire-model", type=Path, default=DEFAULT_FIRE_MODEL, help="Local fire detection .onnx model to deploy")
-    parser.add_argument("--fire-type-bundle", type=Path, help="Directory from build_fire_type_bundle.py")
-    parser.add_argument("--obstacle-model", type=Path, default=DEFAULT_OBSTACLE_MODEL, help="Local obstacle/person .onnx model to deploy")
+    parser.add_argument("--fire-model", type=Path, default=DEFAULT_FIRE_MODEL, help="Local Atharv fire detection .onnx model to deploy")
+    parser.add_argument("--obstacle-model", type=Path, default=DEFAULT_OBSTACLE_MODEL, help="Local Atharv obstacle/person .onnx model to deploy")
+    parser.add_argument("--verifier-model", type=Path, default=DEFAULT_VERIFIER_MODEL, help="Local Atharv v5 INT8 scene verifier .onnx model to deploy")
     parser.add_argument("--extra-model", type=Path, action="append", default=[], help="Additional .onnx model(s) to copy onto UNO Q")
     parser.add_argument("--wheels-dir", type=Path, default=DEFAULT_WHEELS_DIR, help="Offline ARM64 wheels directory (on D: drive)")
     parser.add_argument("--camera", type=int, default=None, help="PC webcam index (default: auto-select Logitech C925e)")
@@ -656,10 +648,10 @@ def main() -> None:
             adb,
             fire_model=args.fire_model if (args.fire_model and args.fire_model.is_file()) else None,
             obstacle_model=args.obstacle_model if (args.obstacle_model and args.obstacle_model.is_file()) else None,
+            verifier_model=args.verifier_model if (args.verifier_model and args.verifier_model.is_file()) else None,
             extra_models=list(args.extra_model),
             wheels_dir=args.wheels_dir if args.wheels_dir.is_dir() else None,
             skip_restart=args.skip_restart,
-            fire_type_bundle=args.fire_type_bundle,
         )
 
     if args.load_model is not None:
