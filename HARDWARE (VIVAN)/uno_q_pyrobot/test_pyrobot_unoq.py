@@ -77,6 +77,14 @@ class _MockFastAPIApp:
     def __init__(self) -> None:
         self.routes: dict[tuple[str, str], Any] = {}
 
+    def add_middleware(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    def middleware(self, *args: Any, **kwargs: Any):
+        def _dec(fn: Any) -> Any:
+            return fn
+        return _dec
+
     def get(self, path: str, **_: Any):
         def _dec(fn: Any) -> Any:
             self.routes[("GET", path)] = fn

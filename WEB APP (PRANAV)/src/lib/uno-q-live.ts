@@ -213,7 +213,7 @@ const INFORMATIONAL_QUESTION =
 
 const CMD_CLEAR_STOP =
   /\b(clear|reset|release|resume)\b.{0,18}\b(e-?stop|stop|pyro)\b|\b(start pyro|clear stop)\b|\b(quitar|desactivar)\b.{0,18}\b(paro|e-?stop)\b/i;
-const CMD_ESTOP = /\b(e-?stop|emergency stop|stop pyro|halt pyro|stop the robot|freeze|paro de emergencia|det[eé]n a pyro)\b/i;
+const CMD_ESTOP = /\b(e-?stop|emergency stop|stop pyro|halt pyro|stop the robot|freeze|paro de emergencia)\b|det[eé]n a pyro/i;
 const CMD_DEPLOY_BLANKET = /\b(deploy|lay|launch|drop|swing)\b.{0,22}\b(blanket|arm|manta)\b|\bdesplegar\b.{0,18}\bmanta\b/i;
 const CMD_RELOAD_BLANKET = /\b(reload|stow|retract|reset)\b.{0,20}\b(blanket|arm|manta)\b|\brecargar\b.{0,18}\bmanta\b/i;
 const CMD_FORWARD = /\b(move|drive|go)\b.{0,12}\b(forward|ahead|straight)\b|\badelante\b/i;
@@ -525,7 +525,7 @@ export function buildLiveFireReply(
   ];
 
   const q = (question || "").toLowerCase();
-  const asksBattery = /\b(battery|power|charge|voltage|juice|bater[ií]a|energ[ií]a)\b/i.test(q);
+  const asksBattery = /\b(battery|power|charge|voltage|juice)\b|bater[ií]a|energ[ií]a/i.test(q);
   const asksModels = /\b(model|models|onnx|verifier|modelo|modelos)\b/i.test(q);
   const asksHumans = /\b(human|humans|person|people|obstacle|obstacles|pet|blocking|personas|humanos|obst[aá]culos)\b/i.test(q);
   const asksMove = /\b(where|move|drive|navigation|steer|turn|guidance|moverse|navegaci[oó]n)\b/i.test(q);

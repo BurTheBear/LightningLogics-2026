@@ -28,6 +28,8 @@ static constexpr uint8_t PIN_DIRECTION_RIGHT = 3;  // Freenove PIN_DIRECTION_RIG
 static constexpr uint8_t PIN_DIRECTION_LEFT  = 4;  // Freenove PIN_DIRECTION_LEFT  (HIGH=fwd, LOW=rev)
 static constexpr uint8_t PIN_MOTOR_PWM_RIGHT = 5;  // Freenove PIN_MOTOR_PWM_RIGHT
 static constexpr uint8_t PIN_MOTOR_PWM_LEFT  = 6;  // Freenove PIN_MOTOR_PWM_LEFT
+static constexpr uint8_t PIN_SONIC_TRIG      = 7;  // Freenove HC-SR04 Ultrasonic TRIG
+static constexpr uint8_t PIN_SONIC_ECHO      = 8;  // Freenove HC-SR04 Ultrasonic ECHO
 static constexpr uint8_t PIN_LED_R           = 11;
 static constexpr uint8_t PIN_LED_G           = 12;
 static constexpr uint8_t PIN_LED_B           = 13;
@@ -50,12 +52,14 @@ int g_leftPct                = 0;
 int g_rightPct               = 0;
 int g_armAngleDeg            = 0;
 int g_alertState             = ALERT_CLEAR;
+int g_distanceCm             = -1;
 bool g_servoActive           = false;
 
 unsigned long g_lastDriveMs      = 0;
 unsigned long g_servoActiveUntil = 0;
 unsigned long g_lastServoPulseUs = 0;
 unsigned long g_lastBlinkMs      = 0;
+unsigned long g_lastSonicMs      = 0;
 bool g_blinkPhase                = false;
 
 static void cutMotorsNow() {
@@ -180,6 +184,38 @@ int get_battery_mv() {
   return static_cast<int>(packMv);
 }
 
+int get_distance_cm() {
+  // Instant non-blocking read of latest HC-SR04 ultrasonic measurement sampled in loop()
+  return g_distanceCm;
+}
+
+static void sampleUltrasonicOnce() {
+  // Bounded microsecond echo measurement (max 10 ms = ~170 cm) so Zephyr Bridge never stalls
+  digitalWrite(PIN_SONIC_TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(PIN_SONIC_TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(PIN_SONIC_TRIG, LOW);
+
+  unsigned long t0 = micros();
+  while (digitalRead(PIN_SONIC_ECHO) == LOW) {
+    if (micros() - t0 > 1800UL) {
+      g_distanceCm = -1;
+      return;
+    }
+  }
+  unsigned long tStart = micros();
+  while (digitalRead(PIN_SONIC_ECHO) == HIGH) {
+    if (micros() - tStart > 10000UL) {
+      g_distanceCm = -1;
+      return;
+    }
+  }
+  unsigned long dur = micros() - tStart;
+  long cm = static_cast<long>((dur * 343UL) / 20000UL);
+  g_distanceCm = (cm >= 2L && cm <= 200L) ? static_cast<int>(cm) : -1;
+}
+
 void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, HIGH); // Active-LOW on UNO Q (HIGH = off)
@@ -196,6 +232,9 @@ void setup() {
   pinMode(PIN_LED_R, OUTPUT);
   pinMode(PIN_LED_G, OUTPUT);
   pinMode(PIN_LED_B, OUTPUT);
+  pinMode(PIN_SONIC_TRIG, OUTPUT);
+  digitalWrite(PIN_SONIC_TRIG, LOW);
+  pinMode(PIN_SONIC_ECHO, INPUT);
   pinMode(PIN_BATTERY_ADC, INPUT);
   setRgb(false, true, false);
 
@@ -208,6 +247,7 @@ void setup() {
   Bridge.provide("get_estop", get_estop);
   Bridge.provide("get_arm_angle", get_arm_angle);
   Bridge.provide("get_battery_mv", get_battery_mv);
+  Bridge.provide("get_distance_cm", get_distance_cm);
 }
 
 void loop() {
@@ -232,7 +272,13 @@ void loop() {
     }
   }
 
-  // 3. Status LEDs feedback (non-blocking 250 ms heartbeat; A0 stays INPUT for Freenove battery divider)
+  // 3. Periodic non-blocking HC-SR04 ultrasonic sampling every 180 ms (only when servo idle)
+  if (!g_servoActive && (nowMs - g_lastSonicMs >= 180UL)) {
+    g_lastSonicMs = nowMs;
+    sampleUltrasonicOnce();
+  }
+
+  // 4. Status LEDs feedback (non-blocking 250 ms heartbeat; A0 stays INPUT for Freenove battery divider)
   if (nowMs - g_lastBlinkMs >= 250UL) {
     g_lastBlinkMs = nowMs;
     g_blinkPhase  = !g_blinkPhase;

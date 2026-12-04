@@ -57,7 +57,7 @@ DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL"
 DEFAULT_OBSTACLE_MODEL = os.environ.get("PYRO_OBSTACLE_MODEL", "yolo11s_obstacles_v5.onnx").strip()
 # Only load optional scene verifier if explicitly requested via PYRO_VERIFIER_MODEL (avoids false alarms on red LEDs & cuts CPU lag)
 DEFAULT_VERIFIER_MODEL = os.environ.get("PYRO_VERIFIER_MODEL", "").strip()
-DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.35"))
+DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.45"))
 DEFAULT_OBSTACLE_CONF = float(os.environ.get("PYRO_OBSTACLE_CONF", "0.40"))
 AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.80"))
 FIRE_CONFIRM_SECONDS = float(os.environ.get("PYRO_FIRE_CONFIRM_SECONDS", "5.0"))
@@ -186,6 +186,8 @@ class OnnxYoloDetector:
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = max(1, min(4, int(threads)))
             opts.inter_op_num_threads = 1
+            # Prevent ARM64 onnxruntime 1.28 QuickGeluFusion crash on YOLO11 SiLU layers
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
             opts.enable_mem_pattern = False
             opts.enable_cpu_mem_arena = False
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -370,6 +372,14 @@ class Stm32BridgeDriver:
         try:
             mv = int(res)
             return mv if mv > 0 else None
+        except Exception:
+            return None
+
+    def read_distance_cm(self) -> float | None:
+        res = self._call("get_distance_cm")
+        try:
+            cm = float(res)
+            return round(cm, 1) if 2.0 <= cm <= 320.0 else None
         except Exception:
             return None
 
@@ -594,6 +604,8 @@ class PyroBotVisionRuntime:
             "free_center": 1.0,
             "free_right": 1.0,
         }
+        self.latest_ultrasonic_cm: float | None = None
+        self._ultrasonic_last_ts: float = 0.0
         self._prev_ai_lr: tuple[float, float] = (0.0, 0.0)
         self.model_error: str | None = None
         self._manual_drive_until = 0.0
@@ -705,6 +717,11 @@ class PyroBotVisionRuntime:
                 elif armed:
                     tgt_l, tgt_r = float(ai_lr[0]), float(ai_lr[1])
                 else:
+                    tgt_l, tgt_r = 0.0, 0.0
+
+                # Real HC-SR04 ultrasonic bumper guard: block forward crash if solid object < 26 cm ahead!
+                u_cm = self.latest_ultrasonic_cm
+                if u_cm is not None and u_cm < 26.0 and tgt_l > 0.0 and tgt_r > 0.0:
                     tgt_l, tgt_r = 0.0, 0.0
 
                 # Immediate halt when target is exact stop (0, 0) for safety; smooth ramp when accelerating/turning
@@ -861,8 +878,37 @@ class PyroBotVisionRuntime:
         h, w = bgr.shape[:2]
         self.frame_size = [int(w), int(h)]
 
-        # Real-time 2D + 3D spatial corridor occupancy (Left / Center / Right)
+        # Attach calibrated monocular pinhole distance_cm to EVERY Atharv fire & obstacle detection
+        for fd in fire_dets:
+            fd["distance_cm"] = _estimate_fire_standoff_cm(fd["bbox_xyxy"], w, h)
+        for ob in obs_dets:
+            if ob["label"] == "person":
+                ob["distance_cm"] = _estimate_person_cm(ob["bbox_xyxy"], w, h)
+            else:
+                ob["distance_cm"] = _estimate_fire_standoff_cm(ob["bbox_xyxy"], w, h)
+
+        # Read real HC-SR04 ultrasonic front distance on Freenove D7/D8 (~5 Hz)
+        if (time.monotonic() - self._ultrasonic_last_ts) >= 0.18:
+            self._ultrasonic_last_ts = time.monotonic()
+            self.latest_ultrasonic_cm = self.stm32.read_distance_cm()
+
+        # Real-time 2D + 3D spatial corridor occupancy (Left / Center / Right) fused with ultrasonic distance
         spatial_3d = _compute_spatial_3d_corridor(bgr, obs_dets)
+        if self.latest_ultrasonic_cm is not None:
+            u_cm = float(self.latest_ultrasonic_cm)
+            spatial_3d["ultrasonic_cm"] = u_cm
+            if u_cm < 90.0:
+                u_occ = _clamp((90.0 - u_cm) / 65.0, 0.0, 1.0)
+                spatial_3d["obs_center"] = round(max(spatial_3d["obs_center"], u_occ), 3)
+                spatial_3d["free_center"] = round(_clamp(1.0 - spatial_3d["obs_center"], 0.0, 1.0), 3)
+        else:
+            spatial_3d["ultrasonic_cm"] = None
+        # Compute unified front clearance estimate in cm (ultrasonic if available, else camera obstacle/corridor depth)
+        cam_front_cm = round(_clamp(35.0 + spatial_3d["free_center"] * 215.0, 25.0, 250.0), 1)
+        det_min_cm = min([float(d["distance_cm"]) for d in (fire_dets + obs_dets) if d.get("distance_cm")], default=None)
+        candidates_cm = [c for c in (self.latest_ultrasonic_cm, det_min_cm, cam_front_cm) if c is not None]
+        front_clearance_cm = round(min(candidates_cm), 1) if candidates_cm else cam_front_cm
+        spatial_3d["front_clearance_cm"] = front_clearance_cm
         self.latest_spatial_3d = spatial_3d
 
         # 5-second continuous fire confirmation safety hold timer before autonomous blanket deploy
@@ -880,6 +926,10 @@ class PyroBotVisionRuntime:
 
         nav = self._compute_navigation(fire_dets, obs_dets, w, h, spatial_3d=spatial_3d)
         nav["spatial_3d"] = spatial_3d
+        nav["ultrasonic_cm"] = self.latest_ultrasonic_cm
+        nav["front_clearance_cm"] = front_clearance_cm
+        if nav.get("standoff_cm") is None and self.latest_ultrasonic_cm is not None:
+            nav["standoff_cm"] = self.latest_ultrasonic_cm
         nav["policy_model"] = self.nav_policy.name if self.nav_policy else None
         nav["policy_ms"] = self.last_policy_ms
         confirm_req = max(0.0, float(self.fire_confirm_seconds))
@@ -912,6 +962,8 @@ class PyroBotVisionRuntime:
                     float(nav["motor_left_pct"]) / 100.0,
                     float(nav["motor_right_pct"]) / 100.0,
                 )
+            if not self.motors_armed and time.monotonic() >= self._manual_drive_until:
+                self.stm32.set_drive(0, 0)
 
             if (
                 nav["ready_to_deploy"]
@@ -949,9 +1001,12 @@ class PyroBotVisionRuntime:
 
         annotated = self._annotate_frame(bgr, fire_dets, obs_dets, nav)
         with self._lock:
-            self.last_fire_ms = round(float(fire_ms), 1)
-            self.last_obstacle_ms = round(float(obs_ms), 1)
-            self.last_verifier_ms = round(float(verifier_ms), 1)
+            if fire_ms > 0:
+                self.last_fire_ms = round(float(fire_ms), 1)
+            if obs_ms > 0:
+                self.last_obstacle_ms = round(float(obs_ms), 1)
+            if verifier_ms > 0:
+                self.last_verifier_ms = round(float(verifier_ms), 1)
             self.latest_fire_dets = fire_dets
             self.latest_obstacle_dets = obs_dets
             self.latest_scene_verifier = verifier_res
@@ -1287,7 +1342,7 @@ class PyroBotVisionRuntime:
             # 100% deterministic directional safety verification on top of pyrobot_nav_policy.onnx
             if not ready_to_deploy:
                 if blocking_obs is not None and standoff_cm > DEPLOY_MAX_CM:
-                    go_left_fire = (float(sp["free_left"]) - float(sp["obs_left"])) >= (float(sp["free_right"]) - float(sp["obs_right"]))
+                    go_left_fire = left_mass <= right_mass
                     if go_left_fire and left_pct >= right_pct:
                         left_pct, right_pct = _apply_freenove_antistall(int(cap_pct * 0.68), cap_pct), cap_pct
                     elif (not go_left_fire) and right_pct >= left_pct:
@@ -1897,6 +1952,26 @@ async def api_battery() -> JSONResponse:
     return JSONResponse({"ok": True, "battery": info, "timestamp": _utc_now()})
 
 
+@ui.app.get("/api/distance")
+async def api_distance() -> JSONResponse:
+    u_cm = await asyncio.to_thread(runtime.stm32.read_distance_cm)
+    with runtime._lock:
+        if u_cm is not None:
+            runtime.latest_ultrasonic_cm = u_cm
+        sp = dict(runtime.latest_spatial_3d)
+        fire_d = [{"label": d["label"], "confidence": d["confidence"], "distance_cm": d.get("distance_cm")} for d in runtime.latest_fire_dets]
+        obs_d = [{"label": d["label"], "confidence": d["confidence"], "distance_cm": d.get("distance_cm")} for d in runtime.latest_obstacle_dets]
+    return JSONResponse({
+        "ok": True,
+        "ultrasonic_cm": u_cm,
+        "front_clearance_cm": sp.get("front_clearance_cm"),
+        "spatial_3d": sp,
+        "fire_distances": fire_d,
+        "obstacle_distances": obs_d,
+        "timestamp": _utc_now(),
+    })
+
+
 @ui.app.get("/api/move")
 async def api_move() -> JSONResponse:
     snap = runtime.status_snapshot()
@@ -2121,6 +2196,11 @@ async def api_config(request: Request) -> JSONResponse:
             runtime.speed_limit = float(_clamp(float(body["speed_limit"]), 0.20, 1.0))
         if "auto_patrol" in body:
             runtime.auto_patrol = bool(body["auto_patrol"])
+            if not runtime.auto_patrol:
+                runtime._target_ai_lr = (0, 0)
+                runtime.latest_navigation["motor_left_pct"] = 0
+                runtime.latest_navigation["motor_right_pct"] = 0
+                runtime.stm32.set_drive(0, 0)
         if "motors_armed" in body:
             runtime.motors_armed = bool(body["motors_armed"])
             if not runtime.motors_armed:
