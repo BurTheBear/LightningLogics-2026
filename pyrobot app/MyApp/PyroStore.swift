@@ -274,7 +274,7 @@ final class PyroStore {
         let candidates = [
             "http://192.168.68.82:7000",
             "http://q.local:7000",
-            "https://gathered-could-dean-partially.trycloudflare.com",
+            "https://tape-diego-streaming-gateway.trycloudflare.com",
             "http://127.0.0.1:7000",
         ]
         while true {

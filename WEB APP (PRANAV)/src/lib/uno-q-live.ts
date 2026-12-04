@@ -98,7 +98,7 @@ export type UnoQCommandResult = {
   data?: Record<string, unknown>;
 };
 
-export const PUBLIC_UNOQ_TUNNEL_URL = "https://gathered-could-dean-partially.trycloudflare.com";
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://tape-diego-streaming-gateway.trycloudflare.com";
 export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
 
 export function getDefaultUnoQUrl(): string {
