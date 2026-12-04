@@ -49,6 +49,7 @@ REMOTE_APP_ID = "user:pyrobot-fire-vision"
 DEFAULT_FIRE_MODEL = None
 DEFAULT_OBSTACLE_MODEL = None
 DEFAULT_SIGLIP_BUNDLE_DIR = Path(r"D:\pyrobot-work\tmp\siglip_fire_type\unoq_bundle")
+FIRE_TYPE_BUNDLE_FILES = ("vision_model_quantized.onnx", "fire_type_embeddings.npz", "fire_type_meta.json")
 DEFAULT_CLOUDFLARED_BIN = Path(r"D:\pyrobot-work\tmp\unoq_bins\cloudflared-linux-arm64")
 DEFAULT_WHEELS_DIR = Path(r"D:\pyrobot-work\tmp\unoq_wheels")
 
@@ -191,7 +192,15 @@ def deploy_to_uno_q(
     extra_models: list[Path],
     wheels_dir: Path | None,
     skip_restart: bool = False,
+    fire_type_bundle: Path | None = None,
 ) -> None:
+    if fire_type_bundle is not None:
+        missing = [name for name in FIRE_TYPE_BUNDLE_FILES if not (fire_type_bundle / name).is_file()]
+        if missing:
+            raise ValueError(f"Incomplete fire-type bundle {fire_type_bundle}: {', '.join(missing)}")
+    elif all((DEFAULT_SIGLIP_BUNDLE_DIR / name).is_file() for name in FIRE_TYPE_BUNDLE_FILES):
+        fire_type_bundle = DEFAULT_SIGLIP_BUNDLE_DIR
+
     print(f"[deploy] Deploying PyroBot Fire Vision app -> {REMOTE_APP_DIR}")
     run_adb(
         adb,
@@ -227,11 +236,10 @@ def deploy_to_uno_q(
                     push_file(adb, f, f"{REMOTE_APP_DIR}/{sub}/{f.name}", skip_if_same_size=True)
 
     # 1b. Install Pranav's info-only SigLIP Fire-Type identification model onto the Arduino UNO Q
-    if DEFAULT_SIGLIP_BUNDLE_DIR.is_dir():
-        print("[deploy] Installing Pranav's SigLIP fire-type model (info-only) onto Arduino UNO Q...")
-        for f in sorted(DEFAULT_SIGLIP_BUNDLE_DIR.iterdir()):
-            if f.is_file():
-                push_file(adb, f, f"{REMOTE_APP_DIR}/fire_type_model/{f.name}", skip_if_same_size=True)
+    if fire_type_bundle is not None:
+        print("[deploy] Installing the SigLIP fire-type model (info-only) onto Arduino UNO Q...")
+        for name in FIRE_TYPE_BUNDLE_FILES:
+            push_file(adb, fire_type_bundle / name, f"{REMOTE_APP_DIR}/fire_type_model/{name}")
 
     # 1c. Install ARM64 cloudflared for one-and-done auto-connect over internet when on Wi-Fi
     if DEFAULT_CLOUDFLARED_BIN.is_file():
@@ -622,6 +630,7 @@ def main() -> None:
     parser.add_argument("--load-model", type=Path, default=None, help="Push & hot-activate a local .onnx model onto the UNO Q")
     parser.add_argument("--role", choices=["fire", "obstacle"], default=None, help="Model role when using --load-model")
     parser.add_argument("--fire-model", type=Path, default=DEFAULT_FIRE_MODEL, help="Local fire detection .onnx model to deploy")
+    parser.add_argument("--fire-type-bundle", type=Path, help="Directory from build_fire_type_bundle.py")
     parser.add_argument("--obstacle-model", type=Path, default=DEFAULT_OBSTACLE_MODEL, help="Local obstacle/person .onnx model to deploy")
     parser.add_argument("--extra-model", type=Path, action="append", default=[], help="Additional .onnx model(s) to copy onto UNO Q")
     parser.add_argument("--wheels-dir", type=Path, default=DEFAULT_WHEELS_DIR, help="Offline ARM64 wheels directory (on D: drive)")
@@ -650,6 +659,7 @@ def main() -> None:
             extra_models=list(args.extra_model),
             wheels_dir=args.wheels_dir if args.wheels_dir.is_dir() else None,
             skip_restart=args.skip_restart,
+            fire_type_bundle=args.fire_type_bundle,
         )
 
     if args.load_model is not None:

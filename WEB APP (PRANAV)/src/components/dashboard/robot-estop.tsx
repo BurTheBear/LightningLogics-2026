@@ -4,9 +4,11 @@ import { OctagonX } from "lucide-react";
 import { useRobot, statusLabel } from "@/lib/robot";
 import { cn } from "@/lib/utils";
 
-/** Always-visible E-stop for the dashboard header. One tap locks the robot. */
+/** E-stop for the dashboard header, shown once the robot is paired. One tap locks the robot. */
 export function GlobalEstop() {
   const robot = useRobot();
+  // Nothing to stop until a rover is paired and online (same as the iPhone app).
+  if (robot.mode !== "live" || !robot.roverConnected) return null;
   if (robot.manualStop) {
     return (
       <span role="status" className="flex items-center gap-1.5 rounded-full bg-estop px-3.5 py-1.5 text-[13px] font-semibold text-white">
