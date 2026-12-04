@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Play, Radio, Hand } from "lucide-react";
+import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Play, Radio, Hand, QrCode } from "lucide-react";
 import { useRobot, statusLabel, type RobotAlert } from "@/lib/robot";
 import { useDemoUser } from "@/lib/demo-user";
 import { stationName } from "@/lib/demo-data";
@@ -19,7 +19,10 @@ export function RobotControl() {
   const [note, setNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
   const [awayUntil, setAwayUntil] = useState<number | null>(null);
+  const [pairOpen, setPairOpen] = useState(false);
   const t = robot.telemetry;
+  // Same rule as the iPhone app: only a paired, online rover can be stopped or started.
+  const paired = robot.mode === "live" && robot.roverConnected;
   const station = stationName(user.station);
   const blanketLaid = t.blanketLoaded === false;
 
@@ -42,30 +45,53 @@ export function RobotControl() {
       <section aria-label="Camera and activity" className="flex flex-col gap-4">
         {/* One plain sentence: what Pyro is doing */}
         <p className={cn("rounded-2xl border px-5 py-4 text-[16px] font-medium", t.fireActive ? "border-ember/40 bg-ember-soft text-ink" : "border-line bg-surface text-ink")}>
-          {t.fireActive ? "🔥 Pyro sees a fire. " : ""}
-          {statusLabel(t.status, robot.manualStop)}
-          <span className="font-normal text-ink-2">{[battery, blanket].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+          {!paired ? (
+            <>
+              Pyro isn&apos;t paired yet
+              <span className="font-normal text-ink-2"> · pair it to see and control the robot</span>
+            </>
+          ) : (
+            <>
+              {t.fireActive ? "🔥 Pyro sees a fire. " : ""}
+              {statusLabel(t.status, robot.manualStop)}
+              <span className="font-normal text-ink-2">{[battery, blanket].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+            </>
+          )}
         </p>
         <CameraPanel />
         <AlertsPanel alerts={robot.alerts} />
       </section>
 
       <section aria-label="Controls" className="flex flex-col gap-3">
-        {/* E-stop: anyone */}
-        {robot.manualStop ? (
-          <div className="rounded-2xl border border-estop/40 bg-alert-soft p-5">
-            <p className="flex items-center gap-2 text-[16px] font-semibold text-alert">
-              <OctagonX className="size-5" /> Pyro is stopped
-            </p>
-            <p className="mt-1 text-[14px] text-ink-2">Wheels and arm are locked until a supervisor clears it.</p>
-            {isSupervisor ? (
-              <button onClick={() => run("Pyro can move again", robot.clearEstop)} className="press mt-3 h-11 w-full rounded-xl border border-line bg-surface text-[15px] font-semibold text-ink hover:bg-ink/[0.05]">
-                Clear the stop
-              </button>
-            ) : (
-              <p className="mt-3 text-[13.5px] font-medium text-ink">Ask Dana (supervisor) to clear it.</p>
+        {/* Main button, like the iPhone app: Pair the robot / Start Pyro / Stop Pyro */}
+        {!paired ? (
+          <>
+            <button
+              onClick={() => setPairOpen((o) => !o)}
+              aria-expanded={pairOpen}
+              className="press flex h-24 w-full items-center justify-center gap-3 rounded-2xl bg-brand text-[22px] font-bold tracking-[0.02em] text-on-brand shadow-[0_10px_30px_-12px_rgba(2,151,222,0.6)] hover:brightness-110"
+            >
+              <QrCode className="size-8" strokeWidth={2.2} /> Pair the robot
+            </button>
+            {pairOpen && (
+              <div className="msg-in rounded-2xl border border-line bg-surface">
+                <ConnectionPanel key={`${robot.serverUrl}|${robot.pairingCode}`} />
+              </div>
             )}
-          </div>
+          </>
+        ) : robot.manualStop ? (
+          <>
+            <button
+              onClick={() => run("Pyro can move again", robot.clearEstop)}
+              disabled={!isSupervisor}
+              className="press flex h-24 w-full items-center justify-center gap-3 rounded-2xl bg-ok text-[22px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_10px_30px_-10px_rgba(22,163,74,0.6),inset_0_-4px_0_rgba(0,0,0,0.2)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Play className="size-8" strokeWidth={2.2} /> Start Pyro
+            </button>
+            <p className="text-center text-[13.5px] text-ink-2">
+              {isSupervisor ? "Wheels and arm are locked until you start Pyro again." : "Only a supervisor can start Pyro again. Ask Dana."}
+            </p>
+          </>
         ) : (
           <button
             onClick={() => run("Pyro is stopped", robot.estop)}
@@ -78,9 +104,9 @@ export function RobotControl() {
         {/* Fire blanket: always behind a confirm */}
         {!confirmDeploy ? (
           blanketLaid ? (
-            <ActionButton icon={RotateCcw} label="Reload the fire blanket" sub="Do this after a fire, once the arm is back" onClick={() => run("Blanket reloaded", robot.reloadBlanket)} disabled={robot.manualStop} />
+            <ActionButton icon={RotateCcw} label="Reload the fire blanket" sub="Do this after a fire, once the arm is back" onClick={() => run("Blanket reloaded", robot.reloadBlanket)} disabled={!paired || robot.manualStop} />
           ) : (
-            <ActionButton icon={Flame} label="Lay the fire blanket" sub="Small pan fires only. You'll confirm first." tone="ember" onClick={() => setConfirmDeploy(true)} disabled={robot.manualStop || t.deploying} />
+            <ActionButton icon={Flame} label="Lay the fire blanket" sub="Small pan fires only. You'll confirm first." tone="ember" onClick={() => setConfirmDeploy(true)} disabled={!paired || robot.manualStop || t.deploying} />
           )
         ) : (
           <div role="alertdialog" aria-label="Confirm fire blanket" className="msg-in rounded-2xl border border-ember/40 bg-ember-soft p-4">
@@ -106,7 +132,7 @@ export function RobotControl() {
           </div>
         )}
 
-        <ActionButton icon={Pause} label="Pause Pyro" sub="Stops the wheels. Pyro waits where it is." onClick={() => run("Pyro paused", robot.stopMotors)} disabled={robot.manualStop} />
+        <ActionButton icon={Pause} label="Pause Pyro" sub="Stops the wheels. Pyro waits where it is." onClick={() => run("Pyro paused", robot.stopMotors)} disabled={!paired || robot.manualStop} />
 
         {/* Chef only: keep Pyro out of the way at your station */}
         {!isSupervisor &&
@@ -122,12 +148,12 @@ export function RobotControl() {
           </p>
         )}
 
-        {/* Supervisor only: hook up the real robot */}
-        {isSupervisor && (
+        {/* Supervisor only: change or unpair the robot once it's paired */}
+        {isSupervisor && paired && (
           <details className="group mt-2 rounded-2xl border border-line bg-surface">
             <summary className="flex cursor-pointer select-none items-center justify-between px-5 py-4 text-[14.5px] font-semibold">
-              <span className="flex items-center gap-2"><Radio className="size-4" /> Connect the real robot</span>
-              <span className="text-[12.5px] font-normal text-ink-2">{robot.mode === "live" ? "Connected" : "Using the demo robot"}</span>
+              <span className="flex items-center gap-2"><Radio className="size-4" /> Robot connection</span>
+              <span className="text-[12.5px] font-normal text-ink-2">Paired</span>
             </summary>
             <div className="-mt-2">
               <ConnectionPanel key={`${robot.serverUrl}|${robot.pairingCode}`} />
