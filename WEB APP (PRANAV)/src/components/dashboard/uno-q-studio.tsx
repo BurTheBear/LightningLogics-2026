@@ -1,12 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import * as THREE from "three";
 import gsap from "gsap";
 import Lenis from "lenis";
 import {
   Cpu,
-  Upload,
   OctagonX,
   Flame,
   RotateCcw,
@@ -19,8 +17,22 @@ import {
   WifiOff,
   Trash2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
 import { discoverUnoQUrl, saveUnoQUrl, type UnoQSceneVerifier } from "@/lib/uno-q-live";
+import type { TwinCameraPreset } from "@/components/dashboard/pyrobot-twin-3d";
+
+const PyroBotTwin3D = dynamic(
+  () => import("@/components/dashboard/pyrobot-twin-3d").then((m) => m.PyroBotTwin3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-[#02070a] font-mono text-[12px] text-ink-2">
+        Initializing 3D PyroBot Twin…
+      </div>
+    ),
+  },
+);
 
 type Detection = {
   class_id: number;
@@ -100,6 +112,22 @@ const STORAGE_KEY = "pyro.unoq.url";
 const DEFAULT_UNOQ_URL =
   (typeof process !== "undefined" && process.env.NEXT_PUBLIC_UNO_Q_URL) || "http://127.0.0.1:7000";
 
+const ONCHIP_DEFAULT_MODELS: ReadonlyArray<{
+  name: string;
+  role: "fire" | "obstacle" | "verifier";
+  roleLabel: string;
+}> = [
+  { name: "PyroBot-Fire-Spotter-YOLO26n.onnx", role: "fire", roleLabel: "Fire Detector" },
+  { name: "yolo11s_obstacles_v5.onnx", role: "obstacle", roleLabel: "Obstacle / Human" },
+  { name: "swin_small_224_v5_int8.onnx", role: "verifier", roleLabel: "v5 Scene Verifier" },
+];
+
+const CAMERA_PRESET_OPTIONS: ReadonlyArray<{ id: TwinCameraPreset; label: string }> = [
+  { id: "hero", label: "Hero" },
+  { id: "chase", label: "Chase" },
+  { id: "overhead", label: "Overhead" },
+];
+
 function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, "") || "http://127.0.0.1:7000";
 }
@@ -110,21 +138,13 @@ export function UnoQStudio() {
   const [status, setStatus] = useState<UnoQStatus | null>(null);
   const [online, setOnline] = useState(false);
   const [hudMode, setHudMode] = useState<"optical" | "raw">("optical");
+  const [twinPreset, setTwinPreset] = useState<TwinCameraPreset>("hero");
   const [streamNonce, setStreamNonce] = useState(0);
-  const [uploadMsg, setUploadMsg] = useState<string>("");
-  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [busyAction, setBusyAction] = useState(false);
 
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
-  const twinMountRef = useRef<HTMLDivElement | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const statusRef = useRef<UnoQStatus | null>(null);
-
-  useEffect(() => {
-    statusRef.current = status;
-  }, [status]);
 
   // One-and-done auto-connect: restores saved URL or auto-discovers q.local:7000 / 127.0.0.1:7000 / tunnel
   useEffect(() => {
@@ -230,217 +250,6 @@ export function UnoQStudio() {
     };
   }, [fetchStatus]);
 
-  // Interactive Three.js 3D PyroBot 4WD Digital Twin synced with live UNO Q navigation
-  useEffect(() => {
-    const mount = twinMountRef.current;
-    if (!mount) return;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
-    } catch {
-      return;
-    }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-    renderer.setSize(mount.clientWidth || 420, mount.clientHeight || 320);
-    mount.innerHTML = "";
-    mount.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(40, (mount.clientWidth || 420) / (mount.clientHeight || 320), 0.1, 40);
-    camera.position.set(2.3, 1.9, 2.7);
-    camera.lookAt(0, 0.25, -0.3);
-
-    scene.add(new THREE.AmbientLight(0x88b8d8, 0.75));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
-    keyLight.position.set(4, 6, 4);
-    scene.add(keyLight);
-    const rimLight = new THREE.PointLight(0x0297de, 2.8, 12);
-    rimLight.position.set(-2.5, 2.2, 1.5);
-    scene.add(rimLight);
-    const fireLight = new THREE.PointLight(0xfc734d, 0.0, 10);
-    fireLight.position.set(0, 0.7, -1.8);
-    scene.add(fireLight);
-
-    // Architectural grid floor + 32 cm optimal deploy ring
-    const grid = new THREE.GridHelper(10, 20, 0x0297de, 0x102836);
-    grid.position.y = 0;
-    scene.add(grid);
-
-    const ringGeo = new THREE.RingGeometry(0.95, 1.0, 48);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xfc734d, side: THREE.DoubleSide, transparent: true, opacity: 0.45 });
-    const deployRing = new THREE.Mesh(ringGeo, ringMat);
-    deployRing.rotation.x = -Math.PI / 2;
-    deployRing.position.set(0, 0.01, -1.0);
-    scene.add(deployRing);
-
-    // PyroBot 4WD car-style rover
-    const rover = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x101c24, metalness: 0.65, roughness: 0.3 });
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.2, 1.25), bodyMat);
-    chassis.position.y = 0.26;
-    rover.add(chassis);
-
-    // Top Qualcomm Arduino UNO Q board
-    const pcb = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.06, 0.56),
-      new THREE.MeshStandardMaterial({ color: 0x006d77, metalness: 0.35, roughness: 0.45 }),
-    );
-    pcb.position.set(0, 0.39, 0.05);
-    rover.add(pcb);
-
-    // Electric-blue LED light bar
-    const ledMat = new THREE.MeshStandardMaterial({ color: 0x0297de, emissive: 0x0297de, emissiveIntensity: 1.5 });
-    const ledBar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.05, 0.05), ledMat);
-    ledBar.position.set(0, 0.27, -0.63);
-    rover.add(ledBar);
-
-    // Front Logitech C925e camera module
-    const camBar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.1, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x1a2630, metalness: 0.5, roughness: 0.35 }),
-    );
-    camBar.position.set(0, 0.43, -0.52);
-    rover.add(camBar);
-
-    // 4 spinning wheels
-    const wheelGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.14, 24);
-    wheelGeo.rotateZ(Math.PI / 2);
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1b242b, roughness: 0.85, metalness: 0.15 });
-    const leftWheels: THREE.Mesh[] = [];
-    const rightWheels: THREE.Mesh[] = [];
-    const wheelCoords: [number, number, number, boolean][] = [
-      [-0.53, 0.18, -0.38, true],
-      [-0.53, 0.18, 0.38, true],
-      [0.53, 0.18, -0.38, false],
-      [0.53, 0.18, 0.38, false],
-    ];
-    for (const [x, y, z, isLeft] of wheelCoords) {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.position.set(x, y, z);
-      rover.add(w);
-      (isLeft ? leftWheels : rightWheels).push(w);
-    }
-
-    // Articulated single-servo 180-deg straight blanket arm
-    const armPivot = new THREE.Group();
-    armPivot.position.set(0, 0.42, -0.15);
-    const armRod = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.06, 0.85),
-      new THREE.MeshStandardMaterial({ color: 0x9ab8c9, metalness: 0.8, roughness: 0.25 }),
-    );
-    armRod.position.set(0, 0, 0.42);
-    armPivot.add(armRod);
-    const blanket = new THREE.Mesh(
-      new THREE.BoxGeometry(0.75, 0.03, 0.75),
-      new THREE.MeshStandardMaterial({ color: 0xfc734d, emissive: 0x3b1207, roughness: 0.65 }),
-    );
-    blanket.position.set(0, 0.04, 0.72);
-    armPivot.add(blanket);
-    rover.add(armPivot);
-    scene.add(rover);
-
-    // 3D Fire Target Beacon + Floor Guidance Vector
-    const fireBeacon = new THREE.Mesh(
-      new THREE.ConeGeometry(0.26, 0.62, 16),
-      new THREE.MeshStandardMaterial({ color: 0xfc734d, emissive: 0xfc734d, emissiveIntensity: 1.4, transparent: true, opacity: 0.9 }),
-    );
-    fireBeacon.position.set(0, 0.31, -1.6);
-    fireBeacon.visible = false;
-    scene.add(fireBeacon);
-
-    const arrowDir = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0.06, -0.68), 0.9, 0x0297de, 0.22, 0.18);
-    scene.add(arrowDir);
-
-    let yaw = 0.55;
-    let dragging = false;
-    let lastX = 0;
-    const onDown = (e: PointerEvent) => {
-      dragging = true;
-      lastX = e.clientX;
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!dragging) return;
-      yaw -= (e.clientX - lastX) * 0.008;
-      lastX = e.clientX;
-    };
-    const onUp = () => {
-      dragging = false;
-    };
-    renderer.domElement.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-
-    const ro = new ResizeObserver(() => {
-      const w = mount.clientWidth || 420;
-      const h = mount.clientHeight || 320;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
-    ro.observe(mount);
-
-    let armDegSmooth = 0;
-    let rafId = 0;
-    const clock = new THREE.Clock();
-
-    const animate = () => {
-      rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, clock.getDelta());
-      const st = statusRef.current;
-      const nav = st?.navigation;
-      const safety = st?.safety;
-
-      const lPct = nav?.motor_left_pct ?? 0;
-      const rPct = nav?.motor_right_pct ?? 0;
-      for (const w of leftWheels) w.rotation.x -= (lPct / 100) * dt * 8.0;
-      for (const w of rightWheels) w.rotation.x -= (rPct / 100) * dt * 8.0;
-
-      const targetArm = safety?.arm_angle_deg ?? 0;
-      armDegSmooth += (targetArm - armDegSmooth) * Math.min(1, dt * 8);
-      armPivot.rotation.x = THREE.MathUtils.degToRad(armDegSmooth);
-
-      const hasFire = Boolean(nav?.is_dangerous_fire);
-      fireBeacon.visible = hasFire;
-      if (hasFire && nav) {
-        const rad = THREE.MathUtils.degToRad(nav.bearing_deg || 0);
-        const dist = Math.max(0.85, Math.min(2.8, (nav.standoff_cm ?? 70) / 35));
-        fireBeacon.position.set(Math.sin(rad) * dist, 0.31 + Math.sin(clock.elapsedTime * 7) * 0.04, -Math.cos(rad) * dist);
-        fireLight.position.set(fireBeacon.position.x, 0.8, fireBeacon.position.z);
-        fireLight.intensity = 3.2 + Math.sin(clock.elapsedTime * 11) * 0.7;
-        ledMat.color.setHex(0xfc734d);
-        ledMat.emissive.setHex(0xfc734d);
-        const dir = new THREE.Vector3(Math.sin(rad), 0, -Math.cos(rad)).normalize();
-        arrowDir.setDirection(dir);
-        arrowDir.setColor(new THREE.Color(0xfc734d));
-        arrowDir.setLength(Math.min(1.6, dist - 0.35), 0.24, 0.18);
-      } else {
-        fireLight.intensity = 0;
-        const colorHex = safety?.manual_stop ? 0xe5484d : 0x0297de;
-        ledMat.color.setHex(colorHex);
-        ledMat.emissive.setHex(colorHex);
-        arrowDir.setDirection(new THREE.Vector3(0, 0, -1));
-        arrowDir.setColor(new THREE.Color(colorHex));
-        arrowDir.setLength(0.7, 0.2, 0.15);
-      }
-
-      if (!dragging) yaw += dt * 0.12;
-      const radius = 3.3;
-      camera.position.set(Math.sin(yaw) * radius, 1.85, Math.cos(yaw) * radius - 0.25);
-      camera.lookAt(0, 0.28, -0.35);
-      renderer.render(scene, camera);
-    };
-    animate();
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      ro.disconnect();
-      renderer.domElement.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      renderer.dispose();
-    };
-  }, []);
-
   // Crisp HiDPI optical detection overlay over the live UNO Q RGB webcam stream
   useEffect(() => {
     const canvas = hudCanvasRef.current;
@@ -530,36 +339,6 @@ export function UnoQStudio() {
     setStreamNonce((n) => n + 1);
   }
 
-  function handleUploadModel(file: File) {
-    if (!file.name.toLowerCase().endsWith(".onnx")) {
-      setUploadMsg("Please choose an .onnx model file (export .pt to .onnx or use pyrobot_unoq_bridge.py --load-model).");
-      return;
-    }
-    setUploadMsg(`Uploading ${file.name} to Arduino UNO Q…`);
-    setUploadPct(0);
-    const form = new FormData();
-    form.append("file", file);
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${baseUrl}/api/models/upload?role=unified&activate=true`);
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable) setUploadPct(Math.round((ev.loaded / ev.total) * 100));
-    };
-    xhr.onload = () => {
-      setUploadPct(null);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        setUploadMsg(`Loaded ${file.name} directly onto Arduino UNO Q!`);
-        fetchStatus();
-      } else {
-        setUploadMsg(`Upload failed (HTTP ${xhr.status}). Check UNO Q connection.`);
-      }
-    };
-    xhr.onerror = () => {
-      setUploadPct(null);
-      setUploadMsg("Could not reach Arduino UNO Q. Verify address and USB/Wi-Fi link.");
-    };
-    xhr.send(form);
-  }
-
   const nav = status?.navigation;
   const safety = status?.safety;
   const cfg = status?.config;
@@ -572,6 +351,83 @@ export function UnoQStudio() {
   const obsDets = status?.obstacle_detections ?? [];
   const lPct = nav?.motor_left_pct ?? 0;
   const rPct = nav?.motor_right_pct ?? 0;
+  const armDeg = Math.round(safety?.arm_angle_deg ?? nav?.arm_angle_deg ?? 0);
+
+  // Merge live UNO Q on-chip models with the 3 pre-installed Atharv ONNX models
+  const availableByName = new Map((status?.available_models ?? []).map((m) => [m.name, m]));
+  const onChipModels: Array<{
+    name: string;
+    role: "fire" | "obstacle" | "verifier";
+    roleLabel: string;
+    sizeMb: number | null;
+    imgsz: number | null;
+    latencyMs: number | null;
+    activeFire: boolean;
+    activeObstacle: boolean;
+    activeVerifier: boolean;
+  }> = [];
+  const seenNames = new Set<string>();
+
+  for (const def of ONCHIP_DEFAULT_MODELS) {
+    const live = availableByName.get(def.name);
+    seenNames.add(def.name);
+    const activeFire = live ? live.active_fire : status?.fire_model?.name === def.name;
+    const activeObstacle = live ? live.active_obstacle : status?.obstacle_model?.name === def.name;
+    const activeVerifier =
+      def.role === "verifier" &&
+      (Boolean(live?.active) || verifierName === def.name || (!online && def.name === "swin_small_224_v5_int8.onnx"));
+    onChipModels.push({
+      name: def.name,
+      role: live?.role ?? def.role,
+      roleLabel: def.roleLabel,
+      sizeMb: live?.size_mb ?? null,
+      imgsz:
+        def.role === "fire" && status?.fire_model?.name === def.name
+          ? status.fire_model.imgsz
+          : def.role === "obstacle" && status?.obstacle_model?.name === def.name
+            ? status.obstacle_model.imgsz
+            : def.role === "verifier" && verifierName === def.name
+              ? (status?.verifier_model?.imgsz ?? 224)
+              : null,
+      latencyMs:
+        def.role === "fire" && activeFire
+          ? (status?.inference_ms?.fire ?? null)
+          : def.role === "obstacle" && activeObstacle
+            ? (status?.inference_ms?.obstacle ?? null)
+            : def.role === "verifier" && activeVerifier
+              ? verifierMs
+              : null,
+      activeFire: activeFire || (!online && def.role === "fire"),
+      activeObstacle: activeObstacle || (!online && def.role === "obstacle"),
+      activeVerifier,
+    });
+  }
+
+  for (const m of status?.available_models ?? []) {
+    if (seenNames.has(m.name)) continue;
+    seenNames.add(m.name);
+    onChipModels.push({
+      name: m.name,
+      role: m.role,
+      roleLabel: m.role === "fire" ? "Fire Detector" : m.role === "obstacle" ? "Obstacle / Human" : "v5 Scene Verifier",
+      sizeMb: m.size_mb,
+      imgsz:
+        m.active_fire
+          ? (status?.fire_model?.imgsz ?? null)
+          : m.active_obstacle
+            ? (status?.obstacle_model?.imgsz ?? null)
+            : null,
+      latencyMs:
+        m.active_fire
+          ? (status?.inference_ms?.fire ?? null)
+          : m.active_obstacle
+            ? (status?.inference_ms?.obstacle ?? null)
+            : null,
+      activeFire: m.active_fire,
+      activeObstacle: m.active_obstacle,
+      activeVerifier: m.role === "verifier" && (Boolean(m.active) || verifierName === m.name),
+    });
+  }
 
   return (
     <div ref={scrollWrapRef} className="h-full overflow-y-auto bg-app">
@@ -1028,19 +884,51 @@ export function UnoQStudio() {
           </div>
         </section>
 
-        {/* Bottom Grid: Three.js 3D Digital Twin + On-Device Local AI Model Loader */}
-        <section className="unoq-reveal grid gap-5 lg:grid-cols-[1.15fr_1fr]">
+        {/* Bottom Grid: Three.js 3D Digital Twin + Installed On-Chip Atharv Models */}
+        <section className="unoq-reveal grid gap-5 lg:grid-cols-[1.35fr_1fr]">
           <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-ink">3D PyroBot Digital Twin (Three.js)</h2>
-              <span className="font-mono text-[11px] text-ink-2">Drag to orbit · Live wheel &amp; arm telemetry</span>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-[15px] font-semibold text-ink">3D PyroBot Digital Twin</h2>
+                <div className="inline-flex rounded-full border border-line bg-fill p-0.5 text-[11px] font-semibold">
+                  {CAMERA_PRESET_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTwinPreset(opt.id)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 transition-colors",
+                        twinPreset === opt.id ? "bg-brand text-on-brand" : "text-ink-2 hover:text-ink",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                <span className="rounded-full border border-line bg-fill px-2.5 py-0.5 text-ink-2">
+                  L <strong className="text-ink">{lPct > 0 ? `+${lPct}%` : `${lPct}%`}</strong>
+                </span>
+                <span className="rounded-full border border-line bg-fill px-2.5 py-0.5 text-ink-2">
+                  R <strong className="text-ink">{rPct > 0 ? `+${rPct}%` : `${rPct}%`}</strong>
+                </span>
+                <span className="rounded-full border border-line bg-fill px-2.5 py-0.5 text-ink-2">
+                  Arm <strong className="text-brand">{armDeg}°</strong>
+                </span>
+              </div>
             </div>
-            <div ref={twinMountRef} className="h-[320px] w-full overflow-hidden rounded-xl border border-line bg-[#02070a]" />
+            <PyroBotTwin3D status={status} cameraPreset={twinPreset} className="h-[420px]" />
           </div>
 
           <div className="flex flex-col gap-3.5 rounded-2xl border border-line bg-surface p-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[15px] font-semibold text-ink">Local AI Model Loader (On Arduino UNO Q)</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-ink">Installed On-Chip Atharv Models</h2>
+                <span className="rounded-full border border-brand/35 bg-brand/10 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-brand">
+                  On UNO Q
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={fetchStatus}
@@ -1050,121 +938,86 @@ export function UnoQStudio() {
               </button>
             </div>
 
-            <div className="space-y-1.5 rounded-xl border border-line bg-fill p-3 text-[12.5px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-ink-2">Fire Detector</span>
-                <span className="truncate font-mono font-semibold text-ink">
-                  {status?.fire_model ? `${status.fire_model.name} (${status.fire_model.imgsz}px)` : "Not loaded"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-ink-2">Obstacle / Human Detector</span>
-                <span className="truncate font-mono font-semibold text-ink">
-                  {status?.obstacle_model ? `${status.obstacle_model.name} (${status.obstacle_model.imgsz}px)` : "Not loaded"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-ink-2">v5 Scene Verifier</span>
-                <span className="truncate font-mono font-semibold text-ink">
-                  {verifierName
-                    ? `${verifierName}${status?.verifier_model?.imgsz ? ` (${status.verifier_model.imgsz}px)` : ""}`
-                    : "Not loaded"}
-                </span>
-              </div>
+            <div className="flex flex-col gap-2.5">
+              {onChipModels.map((m) => {
+                const isActive = m.activeFire || m.activeObstacle || m.activeVerifier;
+                return (
+                  <div
+                    key={m.name}
+                    className={cn(
+                      "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-[12.5px] transition-colors",
+                      isActive ? "border-brand/40 bg-fill" : "border-line bg-fill/60",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded border border-line bg-app px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-2">
+                          {m.roleLabel}
+                        </span>
+                        {m.imgsz != null && (
+                          <span className="font-mono text-[10.5px] text-ink-2">{m.imgsz}px</span>
+                        )}
+                        {m.latencyMs != null && (
+                          <span className="font-mono text-[10.5px] text-brand">{m.latencyMs} ms</span>
+                        )}
+                      </div>
+                      <p className="mt-1 truncate font-mono text-[12.5px] font-semibold text-ink">{m.name}</p>
+                      <p className="mt-0.5 font-mono text-[11px] text-ink-2">
+                        {m.sizeMb != null ? `${m.sizeMb} MB · ` : ""}
+                        {online
+                          ? isActive
+                            ? "Running live on Qualcomm QRB2210"
+                            : "Installed on UNO Q · Ready to swap"
+                          : "Pre-loaded on Arduino UNO Q"}
+                      </p>
+                    </div>
+
+                    {isActive ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-on-brand">
+                          <CheckCircle2 className="size-3" /> {online ? "Active" : "Installed"}
+                        </span>
+                        {online && (m.activeFire || m.activeObstacle) && (
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            onClick={() =>
+                              postApi("/api/model", m.activeFire ? { fire_model: "" } : { obstacle_model: "" })
+                            }
+                            aria-label={`Unload ${m.name}`}
+                            className="rounded-lg border border-line bg-surface p-1.5 text-ink-2 hover:text-ink disabled:opacity-40"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ) : m.role === "verifier" ? (
+                      <span className="shrink-0 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-2">
+                        Standby
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!online || busyAction}
+                        onClick={() =>
+                          postApi(
+                            "/api/model",
+                            m.role === "obstacle" ? { obstacle_model: m.name } : { fire_model: m.name },
+                          )
+                        }
+                        className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-[11.5px] font-semibold text-on-brand hover:opacity-90 disabled:opacity-40"
+                      >
+                        Activate
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
-            {/* Installed models on UNO Q */}
-            {(status?.available_models?.length ?? 0) > 0 && (
-              <div className="flex flex-col gap-2">
-                {status!.available_models.map((m) => {
-                  const isVerifierActive =
-                    m.role === "verifier" &&
-                    (Boolean(m.active) || (verifierName !== null && verifierName === m.name));
-                  const isActive = m.active_fire || m.active_obstacle || isVerifierActive;
-                  return (
-                    <div key={m.name} className="flex items-center justify-between rounded-xl border border-line bg-fill px-3 py-2 text-[12.5px]">
-                      <div className="min-w-0">
-                        <p className="truncate font-mono font-semibold text-ink">{m.name}</p>
-                        <p className="text-[11px] text-ink-2">
-                          {m.role} · {m.size_mb} MB
-                        </p>
-                      </div>
-                      {isActive ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-semibold text-on-brand">
-                            <CheckCircle2 className="size-3" /> Active
-                          </span>
-                          {(m.active_fire || m.active_obstacle) && (
-                            <button
-                              type="button"
-                              onClick={() => postApi("/api/model", m.active_fire ? { fire_model: "" } : { obstacle_model: "" })}
-                              aria-label={`Unload ${m.name}`}
-                              className="rounded-lg border border-line bg-surface p-1 text-ink-2 hover:text-ink"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      ) : m.role === "verifier" ? (
-                        <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-medium text-ink-2">
-                          Standby
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => postApi("/api/model", m.role === "obstacle" ? { obstacle_model: m.name } : { fire_model: m.name })}
-                          className="rounded-lg bg-brand px-2.5 py-1 text-[11.5px] font-semibold text-on-brand hover:opacity-90"
-                        >
-                          Activate
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Drag-and-drop / Upload Atharv's .onnx model straight onto the Arduino UNO Q */}
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                const file = e.dataTransfer.files?.[0];
-                if (file) handleUploadModel(file);
-              }}
-              className="flex flex-col gap-2.5 rounded-xl border border-dashed border-brand/50 bg-fill/70 p-4 text-center"
-            >
-              <Upload className="mx-auto size-5 text-brand" />
-              <p className="text-[13px] font-semibold text-ink">Drop Atharv&apos;s Unified .onnx AI Model Here to Load onto UNO Q</p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".onnx"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleUploadModel(f);
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={!online}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-9 rounded-lg bg-brand px-4 text-[12.5px] font-semibold text-on-brand hover:opacity-90 disabled:opacity-40"
-                >
-                  Choose Unified .onnx Model
-                </button>
-              </div>
-              {uploadPct !== null && (
-                <div className="h-1.5 overflow-hidden rounded-full bg-app">
-                  <div
-                    className="h-full w-full origin-left bg-brand transition-transform duration-150"
-                    style={{ transform: `scaleX(${uploadPct / 100})` }}
-                  />
-                </div>
-              )}
-              {uploadMsg && <p className="font-mono text-[11.5px] text-ink-2">{uploadMsg}</p>}
+            <div className="mt-auto rounded-xl border border-line bg-fill/60 px-3.5 py-2.5 font-mono text-[11px] text-ink-2">
+              All 3 Atharv ONNX networks execute locally on the Arduino UNO Q with zero cloud round-trip. Click{" "}
+              <span className="text-ink">Activate</span> on any installed model to hot-swap on-chip.
             </div>
           </div>
         </section>

@@ -7,7 +7,7 @@ import { demoUsers, type DemoUser } from "@/lib/demo-data";
 // the choice is saved in localStorage and read with useSyncExternalStore.
 
 const STORAGE_KEY = "pyro-demo-user";
-const fallback = demoUsers[0]; // Dana, the supervisor
+const fallback = demoUsers.find((u) => u.id === "guest") ?? demoUsers[0]; // Default to Guest mode
 
 type DemoUserValue = {
   user: DemoUser;

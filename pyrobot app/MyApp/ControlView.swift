@@ -16,8 +16,16 @@ struct ControlView: View {
                     hero
                     VStack(alignment: .leading, spacing: 28) {
                         if store.firePhase != .none {
-                            FireProgressCard()
-                                .transition(.move(edge: .top).combined(with: .opacity))
+                            VStack(spacing: 12) {
+                                FireProgressCard()
+                                if store.firePhase == .blanketDown {
+                                    Button { store.reloadBlanket() } label: {
+                                        Label("Reload fire blanket", systemImage: "arrow.counterclockwise")
+                                    }
+                                    .buttonStyle(.pyro(.quiet))
+                                }
+                            }
+                            .transition(.move(edge: .top).combined(with: .opacity))
                         }
                         if !store.canControl { notReadyPanel.riseIn() }
                         drivePanel.riseIn(delay: 0.08)
@@ -181,31 +189,47 @@ struct ControlView: View {
 
     private var drivePanel: some View {
         @Bindable var store = store
-        return VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(title: "Drive")
-            Text("Hold an arrow to move. Let go and Pyro stops.")
-                .font(.subheadline)
-                .foregroundStyle(Color.ink2)
-            GlassEffectContainer(spacing: 12) {
-                Grid(horizontalSpacing: 14, verticalSpacing: 14) {
-                    GridRow {
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        DriveButton(direction: .forward)
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    }
-                    GridRow {
-                        DriveButton(direction: .left)
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        DriveButton(direction: .right)
-                    }
-                    GridRow {
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        DriveButton(direction: .back)
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center) {
+                SectionHeader(title: "Drive")
+                Spacer()
+                if store.canControl {
+                    if store.manualStop {
+                        Button {
+                            store.clearStop()
+                        } label: {
+                            Label("Clear stop", systemImage: "play.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.night)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.okGreen, in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button {
+                            stopTaps += 1
+                            store.emergencyStop()
+                        } label: {
+                            Label("E-STOP", systemImage: "stop.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.stopRed, in: .capsule)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
+            Text("Hold and drag the joystick to steer. Let go and Pyro stops.")
+                .font(.subheadline)
+                .foregroundStyle(Color.ink2)
+
+            AnalogJoystickView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+
             StepPicker(options: DriveSpeed.allCases.map { ($0.rawValue, $0) }, selection: $store.speed)
                 .accessibilityLabel("Speed")
         }
@@ -214,36 +238,59 @@ struct ControlView: View {
     @ViewBuilder
     private var blanketPanel: some View {
         let laid = store.blanketLoaded == false
+        let deploying = store.deploying
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader(title: "Fire blanket")
             Panel {
                 HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "flame.fill")
+                    Image(systemName: laid ? "checkmark.shield.fill" : "flame.fill")
                         .font(.system(size: 26, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 60, height: 60)
                         .background(LinearGradient.flame, in: .rect(cornerRadius: 14))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(laid ? "Blanket is down" : "Ready to lay")
+                        Text(deploying ? "Laying blanket…" : (laid ? (store.fireOutConfirmed ? "Fire marked out" : "Blanket is down") : "Ready to lay"))
                             .font(.headline)
                             .foregroundStyle(Color.ink)
-                        Text(laid
-                             ? "Is the fire out?"
-                             : "Pyro lays it on its own when it's over 80% sure. Lay it by hand here for a small pan fire.")
+                        Text(deploying
+                             ? "The arm is lowering over the pan. Tap Stop Pyro anytime to halt."
+                             : (laid
+                                ? (store.fireOutConfirmed
+                                   ? "Stow the arm and mark the fire blanket reloaded once a fresh blanket is fitted."
+                                   : "Is the fire out? Confirm below or reload the blanket once it's safe.")
+                                : "Pyro lays it on its own when it's over 80% sure. Lay it by hand here for a small pan fire."))
                             .font(.subheadline)
                             .foregroundStyle(Color.ink2)
                     }
                 }
-                if laid {
-                    HStack(spacing: 10) {
-                        Button("Yes, it's out") { store.confirmFireOut(true) }
-                            .buttonStyle(.pyro(.primary))
-                        Button("Not yet") { store.confirmFireOut(false) }
-                            .buttonStyle(.pyro(.quiet))
+                if deploying {
+                    Button {
+                        stopTaps += 1
+                        store.emergencyStop()
+                    } label: {
+                        Label("Stop Pyro", systemImage: "stop.fill")
                     }
+                    .buttonStyle(.pyro(.danger))
+                } else if laid {
+                    if !store.fireOutConfirmed {
+                        HStack(spacing: 10) {
+                            Button("Yes, it's out") { store.confirmFireOut(true) }
+                                .buttonStyle(.pyro(.primary))
+                            Button("Not yet") { store.confirmFireOut(false) }
+                                .buttonStyle(.pyro(.quiet))
+                        }
+                    }
+                    Button { store.reloadBlanket() } label: {
+                        Label("Reload fire blanket", systemImage: "arrow.counterclockwise")
+                    }
+                    .buttonStyle(.pyro(store.fireOutConfirmed ? .brand : .quiet))
                 } else {
                     Button {
-                        if store.canControl { confirmBlanket = true } else { store.deployBlanket() }
+                        if store.canControl && !store.manualStop && store.personClear {
+                            confirmBlanket = true
+                        } else {
+                            store.deployBlanket()
+                        }
                     } label: {
                         Label("Lay the fire blanket", systemImage: "flame.fill")
                     }
@@ -291,48 +338,348 @@ struct ControlView: View {
 
 // MARK: - Pieces
 
-/// Press and hold to drive; let go to stop. A round Liquid Glass key that glows blue while held.
-private struct DriveButton: View {
+/// Smooth circular analog virtual joystick with obsidian/Liquid Glass styling,
+/// directional vector glow, haptic spring-back, and live throttle/steer telemetry.
+private struct AnalogJoystickView: View {
     @Environment(PyroStore.self) private var store
-    var direction: DriveDirection
-    @State private var pressing = false
+
+    private let padSize: CGFloat = 216
+    private let knobSize: CGFloat = 72
+    private var maxRadius: CGFloat { (padSize - knobSize) / 2 - 6 }
+    private var center: CGFloat { padSize / 2 }
+
+    @State private var knobOffset: CGSize = .zero
+    @State private var isDragging = false
+    @State private var liveThrottle: Double = 0
+    @State private var liveSteer: Double = 0
+    @State private var grabCount = 0
+    @State private var releaseCount = 0
+
+    private var isLocked: Bool { store.canControl && store.manualStop }
+    private var isReady: Bool { store.canControl && !store.manualStop }
+    private var vectorLength: CGFloat { sqrt(knobOffset.width * knobOffset.width + knobOffset.height * knobOffset.height) }
+
+    private var rimColor: Color {
+        if isLocked { return Color.stopRed.opacity(0.65) }
+        if isDragging && isReady { return Color.pyroBlue.opacity(0.55) }
+        return Color.white.opacity(0.14)
+    }
+
+    private var knobRingColor: Color {
+        if isLocked { return Color.stopRed }
+        if isDragging && isReady { return Color.pyroBlue }
+        if isReady { return Color.white.opacity(0.28) }
+        return Color.ink3.opacity(0.45)
+    }
+
+    private var readoutText: String {
+        if isLocked { return "E-STOP ENGAGED · CONTROLS LOCKED" }
+        if !store.canControl { return "OFFLINE · PAIR TO DRIVE" }
+        if isDragging {
+            return "THR \(signedPct(liveThrottle)) · STR \(signedPct(liveSteer))"
+        }
+        return "HOLD & DRAG TO DRIVE"
+    }
+
+    private var readoutColor: Color {
+        if isLocked { return Color.stopRed }
+        if !store.canControl { return Color.ink3 }
+        if isDragging {
+            return (abs(liveThrottle) >= 0.08 || abs(liveSteer) >= 0.08) ? Color.pyroBlue : Color.ink
+        }
+        return Color.ink2
+    }
 
     var body: some View {
-        Image(systemName: direction.symbol)
-            .font(.system(size: 26, weight: .bold))
-            .foregroundStyle(pressing ? Color.night : Color.ink)
-            .frame(width: 78, height: 78)
-            .background {
-                if pressing { Circle().fill(Color.pyroBlue) }
+        VStack(spacing: 14) {
+            ZStack {
+                // Obsidian radial control surface
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                isLocked ? Color.stopRed.opacity(0.14) : Color.panelHigh.opacity(0.75),
+                                Color.panel,
+                                Color.night,
+                            ],
+                            center: .center,
+                            startRadius: 8,
+                            endRadius: padSize / 2
+                        )
+                    )
+                    .glassEffect(.regular, in: .circle)
+
+                // Soft directional ambient glow beneath active thumbstick
+                if isDragging && isReady {
+                    RadialGradient(
+                        colors: [Color.pyroBlue.opacity(0.28), Color.pyroBlue.opacity(0.06), .clear],
+                        center: UnitPoint(
+                            x: 0.5 + knobOffset.width / padSize,
+                            y: 0.5 + knobOffset.height / padSize
+                        ),
+                        startRadius: 4,
+                        endRadius: padSize * 0.48
+                    )
+                    .clipShape(Circle())
+                    .allowsHitTesting(false)
+                }
+
+                // Concentric precision guide rings
+                Circle()
+                    .inset(by: 10)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                    .allowsHitTesting(false)
+
+                Circle()
+                    .strokeBorder(
+                        Color.white.opacity(0.07),
+                        style: StrokeStyle(lineWidth: 1, dash: [3, 5])
+                    )
+                    .frame(width: padSize * 0.62, height: padSize * 0.62)
+                    .allowsHitTesting(false)
+
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
+                    .frame(width: padSize * 0.24, height: padSize * 0.24)
+                    .allowsHitTesting(false)
+
+                // Center crosshair anchor
+                Group {
+                    Capsule()
+                        .fill(Color.white.opacity(0.16))
+                        .frame(width: 14, height: 1.2)
+                    Capsule()
+                        .fill(Color.white.opacity(0.16))
+                        .frame(width: 1.2, height: 14)
+                }
+                .allowsHitTesting(false)
+
+                // Cardinal micro-ticks
+                cardinalTicks
+                    .allowsHitTesting(false)
+
+                // Directional glow vector line from center to thumbstick
+                if isDragging && isReady && vectorLength > 6 {
+                    Path { path in
+                        path.move(to: CGPoint(x: center, y: center))
+                        path.addLine(to: CGPoint(x: center + knobOffset.width, y: center + knobOffset.height))
+                    }
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.pyroBlue.opacity(0.18), Color.pyroBlue],
+                            startPoint: UnitPoint(x: 0.5, y: 0.5),
+                            endPoint: UnitPoint(
+                                x: 0.5 + knobOffset.width / padSize,
+                                y: 0.5 + knobOffset.height / padSize
+                            )
+                        ),
+                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                    )
+                    .shadow(color: Color.pyroBlue.opacity(0.75), radius: 6)
+                    .allowsHitTesting(false)
+                }
+
+                // Outer rim highlight
+                Circle()
+                    .strokeBorder(rimColor, lineWidth: isLocked ? 2 : 1.5)
+                    .allowsHitTesting(false)
+
+                // 72 pt metallic/glass thumbstick knob
+                thumbstickKnob
+                    .offset(knobOffset)
+                    .allowsHitTesting(false)
             }
-            .glassEffect(.regular.interactive(), in: .circle)
-            .scaleEffect(pressing ? 0.94 : 1)
-            .animation(.spring(duration: 0.2, bounce: 0.3), value: pressing)
-            .contentShape(.circle)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        guard !pressing else { return }
-                        pressing = true
-                        store.startDriving(direction)
+            .frame(width: padSize, height: padSize)
+            .contentShape(Circle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        handleDragChanged(location: value.location)
                     }
                     .onEnded { _ in
-                        pressing = false
-                        store.stopDriving()
+                        handleDragEnded()
                     }
             )
-            .sensoryFeedback(.impact(weight: .light), trigger: pressing) { _, new in new }
-            .accessibilityElement()
-            .accessibilityLabel("Drive \(direction.rawValue)")
-            .accessibilityHint("Drives for half a second")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction {
-                store.startDriving(direction)
-                Task {
-                    try? await Task.sleep(for: .milliseconds(500))
-                    store.stopDriving()
-                }
+            .sensoryFeedback(.impact(weight: .light), trigger: grabCount)
+            .sensoryFeedback(.impact(weight: .medium), trigger: releaseCount)
+            .onChange(of: store.manualStop) { _, stopped in
+                if stopped { resetStick(notifyStore: false) }
             }
+            .onChange(of: store.canControl) { _, ready in
+                if !ready { resetStick(notifyStore: false) }
+            }
+            .onDisappear {
+                resetStick(notifyStore: true)
+            }
+            .accessibilityElement()
+            .accessibilityLabel(isLocked ? "Drive joystick locked by E-STOP" : "Drive joystick")
+            .accessibilityHint("Hold and drag to drive Pyro. Release to stop.")
+            .accessibilityAction(named: "Drive forward") { pulseDrive(.forward) }
+            .accessibilityAction(named: "Drive back") { pulseDrive(.back) }
+            .accessibilityAction(named: "Turn left") { pulseDrive(.left) }
+            .accessibilityAction(named: "Turn right") { pulseDrive(.right) }
+            .accessibilityAction(named: "Stop") { store.stopDriving() }
+
+            // Crisp live monospace micro-readout
+            Text(readoutText)
+                .font(.system(.caption, design: .monospaced).weight(.semibold))
+                .monospacedDigit()
+                .tracking(0.6)
+                .foregroundStyle(readoutColor)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.panel, in: .capsule)
+                .overlay(
+                    Capsule().strokeBorder(
+                        isLocked
+                            ? Color.stopRed.opacity(0.45)
+                            : (isDragging && isReady ? Color.pyroBlue.opacity(0.45) : Color.line),
+                        lineWidth: 1
+                    )
+                )
+                .animation(.easeOut(duration: 0.16), value: isDragging)
+                .animation(.easeOut(duration: 0.16), value: isLocked)
+        }
+    }
+
+    private var cardinalTicks: some View {
+        ZStack {
+            cardinalLabel("FWD", active: isDragging && isReady && liveThrottle > 0.2)
+                .offset(y: -(padSize / 2 - 20))
+            cardinalLabel("REV", active: isDragging && isReady && liveThrottle < -0.2)
+                .offset(y: padSize / 2 - 20)
+            cardinalLabel("L", active: isDragging && isReady && liveSteer < -0.2)
+                .offset(x: -(padSize / 2 - 20))
+            cardinalLabel("R", active: isDragging && isReady && liveSteer > 0.2)
+                .offset(x: padSize / 2 - 20)
+        }
+    }
+
+    private func cardinalLabel(_ text: String, active: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .tracking(0.8)
+            .foregroundStyle(active ? Color.pyroBlue : (isLocked ? Color.stopRed.opacity(0.55) : Color.ink3))
+            .shadow(color: active ? Color.pyroBlue.opacity(0.75) : .clear, radius: 5)
+    }
+
+    private var thumbstickKnob: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color.white.opacity(isLocked ? 0.10 : (isDragging ? 0.26 : 0.18)),
+                            Color.panelHigh,
+                            Color.night.opacity(0.96),
+                        ],
+                        center: UnitPoint(x: 0.34, y: 0.28),
+                        startRadius: 2,
+                        endRadius: knobSize * 0.65
+                    )
+                )
+                .glassEffect(.regular.interactive(), in: .circle)
+
+            Circle()
+                .inset(by: 7)
+                .strokeBorder(Color.white.opacity(isLocked ? 0.08 : 0.14), lineWidth: 1)
+
+            Circle()
+                .strokeBorder(knobRingColor, lineWidth: (isDragging || isLocked) ? 2.5 : 1.5)
+
+            if isLocked {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Color.stopRed)
+            } else if !store.canControl {
+                Image(systemName: "wifi.slash")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.ink3)
+            } else {
+                Circle()
+                    .fill(isDragging ? Color.pyroBlue : Color.ink2.opacity(0.55))
+                    .frame(width: isDragging ? 11 : 8, height: isDragging ? 11 : 8)
+                    .shadow(color: isDragging ? Color.pyroBlue.opacity(0.85) : .clear, radius: 6)
+            }
+        }
+        .frame(width: knobSize, height: knobSize)
+        .shadow(
+            color: isLocked
+                ? Color.stopRed.opacity(0.35)
+                : (isDragging && isReady ? Color.pyroBlue.opacity(0.55) : Color.black.opacity(0.55)),
+            radius: isDragging ? 16 : 10,
+            y: isDragging ? 2 : 5
+        )
+        .scaleEffect(isDragging && isReady ? 1.05 : 1.0)
+        .animation(.spring(duration: 0.22, bounce: 0.3), value: isDragging)
+    }
+
+    private func handleDragChanged(location: CGPoint) {
+        if !isDragging {
+            isDragging = true
+            grabCount += 1
+        }
+
+        let dx = location.x - center
+        let dy = location.y - center
+        let dist = sqrt(dx * dx + dy * dy)
+        let clampedX: CGFloat
+        let clampedY: CGFloat
+        if dist > maxRadius && dist > 0 {
+            let scale = maxRadius / dist
+            clampedX = dx * scale
+            clampedY = dy * scale
+        } else {
+            clampedX = dx
+            clampedY = dy
+        }
+
+        let steer = Double(clampedX / maxRadius)
+        let throttle = Double(-clampedY / maxRadius)
+
+        if isReady {
+            knobOffset = CGSize(width: clampedX, height: clampedY)
+            liveThrottle = abs(throttle) < 0.08 ? 0 : throttle
+            liveSteer = abs(steer) < 0.08 ? 0 : steer
+        } else {
+            // Keep locked knob anchored while still notifying PyroStore once for feedback toast.
+            knobOffset = .zero
+            liveThrottle = 0
+            liveSteer = 0
+        }
+
+        store.updateAnalogDrive(throttle: throttle, steer: steer)
+    }
+
+    private func handleDragEnded() {
+        releaseCount += 1
+        resetStick(notifyStore: true)
+    }
+
+    private func resetStick(notifyStore: Bool) {
+        withAnimation(.spring(duration: 0.28, bounce: 0.34)) {
+            knobOffset = .zero
+            isDragging = false
+            liveThrottle = 0
+            liveSteer = 0
+        }
+        if notifyStore {
+            store.stopDriving()
+        }
+    }
+
+    private func pulseDrive(_ direction: DriveDirection) {
+        store.startDriving(direction)
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            store.stopDriving()
+        }
+    }
+
+    private func signedPct(_ value: Double) -> String {
+        let pct = Int((value * 100).rounded())
+        if pct > 0 { return "+\(pct)%" }
+        return "\(pct)%"
     }
 }
 

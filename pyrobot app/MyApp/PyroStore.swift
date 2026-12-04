@@ -143,8 +143,15 @@ enum Sensitivity: String, CaseIterable, Identifiable {
 }
 
 enum StaffRole: String, CaseIterable, Identifiable {
+    case guest = "Guest"
     case supervisor = "Supervisor"
     case chef = "Chef"
+    var id: String { rawValue }
+}
+
+enum AppDataMode: String, CaseIterable, Identifiable {
+    case live = "Live"
+    case sample = "Sample"
     var id: String { rawValue }
 }
 
@@ -164,6 +171,10 @@ final class PyroStore {
     var link: LinkState = .notPaired
     var roverOnline = false
     var isSimulator = false
+    /// Switch anytime between Live Arduino UNO Q data and Sample preview (works even while connected).
+    var dataMode: AppDataMode = (UserDefaults.standard.string(forKey: "pyro.dataMode").flatMap(AppDataMode.init(rawValue:))) ?? .live {
+        didSet { UserDefaults.standard.set(dataMode.rawValue, forKey: "pyro.dataMode") }
+    }
 
     // Live robot state (from server telemetry)
     var manualStop = false
@@ -192,6 +203,8 @@ final class PyroStore {
     // Controls
     var speed: DriveSpeed = .slow
     var awaitingBlanketToken = false
+    private(set) var currentThrottle: Double = 0
+    private(set) var currentSteer: Double = 0
 
     // Settings
     var role: StaffRole = .supervisor
@@ -236,19 +249,45 @@ final class PyroStore {
     }
 
     private func autoDiscoverUnoQ() async {
-        let candidates = ["http://q.local:7000", "http://127.0.0.1:7000"]
-        for raw in candidates {
-            guard let url = URL(string: "\(raw)/api/status") else { continue }
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 1.5
-            if let (_, resp) = try? await URLSession.shared.data(for: req),
-               (resp as? HTTPURLResponse)?.statusCode == 200 {
+        // Parallel zero-config discovery for anyone on the same Wi-Fi (q.local / LAN IP) or remote HTTPS tunnel.
+        let candidates = [
+            "http://q.local:7000",
+            "http://192.168.68.82:7000",
+            "https://gathered-could-dean-partially.trycloudflare.com",
+            "http://127.0.0.1:7000",
+        ]
+        for _ in 0..<12 {
+            if pairing != nil { return }
+            let found: String? = await withTaskGroup(of: String?.self) { group in
+                for raw in candidates {
+                    group.addTask {
+                        guard let url = URL(string: "\(raw)/api/status") else { return nil }
+                        var req = URLRequest(url: url)
+                        req.timeoutInterval = 1.6
+                        req.cachePolicy = .reloadIgnoringLocalCacheData
+                        if let (_, resp) = try? await URLSession.shared.data(for: req),
+                           (resp as? HTTPURLResponse)?.statusCode == 200 {
+                            return raw
+                        }
+                        return nil
+                    }
+                }
+                for await result in group {
+                    if let hit = result {
+                        group.cancelAll()
+                        return hit
+                    }
+                }
+                return nil
+            }
+            if let hit = found {
                 await MainActor.run { [weak self] in
                     guard let self, self.pairing == nil else { return }
-                    self.pair(Pairing(host: raw, code: ""))
+                    self.pair(Pairing(host: hit, code: ""))
                 }
                 return
             }
+            try? await Task.sleep(for: .seconds(4))
         }
     }
 
@@ -576,7 +615,12 @@ final class PyroStore {
         }
     }
 
-    private func sendUnoQPost(_ path: String, body: [String: Any] = [:]) {
+    private func sendUnoQPost(
+        _ path: String,
+        body: [String: Any] = [:],
+        silent: Bool = false,
+        onSuccess: (() -> Void)? = nil
+    ) {
         guard let base = pairing?.unoQBaseURL else { return }
         let url = base.appendingPathComponent(path)
         var req = URLRequest(url: url)
@@ -584,13 +628,34 @@ final class PyroStore {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 3.0
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        URLSession.shared.dataTask(with: req).resume()
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let error {
+                    if !silent {
+                        self.show(Toast(title: "Command didn't reach Pyro", detail: error.localizedDescription))
+                    }
+                    return
+                }
+                let statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                let okFlag = json?["ok"] as? Bool
+                if (200...299).contains(statusCode) && okFlag != false {
+                    onSuccess?()
+                } else if !silent {
+                    let msg = (json?["error"] as? String) ?? "Arduino UNO Q returned HTTP \(statusCode)."
+                    self.show(Toast(title: "Pyro didn't do that", detail: msg))
+                }
+            }
+        }.resume()
     }
 
     private func socketClosed() {
         let wasConnected = link == .connected
         roverOnline = false
         cameraFrame = nil
+        awaitingBlanketToken = false
+        driveBlockedToastShown = false
         resetUnoQState()
         stopDriveLoop()
         link = .failed(wasConnected
@@ -618,24 +683,57 @@ final class PyroStore {
                     "throttle": extra["throttle"] ?? 0.0,
                     "steer": extra["steer"] ?? 0.0,
                     "speed_limit": extra["speedLimit"] ?? speed.limit,
-                    "duration_ms": extra["duration_ms"] ?? 450,
-                ])
+                    "duration_ms": extra["duration_ms"] ?? 400,
+                ], silent: true)
             case "stop":
-                sendUnoQPost("api/drive", body: ["throttle": 0.0, "steer": 0.0, "duration_ms": 0])
+                sendUnoQPost("api/drive", body: ["throttle": 0.0, "steer": 0.0, "duration_ms": 0], silent: true)
             case "estop":
-                sendUnoQPost("api/estop")
+                sendUnoQPost("api/estop") { [weak self] in
+                    self?.manualStop = true
+                    self?.deploying = false
+                }
             case "clear_estop":
-                sendUnoQPost("api/clear_estop")
+                sendUnoQPost("api/clear_estop") { [weak self] in
+                    self?.manualStop = false
+                    self?.show(Toast(title: "Pyro is ready", detail: "Stop cleared."))
+                }
             case "deploy_blanket":
-                sendUnoQPost("api/deploy_blanket")
+                sendUnoQPost("api/deploy_blanket") { [weak self] in
+                    self?.deploying = true
+                    self?.show(Toast(title: "Laying fire blanket", detail: "Tap Stop Pyro anytime to halt."))
+                }
             case "reload_blanket":
-                sendUnoQPost("api/reload_blanket")
+                sendUnoQPost("api/reload_blanket") { [weak self] in
+                    self?.blanketLoaded = true
+                    self?.armAngle = 0
+                    self?.fireOutConfirmed = false
+                    self?.show(Toast(title: "Fire blanket reloaded", detail: "Arm stowed at 0° and ready."))
+                }
+            case "confirm_extinguished":
+                let isOut = extra["extinguished"] as? Bool ?? false
+                if isOut {
+                    show(Toast(title: "Fire marked out", detail: "Reload the fire blanket when it's safe."))
+                } else {
+                    show(Toast(title: "Still watching", detail: "Keep clear or call 911 if the fire grows."))
+                }
             case "sensitivity":
                 let lvl = (extra["level"] as? String) ?? "medium"
                 let th = lvl == "high" ? 0.25 : (lvl == "low" ? 0.50 : 0.35)
                 sendUnoQPost("api/config", body: ["conf_threshold": th])
+            case "goto":
+                let rawZone = (extra["zone"] as? String) ?? "Kitchen"
+                let label = rawZone.capitalized
+                sendUnoQPost("api/config", body: ["zone": label]) { [weak self] in
+                    self?.show(Toast(title: "Zone set to \(label)", detail: "Steer Pyro there with the joystick."))
+                }
+            case "patrol":
+                sendUnoQPost("api/config", body: ["motors_armed": true]) { [weak self] in
+                    self?.show(Toast(title: "Patrol active", detail: "Pyro is watching the kitchen with its camera."))
+                }
+            case "dock":
+                show(Toast(title: "Manual docking", detail: "Steer Pyro back to its dock with the joystick."))
             default:
-                show(Toast(title: "Pyro can't do that yet", detail: "Use drive arrows, stop, or blanket controls."))
+                show(Toast(title: "Pyro can't do that yet", detail: "Use the joystick, stop, or blanket controls."))
             }
             return
         }
@@ -644,44 +742,110 @@ final class PyroStore {
         socket.send(message)
     }
 
-    /// Hold-to-drive: re-sends the drive command every 200 ms while the button is held.
-    /// The server brakes on its own if nothing arrives for 650 ms (dead-man switch).
+    private var driveBlockedToastShown = false
+
+    /// Continuous analog joystick driving: clamps throttle & steer to -1...1 with a 0.08 deadzone
+    /// and streams drive commands every 150 ms (auto-brakes on release or dead-man timeout).
+    func updateAnalogDrive(throttle: Double, steer: Double) {
+        let clampedThrottle = max(-1.0, min(1.0, throttle))
+        let clampedSteer = max(-1.0, min(1.0, steer))
+        let deadzone = 0.08
+        let nextThrottle = abs(clampedThrottle) < deadzone ? 0.0 : clampedThrottle
+        let nextSteer = abs(clampedSteer) < deadzone ? 0.0 : clampedSteer
+
+        guard canControl else {
+            if !driveBlockedToastShown {
+                driveBlockedToastShown = true
+                show(Toast(title: "Can't control Pyro right now", detail: notReadyReason))
+            }
+            return
+        }
+        guard !manualStop else {
+            if !driveBlockedToastShown {
+                driveBlockedToastShown = true
+                show(Toast(title: "Stop is on", detail: "Clear the stop before driving."))
+            }
+            return
+        }
+        driveBlockedToastShown = false
+
+        if nextThrottle == 0 && nextSteer == 0 {
+            if driveTask != nil || currentThrottle != 0 || currentSteer != 0 {
+                stopDriveLoop()
+                command("stop")
+            }
+            return
+        }
+
+        currentThrottle = nextThrottle
+        currentSteer = nextSteer
+        startDriveLoopIfNeeded()
+    }
+
+    /// Hold-to-drive directional helper (used by accessibility actions and discrete controls).
     func startDriving(_ direction: DriveDirection) {
         guard ensureCanControl() else { return }
         guard !manualStop else {
             show(Toast(title: "Stop is on", detail: "Clear the stop before driving."))
             return
         }
-        stopDriveLoop()
-        let speed = speed.limit
-        driveTask = Task { [weak self] in
+        driveBlockedToastShown = false
+        currentThrottle = direction.throttle
+        currentSteer = direction.steer
+        stopDriveLoop(zeroAxes: false)
+        startDriveLoopIfNeeded()
+    }
+
+    private func startDriveLoopIfNeeded() {
+        guard driveTask == nil else { return }
+        driveTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                self?.command("drive", ["throttle": direction.throttle, "steer": direction.steer, "speedLimit": speed])
-                try? await Task.sleep(for: .milliseconds(200))
+                guard let self else { return }
+                guard self.canControl, !self.manualStop else {
+                    self.stopDriveLoop()
+                    return
+                }
+                self.command("drive", [
+                    "throttle": self.currentThrottle,
+                    "steer": self.currentSteer,
+                    "speedLimit": self.speed.limit,
+                    "duration_ms": 400,
+                ])
+                try? await Task.sleep(for: .milliseconds(150))
             }
         }
     }
 
     func stopDriving() {
-        guard driveTask != nil else { return }
+        driveBlockedToastShown = false
+        let wasDriving = driveTask != nil || currentThrottle != 0 || currentSteer != 0
         stopDriveLoop()
-        command("stop")
+        guard wasDriving else { return }
+        if canControl {
+            command("stop")
+        }
     }
 
-    private func stopDriveLoop() {
+    private func stopDriveLoop(zeroAxes: Bool = true) {
         driveTask?.cancel()
         driveTask = nil
+        if zeroAxes {
+            currentThrottle = 0
+            currentSteer = 0
+        }
     }
 
     /// Big red stop. Works as soon as the server is reached, even without the rover.
     func emergencyStop() {
         stopDriveLoop()
+        awaitingBlanketToken = false
         guard link == .connected else {
             show(Toast(title: "Can't control Pyro right now",
                        detail: "\(notReadyReason) Use the stop switch on the robot."))
             return
         }
         manualStop = true
+        deploying = false
         command("estop", ["reason": "Stop pressed in the iPhone app"])
     }
 
@@ -698,6 +862,22 @@ final class PyroStore {
     /// confirm token first, then sends the deploy command with it (see `handle`).
     func deployBlanket() {
         guard ensureCanControl() else { return }
+        guard !manualStop else {
+            show(Toast(title: "Stop is on", detail: "Clear the stop before laying the blanket."))
+            return
+        }
+        guard personClear else {
+            show(Toast(title: "Person detected nearby", detail: "Blanket deployment is blocked while someone is in the path."))
+            return
+        }
+        guard !deploying else {
+            show(Toast(title: "Blanket is already deploying", detail: "Tap Stop Pyro anytime to halt."))
+            return
+        }
+        guard blanketLoaded != false else {
+            show(Toast(title: "Blanket already down", detail: "Reload the fire blanket before laying it again."))
+            return
+        }
         if pairing?.isUnoQDirect == true {
             command("deploy_blanket")
             return
@@ -708,13 +888,18 @@ final class PyroStore {
 
     func reloadBlanket() {
         guard ensureCanControl() else { return }
+        guard !deploying else {
+            show(Toast(title: "Deployment in progress", detail: "Wait for the blanket arm to finish before reloading."))
+            return
+        }
+        fireOutConfirmed = false
         command("reload_blanket")
     }
 
     func confirmFireOut(_ isOut: Bool) {
         guard ensureCanControl() else { return }
-        command("confirm_extinguished", ["extinguished": isOut])
         fireOutConfirmed = isOut
+        command("confirm_extinguished", ["extinguished": isOut])
     }
 
     /// Planned (rover v2): go to a station, patrol, dock. The rover doesn't support these yet.
@@ -769,7 +954,7 @@ final class PyroStore {
                 let error = msg["error"] as? String ?? ""
                 if error.hasPrefix("Unknown command") {
                     show(Toast(title: "Pyro can't do that yet",
-                               detail: "The rover doesn't support this command yet. Drive it with the arrows."))
+                               detail: "The rover doesn't support this command yet. Drive it with the joystick."))
                 } else {
                     show(Toast(title: "Pyro didn't do that", detail: error.isEmpty ? nil : error))
                 }

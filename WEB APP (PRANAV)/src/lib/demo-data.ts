@@ -55,21 +55,21 @@ export const incidents: Incident[] = [
   { id: "INC-1037", time: "12:14 pm", day: "Tue", kind: "Smoke", zone: "Fryers", action: "Alert sent to fryer station", confirmedBy: "Dana K.", confidence: 0.66, status: "Resolved" },
 ];
 
-export type Role = "Supervisor" | "Chef";
+export type Role = "Guest" | "Supervisor" | "Chef";
 export type DemoUser = {
   id: string;
   name: string;
   firstName: string;
   initials: string;
   role: Role;
-  station: ZoneId | "all"; // chefs look after one station, supervisors see all
+  station: ZoneId | "all"; // chefs look after one station, supervisors & guests see all
 };
 
-// The people you can "be" in the demo. Pick one from the avatar menu in the dashboard.
-// No real sign-in: the choice is saved in the browser (see src/lib/demo-user.tsx).
+// The profiles you can view the dashboard as (Guest by default; switch anytime in the top bar or avatar menu).
 export const demoUsers: DemoUser[] = [
   { id: "dana", name: "Dana Kowalski", firstName: "Dana", initials: "DK", role: "Supervisor", station: "all" },
   { id: "priya", name: "Priya Shah", firstName: "Priya", initials: "PS", role: "Chef", station: "grill" },
+  { id: "guest", name: "Guest", firstName: "Guest", initials: "G", role: "Guest", station: "all" },
 ];
 
 /** Station name for a user, e.g. "Grill" or "All stations". */

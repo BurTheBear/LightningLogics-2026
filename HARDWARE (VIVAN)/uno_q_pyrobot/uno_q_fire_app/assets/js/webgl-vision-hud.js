@@ -564,23 +564,11 @@ export function initVisionHud({
         return;
       }
 
-      // Case 2: Backend frames are advancing rapidly, check whether MJPEG pixels are actually updating
-      if (recentlyAdvanced && imgEl.naturalWidth > 0) {
-        const sig = sampleImageSignature();
-        if (sig !== null) {
-          if (sig !== lastPixelSig) {
-            lastPixelSig = sig;
-            lastPixelChangeTs = now;
-            frameCountAtLastPixelChange = lastSeenFrameCount;
-          } else {
-            const missedFrames = lastSeenFrameCount - frameCountAtLastPixelChange;
-            if (missedFrames >= 12 && now - lastPixelChangeTs > 4500) {
-              activateSnapshotFallback();
-            }
-          }
-        }
+      // Keep native MJPEG active once connected; only reload on real image errors (never kill MJPEG on a still scene)
+      if (recentlyAdvanced && imgEl.naturalWidth === 0 && now - mjpegStartedAt > 4000) {
+        connectMjpeg(true);
       }
-    }, 1200);
+    }, 2500);
   }
 
   // -------------------------------------------------------------------------

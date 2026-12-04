@@ -112,30 +112,48 @@ export function getSavedUnoQUrl(): string {
   return DEFAULT_UNOQ_URL.replace(/\/+$/, "");
 }
 
-/** One-and-done auto-discovery: tries saved URL, env tunnel URL, q.local:7000 (mDNS), and 127.0.0.1:7000. */
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://gathered-could-dean-partially.trycloudflare.com";
+
+/** Instant parallel auto-discovery: connects anyone on the same Wi-Fi (q.local / LAN IP) OR over HTTPS on the deployed website! */
 export async function discoverUnoQUrl(timeoutMs = 1100): Promise<string | null> {
   if (typeof window === "undefined") return null;
+  const isHttpsPage = window.location.protocol === "https:";
+  const saved = getSavedUnoQUrl();
+  const envUrl = DEFAULT_UNOQ_URL.replace(/\/+$/, "");
+  // Browsers on HTTPS pages allow https:// and http://127.0.0.1 / localhost; plain LAN http:// is used on local http:// pages.
+  const rawList = isHttpsPage
+    ? [saved, envUrl, PUBLIC_UNOQ_TUNNEL_URL, "http://127.0.0.1:7000"]
+    : [saved, "http://q.local:7000", "http://192.168.68.82:7000", envUrl, PUBLIC_UNOQ_TUNNEL_URL, "http://127.0.0.1:7000"];
+
   const candidates = Array.from(
     new Set(
-      [getSavedUnoQUrl(), DEFAULT_UNOQ_URL.replace(/\/+$/, ""), "http://q.local:7000", "http://127.0.0.1:7000"].filter(
-        Boolean,
-      ),
+      rawList.filter((u) => {
+        if (!u) return false;
+        if (isHttpsPage && u.startsWith("http://") && !u.includes("127.0.0.1") && !u.includes("localhost")) {
+          return false;
+        }
+        return true;
+      }),
     ),
   );
-  for (const url of candidates) {
+  const probes = candidates.map(async (url) => {
     const ctrl = new AbortController();
     const tid = window.setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(`${url}/api/status`, { cache: "no-store", signal: ctrl.signal });
       window.clearTimeout(tid);
-      if (res.ok) {
-        return saveUnoQUrl(url);
-      }
+      if (!res.ok) throw new Error("not ok");
+      return saveUnoQUrl(url);
     } catch {
       window.clearTimeout(tid);
+      throw new Error("unreachable");
     }
+  });
+  try {
+    return await Promise.any(probes);
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export async function fetchUnoQSnapshot(timeoutMs = 900): Promise<UnoQLiveSnapshot | null> {

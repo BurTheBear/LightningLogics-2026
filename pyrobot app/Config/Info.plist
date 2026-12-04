@@ -21,6 +21,11 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>PyroBot connects to the robot's server on your kitchen Wi-Fi.</string>
+	<string>PyroBot connects to the Arduino UNO Q robot and live camera feed on your Wi-Fi network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_http._tcp</string>
+		<string>_workstation._tcp</string>
+	</array>
 </dict>
 </plist>

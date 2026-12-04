@@ -432,6 +432,53 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertLessEqual(nav["standoff_cm"], unoq_main.DEPLOY_MAX_CM)
         self.assertEqual(nav["alert_code"], unoq_main.ALERT_DEPLOYING)
 
+    def test_05b_five_second_fire_confirmation_safety_hold(self) -> None:
+        """Autonomous blanket deploy must hold for 5.0 continuous seconds of fire detection."""
+        rt = unoq_main.PyroBotVisionRuntime()
+        rt.manual_stop = False
+        rt.blanket_loaded = True
+        rt.auto_deploy_enabled = True
+        rt.fire_confirm_seconds = 5.0
+        rt.obstacle_detector = None
+        rt.scene_verifier = None
+
+        class _StubFireDetector:
+            name = "stub_fire.onnx"
+            backend = "onnxruntime"
+            imgsz = 416
+            names = {0: "smoke", 1: "fire"}
+
+            def detect(self, bgr, conf_th=0.35):
+                return [
+                    {
+                        "class_id": 1,
+                        "label": "fire",
+                        "confidence": 0.92,
+                        "bbox_xyxy": [140.0, 220.0, 500.0, 460.0],
+                        "center_xy": [320.0, 340.0],
+                        "area_ratio": 0.28,
+                    }
+                ], 12.0
+
+        rt.fire_detector = _StubFireDetector()
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+
+        # At t=0s: must hold in CONFIRMING_FIRE and NOT deploy blanket
+        res_early = rt.process_frame(frame, source="test:5s_hold")
+        self.assertEqual(res_early["navigation"]["action"], "CONFIRMING_FIRE")
+        self.assertFalse(res_early["navigation"]["fire_confirm_ready"])
+        self.assertTrue(rt.blanket_loaded)
+        self.assertFalse(rt.deploying)
+
+        # After 5.2s of continuous fire detection -> now allowed to deploy autonomously
+        rt._fire_confirmed_since = unoq_main.time.monotonic() - 5.2
+        with mock.patch.object(rt, "_start_blanket_deploy_thread", return_value=True) as mock_deploy:
+            res_ready = rt.process_frame(frame, source="test:5s_hold")
+            self.assertEqual(res_ready["navigation"]["action"], "STOP_AND_DEPLOY_BLANKET")
+            self.assertTrue(res_ready["navigation"]["fire_confirm_ready"])
+            self.assertGreaterEqual(res_ready["navigation"]["fire_hold_seconds"], 5.0)
+            mock_deploy.assert_called_once_with(autonomous=True)
+
     def test_06_dangerous_fire_too_close_backs_up_slightly(self) -> None:
         # Verify the `< 22 cm` navigation branch directly via standoff < DEPLOY_MIN_CM.
         # (Note: see `test_06b_audit_standoff_estimator_landscape_floor` for a real

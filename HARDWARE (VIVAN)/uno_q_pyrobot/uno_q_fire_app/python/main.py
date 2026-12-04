@@ -28,6 +28,7 @@ import asyncio
 import glob
 import json
 import os
+import subprocess
 import threading
 import time
 from datetime import datetime, UTC
@@ -37,6 +38,7 @@ from typing import Any
 import cv2
 import numpy as np
 from fastapi import File, HTTPException, Request, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from arduino.app_bricks.web_ui import WebUI
@@ -53,10 +55,13 @@ MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL", "PyroBot-Fire-Spotter-YOLO26n.onnx")).strip()
 DEFAULT_OBSTACLE_MODEL = os.environ.get("PYRO_OBSTACLE_MODEL", "yolo11s_obstacles_v5.onnx").strip()
-DEFAULT_VERIFIER_MODEL = os.environ.get("PYRO_VERIFIER_MODEL", "swin_small_224_v5_int8.onnx").strip()
+# Only load optional scene verifier if explicitly requested via PYRO_VERIFIER_MODEL (avoids false alarms on red LEDs & cuts CPU lag)
+DEFAULT_VERIFIER_MODEL = os.environ.get("PYRO_VERIFIER_MODEL", "").strip()
 DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.35"))
 DEFAULT_OBSTACLE_CONF = float(os.environ.get("PYRO_OBSTACLE_CONF", "0.40"))
 AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.80"))
+FIRE_CONFIRM_SECONDS = float(os.environ.get("PYRO_FIRE_CONFIRM_SECONDS", "5.0"))
+FIRE_CONFIRM_GRACE_SECONDS = 1.2
 DEFAULT_ZONE = os.environ.get("PYRO_ZONE", "grill").strip()
 
 # Vision-only geometry defaults (Logitech C925e ~65 deg HFOV, pan fire ~22 cm)
@@ -471,6 +476,10 @@ class PyroBotVisionRuntime:
         self.conf_threshold = DEFAULT_CONFIDENCE
         self.obstacle_threshold = DEFAULT_OBSTACLE_CONF
         self.deploy_threshold = AUTO_DEPLOY_THRESHOLD
+        self.fire_confirm_seconds = FIRE_CONFIRM_SECONDS
+        self._fire_confirmed_since: float | None = None
+        self._last_fire_seen_mono: float = 0.0
+        self.fire_hold_seconds: float = 0.0
         self.zone = DEFAULT_ZONE
         self.speed_limit = 0.65
         self.motors_armed = True
@@ -536,7 +545,11 @@ class PyroBotVisionRuntime:
             return seq, jpg
 
     def _ai_worker_loop(self) -> None:
-        """Continuously decodes & runs local ONNX fire & obstacle AI on the newest webcam frame."""
+        """Continuously decodes & runs local ONNX AI at lower scheduling priority so 30 FPS HD video never lags."""
+        try:
+            os.nice(8)
+        except Exception:
+            pass
         while True:
             self._pending_event.wait(timeout=1.0)
             self._pending_event.clear()
@@ -552,6 +565,8 @@ class PyroBotVisionRuntime:
                         self._run_ai_on_frame(bgr, src)
                 except Exception:
                     pass
+                # Brief yield so HTTP MJPEG streaming & FastAPI responses stay silky-smooth
+                time.sleep(0.05)
 
     def ingest_live_jpg(self, raw_jpg: bytes, source: str = "usb_bridge") -> dict[str, Any]:
         """Zero-copy HD frame ingestion: stores raw JPEG immediately with ZERO re-encode overhead."""
@@ -618,21 +633,59 @@ class PyroBotVisionRuntime:
                 else:
                     obs_dets.append(item)
 
-        if obs_det is not None:
+        has_fire_candidate = any(d["label"] in ("dangerous_fire", "smoke") for d in fire_dets)
+
+        # Smart CPU scheduling on UNO Q: keep 2 cores free for silky 30 FPS HD MJPG camera streaming!
+        # Run obstacle/human detector immediately when fire is active, or every 5th AI tick when clear.
+        if obs_det is not None and (has_fire_candidate or self.ai_count == 1 or self.ai_count % 5 == 0):
             extra_obs, obs_ms = obs_det.detect(bgr, conf_th=obs_th)
             obs_dets.extend(extra_obs)
+        elif obs_det is not None:
+            obs_dets.extend(self.latest_obstacle_dets)
 
-        if verifier is not None:
+        # Optional verifier ONLY runs when Atharv's YOLO26n fire detector actually sees a fire/smoke candidate (zero red-LED false alarms!)
+        if verifier is not None and has_fire_candidate:
             try:
                 verifier_res = verifier.classify(bgr)
                 verifier_ms = float(verifier_res.get("inference_ms", 0.0))
             except Exception:
                 verifier_res = None
+        else:
+            verifier_res = None
 
         h, w = bgr.shape[:2]
         self.frame_size = [int(w), int(h)]
 
+        # 5-second continuous fire confirmation safety hold timer before autonomous blanket deploy
+        now_mono = time.monotonic()
+        has_dangerous_fire = any(d["label"] == "dangerous_fire" for d in fire_dets)
+        if has_dangerous_fire:
+            if self._fire_confirmed_since is None:
+                self._fire_confirmed_since = now_mono
+            self._last_fire_seen_mono = now_mono
+            self.fire_hold_seconds = round(max(0.0, now_mono - self._fire_confirmed_since), 2)
+        else:
+            if self._fire_confirmed_since is not None and (now_mono - self._last_fire_seen_mono) > FIRE_CONFIRM_GRACE_SECONDS:
+                self._fire_confirmed_since = None
+                self.fire_hold_seconds = 0.0
+
         nav = self._compute_navigation(fire_dets, obs_dets, w, h)
+        confirm_req = max(0.0, float(self.fire_confirm_seconds))
+        confirm_elapsed = round(float(self.fire_hold_seconds), 2)
+        confirm_ready = (confirm_req <= 0.0) or (confirm_elapsed >= confirm_req)
+        nav["fire_hold_seconds"] = confirm_elapsed
+        nav["fire_confirm_required_seconds"] = confirm_req
+        nav["fire_confirm_progress"] = round(min(1.0, confirm_elapsed / confirm_req), 3) if confirm_req > 0 else 1.0
+        nav["fire_confirm_ready"] = bool(confirm_ready)
+
+        if nav["ready_to_deploy"] and not confirm_ready:
+            remaining = max(0.0, confirm_req - confirm_elapsed)
+            nav["action"] = "CONFIRMING_FIRE"
+            nav["arrow"] = "⏱"
+            nav["direction_text"] = (
+                f"CONFIRMING FIRE ({confirm_elapsed:.1f}s / {confirm_req:.1f}s) — "
+                f"Holding steady (~{nav['standoff_cm']:.0f} cm); deploying blanket in {remaining:.1f}s"
+            )
 
         # Drive STM32U585 MCU via Arduino_RouterBridge (Atharv's model or explicit operator/chatbot drive)
         if self.manual_stop:
@@ -649,6 +702,7 @@ class PyroBotVisionRuntime:
 
             if (
                 nav["ready_to_deploy"]
+                and confirm_ready
                 and self.auto_deploy_enabled
                 and self.blanket_loaded
                 and nav["confidence"] >= self.deploy_threshold
@@ -767,24 +821,19 @@ class PyroBotVisionRuntime:
                 except Exception:
                     pass
 
-        # 3. Load Atharv's v5 INT8 multi-task scene verifier (Swin / ConvNeXt)
-        ver_candidates = [
-            MODELS_DIR / DEFAULT_VERIFIER_MODEL if DEFAULT_VERIFIER_MODEL else None,
-            MODELS_DIR / "swin_small_224_v5_int8.onnx",
-            MODELS_DIR / "convnext_small_384_v5_int8.onnx",
-        ]
-        for cand in ver_candidates:
-            if cand is not None and cand.is_file():
+        # 3. Optional scene verifier ONLY when explicitly configured via PYRO_VERIFIER_MODEL
+        if DEFAULT_VERIFIER_MODEL:
+            cand = MODELS_DIR / DEFAULT_VERIFIER_MODEL
+            if cand.is_file():
                 try:
                     self.scene_verifier = AtharvSceneVerifier(cand, threads=2)
-                    break
                 except Exception:
                     pass
 
     def load_fire_model(self, filename: str) -> dict[str, Any]:
         safe_name = Path(filename).name
         target = MODELS_DIR / safe_name
-        det = OnnxYoloDetector(target, UNIFIED_DEFAULT_NAMES, threads=4)
+        det = OnnxYoloDetector(target, UNIFIED_DEFAULT_NAMES, threads=2)
         with self._lock:
             self.fire_detector = det
             self.model_error = None
@@ -793,7 +842,7 @@ class PyroBotVisionRuntime:
     def load_obstacle_model(self, filename: str) -> dict[str, Any]:
         safe_name = Path(filename).name
         target = MODELS_DIR / safe_name
-        det = OnnxYoloDetector(target, OBSTACLE_DEFAULT_NAMES, threads=4)
+        det = OnnxYoloDetector(target, OBSTACLE_DEFAULT_NAMES, threads=2)
         with self._lock:
             self.obstacle_detector = det
         return {"loaded": det.name, "backend": det.backend, "imgsz": det.imgsz, "classes": det.names}
@@ -1265,6 +1314,7 @@ class PyroBotVisionRuntime:
                     "conf_threshold": self.conf_threshold,
                     "obstacle_threshold": self.obstacle_threshold,
                     "deploy_threshold": self.deploy_threshold,
+                    "fire_confirm_seconds": self.fire_confirm_seconds,
                     "zone": self.zone,
                     "speed_limit": self.speed_limit,
                     "motors_armed": self.motors_armed,
@@ -1327,13 +1377,30 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
             if cap is None:
                 dev = _find_direct_usb_camera()
                 if dev:
+                    # Unlock full 30-60 FPS hardware framerate (disables UVC low-light 15 FPS halving!) and boost sharpness
+                    try:
+                        subprocess.run(
+                            [
+                                "v4l2-ctl",
+                                "-d",
+                                dev,
+                                "--set-ctrl=exposure_dynamic_framerate=0,sharpness=185,focus_automatic_continuous=1",
+                            ],
+                            check=False,
+                            capture_output=True,
+                            timeout=2,
+                        )
+                    except Exception:
+                        pass
                     cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
-                    # Native hardware MJPG 1280x720 @ 30 FPS on UNO Q USB webcam (e.g. Logitech C925e)
+                    # Request native hardware MJPG 1280x720 at max supported FPS (60 FPS if camera supports it, locked 30 FPS on C925e)
                     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
                     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
                     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-                    cap.set(cv2.CAP_PROP_FPS, 30)
+                    cap.set(cv2.CAP_PROP_FPS, 60)
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+                    cap.set(cv2.CAP_PROP_SHARPNESS, 185)
                     # Request raw hardware-compressed MJPG bytes (zero ARM64 CPU re-encode lag!)
                     cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
                     active_dev = dev
@@ -1365,7 +1432,7 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
                     runtime.ingest_live_jpg(raw_bytes, source=cam_label)
                     continue
 
-            ok_enc, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+            ok_enc, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
             if ok_enc:
                 runtime.ingest_live_jpg(jpg.tobytes(), source=cam_label)
 
@@ -1375,6 +1442,18 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
 # --- Initialize Runtime & Arduino App Lab WebUI (port 7000) ---
 runtime = PyroBotVisionRuntime()
 ui = WebUI(port=7000)
+ui.app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+@ui.app.middleware("http")
+async def _fast_static_cache_headers(request: Request, call_next: Any) -> Response:
+    resp = await call_next(request)
+    p = request.url.path
+    if p.startswith("/vendor/"):
+        resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
+    elif p.startswith("/js/") or p in ("/app.js", "/style.css"):
+        resp.headers["Cache-Control"] = "public, max-age=300"
+    return resp
 
 
 @ui.app.get("/api/status")
@@ -1600,6 +1679,8 @@ async def api_config(request: Request) -> JSONResponse:
             runtime.conf_threshold = float(_clamp(float(body["conf_threshold"]), 0.10, 0.95))
         if "deploy_threshold" in body:
             runtime.deploy_threshold = float(_clamp(float(body["deploy_threshold"]), 0.40, 0.99))
+        if "fire_confirm_seconds" in body:
+            runtime.fire_confirm_seconds = float(_clamp(float(body["fire_confirm_seconds"]), 0.0, 30.0))
         if "motors_armed" in body:
             runtime.motors_armed = bool(body["motors_armed"])
             if not runtime.motors_armed:

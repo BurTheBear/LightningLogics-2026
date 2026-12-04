@@ -849,24 +849,25 @@ export function AssistantChat() {
     <div className="flex h-full">
       {/* Chat */}
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="relative flex min-h-[60px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-dashed border-line px-5 py-2">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="relative flex min-h-[62px] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/[0.07] bg-surface/35 px-6 py-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             <PyroBadge mood={mood} lang={lang} />
-            <h1 className="truncate text-[20px] font-semibold tracking-[-0.015em]">{empty ? t.newChat : title}</h1>
+            <span aria-hidden className="hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
+            <h1 className="truncate text-[17px] font-semibold tracking-[-0.02em] text-ink">{empty ? t.newChat : title}</h1>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <Link
               href="/dashboard/uno-q"
               title={unoqPillTitle}
               className={cn(
-                "press inline-flex max-w-[260px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium",
+                "press tabular inline-flex max-w-[260px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tracking-[0.005em]",
                 !unoqLive
-                  ? "border-line bg-fill text-ink-2 hover:text-ink"
+                  ? "obsidian-pill text-ink-2 hover:text-ink"
                   : unoqLive.safety.manual_stop
-                    ? "border-estop bg-alert-soft text-alert"
+                    ? "border-estop/55 bg-alert-soft text-alert"
                     : unoqLive.navigation.is_dangerous_fire
-                      ? "border-ember bg-ember-soft text-ember"
-                      : "border-brand/50 bg-brand/10 text-ink hover:border-brand",
+                      ? "border-ember/55 bg-ember-soft text-ember"
+                      : "border-brand/35 bg-brand/[0.09] text-ink hover:border-brand/60 hover:bg-brand/[0.14]",
               )}
             >
               {unoqLive ? (
@@ -900,42 +901,61 @@ export function AssistantChat() {
               aria-pressed={proactive}
               title={t.speaksFirstHint}
               className={cn(
-                "press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-medium",
-                proactive ? "border-ember bg-ember-soft text-ember" : "border-line text-ink-2 hover:text-ink",
+                "press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium",
+                proactive
+                  ? "border-ember/40 bg-ember-soft text-ember hover:border-ember/60"
+                  : "obsidian-pill text-ink-2 hover:text-ink",
               )}
             >
-              <BellRing className="size-4" /> {t.speaksFirst}
+              <BellRing className="size-3.5" /> {t.speaksFirst}
             </button>
-            <button onClick={() => setVoiceOpen(true)} className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-ink/[0.05]">
-              <Volume2 className="size-4" /> {t.voice}
+            <button
+              onClick={() => setVoiceOpen(true)}
+              className="press obsidian-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-ink-2 hover:text-ink"
+            >
+              <Volume2 className="size-3.5" /> {t.voice}
             </button>
             <button
               onClick={() => setHistoryOpen((v) => !v)}
               aria-expanded={historyOpen}
-              className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-ink/[0.05]"
+              className={cn(
+                "press obsidian-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium",
+                historyOpen ? "border-white/[0.18] bg-fill-strong/80 text-ink" : "text-ink-2 hover:text-ink",
+              )}
             >
-              <History className="size-4" /> {t.history}
+              <History className="size-3.5" /> {t.history}
             </button>
             <LangToggle lang={lang} onChange={setLang} />
             {!empty && (
-              <button onClick={newChat} className="press inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-ink/[0.05]">
-                <Plus className="size-4" /> {t.newChat}
+              <button
+                onClick={newChat}
+                className="press obsidian-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-ink hover:border-brand/40"
+              >
+                <Plus className="size-3.5" /> {t.newChat}
               </button>
             )}
           </div>
           {historyOpen && (
-            <div className="absolute right-4 top-full z-30 mt-2 w-[min(380px,92vw)] space-y-4 rounded-2xl border border-line bg-surface p-4 shadow-xl">
+            <div className="obsidian-popover absolute right-5 top-full z-30 mt-2.5 w-[min(390px,92vw)] space-y-4 rounded-2xl p-5">
               <div>
-                <p className="text-[12.5px] font-semibold uppercase tracking-[0.05em] text-ink-2">{t.recent}</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-ink-3">{t.recent}</p>
                 {savedChats.length === 0 ? (
-                  <p className="mt-1 text-[14px] text-ink-3">{t.noChats}</p>
+                  <p className="mt-1.5 text-[13.5px] text-ink-3">{t.noChats}</p>
                 ) : (
-                  <ul className="mt-1 max-h-[220px] overflow-y-auto">
+                  <ul className="mt-2 max-h-[220px] space-y-0.5 overflow-y-auto">
                     {savedChats.map((c) => (
                       <li key={c.id} className="flex items-center gap-1">
-                        <button onClick={() => openChat(c)} className={cn("min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-[14px] hover:bg-ink/[0.06]", c.id === chatId.current && "font-semibold")}>
+                        <button
+                          onClick={() => openChat(c)}
+                          className={cn(
+                            "min-w-0 flex-1 truncate rounded-xl px-2.5 py-2 text-left text-[13.5px] transition-colors hover:bg-white/[0.05]",
+                            c.id === chatId.current ? "bg-white/[0.04] font-semibold text-ink" : "text-ink/90",
+                          )}
+                        >
                           {c.title}
-                          <span className="ml-2 text-[12px] font-normal text-ink-3">{new Date(c.updated).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}</span>
+                          <span className="tabular ml-2 text-[11.5px] font-normal text-ink-3">
+                            {new Date(c.updated).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}
+                          </span>
                         </button>
                         <button
                           onClick={() => {
@@ -943,7 +963,7 @@ export function AssistantChat() {
                             setSavedChats(loadChats<Message>(user.id));
                           }}
                           aria-label={`Delete ${c.title}`}
-                          className="press grid size-7 place-items-center rounded-full text-ink-3 hover:bg-ink/5 hover:text-ink"
+                          className="press grid size-7 place-items-center rounded-full text-ink-3 hover:bg-white/[0.06] hover:text-ink"
                         >
                           <Trash2 className="size-3.5" />
                         </button>
@@ -952,27 +972,31 @@ export function AssistantChat() {
                   </ul>
                 )}
               </div>
-              <div>
-                <p className="flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.05em] text-ink-2">
+              <div className="border-t border-white/[0.07] pt-4">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-ink-3">
                   <BookMarked className="size-3.5" /> {t.notes}
                 </p>
                 {kitchenNotes.length === 0 ? (
-                  <p className="mt-1 text-[14px] text-ink-3">{t.noNotes}</p>
+                  <p className="mt-1.5 text-[13.5px] text-ink-3">{t.noNotes}</p>
                 ) : (
                   <>
-                    <ul className="mt-1 space-y-1">
+                    <ul className="mt-2 space-y-1.5">
                       {kitchenNotes.map((n) => (
-                        <li key={n.id} className="flex items-start gap-1 text-[14px]">
-                          <span className="min-w-0 flex-1">
-                            {n.text} <span className="text-[12px] text-ink-3">· {n.by}</span>
+                        <li key={n.id} className="flex items-start gap-2 rounded-xl bg-white/[0.025] px-2.5 py-1.5 text-[13.5px]">
+                          <span className="min-w-0 flex-1 text-ink/90">
+                            {n.text} <span className="text-[11.5px] text-ink-3">· {n.by}</span>
                           </span>
-                          <button onClick={() => removeKitchenNote(n.id)} aria-label={`Forget: ${n.text}`} className="press grid size-7 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/5 hover:text-ink">
+                          <button
+                            onClick={() => removeKitchenNote(n.id)}
+                            aria-label={`Forget: ${n.text}`}
+                            className="press grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-white/[0.06] hover:text-ink"
+                          >
                             <Trash2 className="size-3.5" />
                           </button>
                         </li>
                       ))}
                     </ul>
-                    <button onClick={clearKitchenNotes} className="mt-2 text-[13px] font-medium text-ember underline underline-offset-4">
+                    <button onClick={clearKitchenNotes} className="mt-2.5 text-[12.5px] font-medium text-ember underline decoration-ember/40 underline-offset-4 hover:decoration-ember">
                       {t.clearNotes}
                     </button>
                   </>
@@ -985,24 +1009,27 @@ export function AssistantChat() {
 
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           {empty ? (
-            <div className="mx-auto flex min-h-full max-w-[880px] flex-col justify-center px-5 py-10">
+            <div className="mx-auto flex min-h-full max-w-[780px] flex-col justify-center px-6 py-12">
               <PyroPresence mood={mood} stream={mic.stream} lang={lang} />
-              {proactive ? (
-                <div className="mx-auto mt-4 flex max-w-[640px] items-start gap-2 rounded-2xl border border-line bg-fill px-4 py-3 text-[15px] text-ink">
+              <h2 className="mt-3 text-balance text-center font-display text-[clamp(2rem,3.4vw,2.65rem)] font-normal leading-[1.15] tracking-[-0.025em] text-ink">
+                {t.greet(user.firstName)}
+              </h2>
+              {proactive && (
+                <div className="mx-auto mt-4 flex max-w-[600px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-fill/45 px-4 py-2.5 text-[13.5px] leading-relaxed text-ink-2 shadow-[inset_0_1px_0_rgba(238,243,246,0.04)]">
                   <p className="min-w-0 flex-1">{brief}</p>
-                  <button onClick={() => say(brief)} aria-label={t.readAloud} className="press grid size-8 shrink-0 place-items-center rounded-full bg-surface hover:bg-fill">
-                    <Volume2 className="size-4" />
+                  <button
+                    onClick={() => say(brief)}
+                    aria-label={t.readAloud}
+                    className="press obsidian-pill grid size-7 shrink-0 place-items-center rounded-full text-ink-2 hover:text-ink"
+                  >
+                    <Volume2 className="size-3.5" />
                   </button>
                 </div>
-              ) : (
-                <h2 className="mt-2 text-balance text-center font-display text-[clamp(2rem,3.4vw,2.6rem)] leading-tight tracking-[-0.02em] text-ink">
-                  {t.greet(user.firstName)}
-                </h2>
               )}
-              <div className="mt-9">
+              <div className="mt-8">
                 <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} big />
               </div>
-              <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+              <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
                 {actions[lang].map((a) => (
                   <li key={a.id}>
                     <SuggestionButton icon={a.icon} title={a.title} sub={a.sub} onClick={() => runAction(a.id, a.title, false)} />
@@ -1010,7 +1037,7 @@ export function AssistantChat() {
                 ))}
               </ul>
               {isSample ? (
-                <ul className="mt-3 space-y-3">
+                <ul className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                   {lang === "es" &&
                     spanishSampleQuestions.map((q) => (
                       <li key={q.title}>
@@ -1025,7 +1052,7 @@ export function AssistantChat() {
                     ))}
                 </ul>
               ) : (
-                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                <ul className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                   {liveQuestions[lang].map((q) => (
                     <li key={q.title}>
                       <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} onClick={() => send(q.title)} />
@@ -1033,13 +1060,16 @@ export function AssistantChat() {
                   ))}
                 </ul>
               )}
-              <p className="mt-6 text-center text-[13px] text-ink-3">{t.note}</p>
+              <p className="mt-7 text-center text-[12px] tracking-[0.005em] text-ink-3">{t.note}</p>
             </div>
           ) : (
-            <div className="mx-auto max-w-[900px] space-y-7 px-5 py-8">
+            <div className="mx-auto max-w-[820px] space-y-8 px-6 py-9">
               {messages.map((m) =>
                 m.role === "user" ? (
-                  <div key={m.id} className="msg-in ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-fill px-4 py-2.5 text-[15px] text-ink">
+                  <div
+                    key={m.id}
+                    className="msg-in ml-auto w-fit max-w-[78%] rounded-2xl rounded-br-sm border border-white/[0.09] bg-fill/85 px-4 py-2.5 text-[15px] leading-relaxed text-ink shadow-[inset_0_1px_0_rgba(238,243,246,0.05),0_10px_28px_-18px_rgba(0,0,0,0.8)]"
+                  >
                     {m.text}
                   </div>
                 ) : m.role === "alert" ? (
@@ -1076,9 +1106,9 @@ export function AssistantChat() {
                 ),
               )}
               {thinking && (
-                <div className="msg-in flex items-center gap-3 text-[14px] text-ink-2" role="status" aria-live="polite">
-                  <ThinkingOrb state="composing" size={32} theme="light" />
-                  {loadStatus ?? t.thinking}
+                <div className="msg-in flex items-center gap-3 pl-1 text-[13.5px] text-ink-2" role="status" aria-live="polite">
+                  <ThinkingOrb state="composing" size={20} theme="dark" />
+                  <span>{loadStatus ?? t.thinking}</span>
                 </div>
               )}
             </div>
@@ -1086,7 +1116,7 @@ export function AssistantChat() {
         </div>
 
         {!empty && (
-          <div className="mx-auto w-full max-w-[940px] px-5 pb-5 pt-2">
+          <div className="mx-auto w-full max-w-[860px] px-6 pb-5 pt-2">
             <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} />
           </div>
         )}
@@ -1099,12 +1129,14 @@ function SuggestionButton({ icon: Icon, title, sub, onClick }: { icon: React.Ele
   return (
     <button
       onClick={onClick}
-      className="press group flex w-full items-start gap-3.5 rounded-2xl border border-line bg-surface px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-line-strong hover:shadow-[0_6px_16px_-10px_rgba(27,25,22,0.25)]"
+      className="press obsidian-card group flex w-full items-start gap-3.5 rounded-2xl px-4 py-3.5 text-left hover:-translate-y-px"
     >
-      <Icon className="mt-0.5 size-[18px] shrink-0 text-ink" strokeWidth={1.9} />
-      <span>
-        <span className="block text-[15px] font-medium text-ink">{title}</span>
-        <span className="mt-0.5 block text-[14px] text-ink-2">{sub}</span>
+      <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl border border-white/[0.08] bg-fill/65 text-ink-2 transition-[border-color,color,background-color] duration-200 group-hover:border-brand/35 group-hover:bg-brand/[0.09] group-hover:text-brand">
+        <Icon className="size-4" strokeWidth={1.8} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-medium tracking-[-0.01em] text-ink">{title}</span>
+        <span className="mt-0.5 block text-[12.5px] leading-snug text-ink-2">{sub}</span>
       </span>
     </button>
   );
@@ -1153,14 +1185,14 @@ function Composer({
   const listening = voice.state === "listening";
   return (
     <div>
-      <BorderBeam active={thinking} size="md" colorVariant="sunset" theme="light" strength={0.8} className="rounded-2xl">
-        <VoiceBeam stream={voice.stream} active={listening} theme="light" colorVariant="sunset">
+      <BorderBeam active={thinking} size="md" colorVariant="ocean" theme="dark" strength={0.65} className="rounded-2xl">
+        <VoiceBeam stream={voice.stream} active={listening} theme="dark" colorVariant="sunset">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               onSend();
             }}
-            className="rounded-2xl border border-line-strong bg-surface shadow-[0_8px_24px_-12px_rgba(27,25,22,0.22),0_1px_2px_rgba(27,25,22,0.06)] focus-within:border-line-strong"
+            className="obsidian-composer rounded-2xl"
           >
             <textarea
               value={value}
@@ -1174,9 +1206,9 @@ function Composer({
               rows={big ? 2 : 1}
               placeholder={listening ? (lang === "es" ? "Escuchando…" : "Listening…") : lang === "es" ? "Pregunta lo que sea..." : "Ask anything..."}
               aria-label="Message Pyro"
-              className="relative z-[5] block w-full resize-none bg-transparent px-5 pt-4 text-[15.5px] text-ink outline-none placeholder:text-ink-3"
+              className="relative z-[5] block w-full resize-none bg-transparent px-5 pt-4 text-[15.5px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
             />
-            <div className="relative z-[5] flex items-center justify-between px-3 pb-3 pt-1.5">
+            <div className="relative z-[5] flex items-center justify-between px-3.5 pb-3 pt-1.5">
               <div className="ml-auto flex items-center gap-2">
                 {voice.supported && (
                   <button
@@ -1186,11 +1218,13 @@ function Composer({
                     aria-pressed={listening}
                     aria-label={listening ? "Stop listening" : "Talk to Pyro"}
                     className={cn(
-                      "press grid size-9 place-items-center rounded-full transition-colors disabled:opacity-50",
-                      listening ? "bg-ember text-on-ink" : "bg-fill text-ink hover:bg-fill",
+                      "press grid size-9 place-items-center rounded-full transition-[transform,color,background-color,border-color,box-shadow] duration-200 disabled:opacity-50",
+                      listening
+                        ? "bg-ember text-on-ink shadow-[0_6px_18px_-4px_rgba(252,115,77,0.55)]"
+                        : "obsidian-pill text-ink-2 hover:text-ink",
                     )}
                   >
-                    {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[18px]" />}
+                    {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[17px]" />}
                   </button>
                 )}
                 <button
@@ -1198,18 +1232,20 @@ function Composer({
                   disabled={!canSend}
                   aria-label="Send message"
                   className={cn(
-                    "press grid size-9 place-items-center rounded-full transition-colors",
-                    canSend ? "bg-ink text-on-ink hover:bg-ink/85" : "bg-fill text-ink-3",
+                    "press grid size-9 place-items-center rounded-full transition-[transform,color,background-color,border-color,box-shadow] duration-200",
+                    canSend
+                      ? "bg-brand text-on-brand shadow-[0_6px_18px_-4px_rgba(2,151,222,0.5)] hover:brightness-110"
+                      : "border border-white/[0.06] bg-fill/50 text-ink-3/70",
                   )}
                 >
-                  <ArrowUp className="size-[18px]" />
+                  <ArrowUp className="size-[17px]" strokeWidth={2.2} />
                 </button>
               </div>
             </div>
           </form>
         </VoiceBeam>
       </BorderBeam>
-      <p role="status" aria-live="polite" className="min-h-[1.25rem] px-2 pt-1.5 text-[13px] text-ink-2">
+      <p role="status" aria-live="polite" className="min-h-[1.25rem] px-2 pt-1.5 text-[12.5px] text-ink-2">
         {voiceStatus[lang][voice.state]}
       </p>
     </div>
@@ -1243,39 +1279,47 @@ function AssistantMessage({
 }) {
   const t = ui[lang];
   return (
-    <article className="msg-in flex gap-3">
-      <LogoMark className="mt-0.5 size-7 shrink-0" />
-      <div className="min-w-0 flex-1 space-y-4 text-[15px] leading-[1.65] text-ink">
-        {demo && (
-          <span className="inline-flex rounded-full bg-fill px-2 py-0.5 text-[11.5px] font-medium text-ink-2">Demo reply</span>
-        )}
-        {ai && (
-          <span className="inline-flex rounded-full bg-fill px-2 py-0.5 text-[11.5px] font-medium text-ink-2">{lang === "es" ? "IA gratuita · Qwen3, en tu navegador" : "Free AI · Qwen3, in your browser"}</span>
-        )}
-        {proactive && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-ember-soft px-2 py-0.5 text-[11.5px] font-medium text-ember">
-            <BellRing className="size-3" /> {t.spokeFirst}
-          </span>
-        )}
-        {safety && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-fill px-2 py-0.5 text-[11.5px] font-medium text-ink">
-            <ShieldCheck className="size-3.5" /> {lang === "es" ? "Respuesta de seguridad" : "Safety answer"}
-          </span>
+    <article className="msg-in flex gap-3.5">
+      <LogoMark className="mt-0.5 size-7 shrink-0 opacity-95" />
+      <div className="min-w-0 flex-1 space-y-4 text-[15px] leading-[1.7] text-ink/95">
+        {(demo || ai || proactive || safety) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {demo && (
+              <span className="inline-flex rounded-full border border-white/[0.08] bg-fill/60 px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink-2">
+                Demo reply
+              </span>
+            )}
+            {ai && (
+              <span className="inline-flex rounded-full border border-white/[0.08] bg-fill/60 px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink-2">
+                {lang === "es" ? "IA gratuita · Qwen3, en tu navegador" : "Free AI · Qwen3, in your browser"}
+              </span>
+            )}
+            {proactive && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-ember/25 bg-ember-soft px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ember">
+                <BellRing className="size-3" /> {t.spokeFirst}
+              </span>
+            )}
+            {safety && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-brand/25 bg-brand/[0.1] px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink">
+                <ShieldCheck className="size-3 text-brand" /> {lang === "es" ? "Respuesta de seguridad" : "Safety answer"}
+              </span>
+            )}
+          </div>
         )}
 
         {reply.plan && (
-          <div className="max-w-[540px] rounded-2xl border border-line px-5 py-4">
-            <ol className="space-y-3">
+          <div className="obsidian-card max-w-[540px] rounded-2xl px-5 py-4">
+            <ol className="space-y-3.5">
               {reply.plan.map((step) => (
                 <li key={step.title}>
-                  <p className="flex items-center gap-2.5 font-semibold">
+                  <p className="flex items-center gap-2.5 text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
                     {step.done ? <CircleCheck className="size-4 text-ok" /> : <CircleDashed className="size-4 text-ink-3" />}
                     {step.title}
                   </p>
-                  <ul className="mt-1 space-y-1 pl-[26px]">
+                  <ul className="mt-1.5 space-y-1 pl-[26px]">
                     {step.sub.map((s) => (
-                      <li key={s} className="flex items-center gap-2 text-[14.5px] text-ink">
-                        <span aria-hidden className="mb-1.5 h-2 w-2 rounded-bl-[3px] border-b border-l border-ink-3" />
+                      <li key={s} className="flex items-center gap-2 text-[14px] text-ink-2">
+                        <span aria-hidden className="mb-1.5 h-2 w-2 rounded-bl-[3px] border-b border-l border-ink-3/70" />
                         {s}
                       </li>
                     ))}
@@ -1286,55 +1330,66 @@ function AssistantMessage({
           </div>
         )}
 
-        {reply.heading && <h3 className="pt-1 text-[19px] font-semibold tracking-[-0.01em]">{reply.heading}</h3>}
+        {reply.heading && <h3 className="pt-1 text-[18px] font-semibold tracking-[-0.015em] text-ink">{reply.heading}</h3>}
         {reply.snapshotUrl && (
-          <div className="max-w-[440px] overflow-hidden rounded-xl border border-line bg-black">
+          <div className="max-w-[460px] overflow-hidden rounded-2xl border border-white/[0.1] bg-app shadow-[0_16px_40px_-20px_rgba(0,0,0,0.85)]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={reply.snapshotUrl} alt="Live frame from Arduino UNO Q camera" className="aspect-video w-full object-contain" />
           </div>
         )}
         {reply.paragraphs.map((p, i) => (
-          <p key={i} className="max-w-[68ch]">{p}</p>
+          <p key={i} className="max-w-[66ch]">{p}</p>
         ))}
 
         {reply.status && (
-          <ul className="space-y-1.5 text-[14.5px]">
+          <ul className="space-y-2 text-[14px]">
             {reply.status.map((s) => (
-              <li key={s.text} className="flex items-center gap-2.5">
-                {s.icon === "ok" && <CircleCheck className="size-4 text-ok" />}
-                {s.icon === "warn" && <Flame className="size-4 text-warn" />}
-                {s.text}
+              <li key={s.text} className="flex items-center gap-2.5 text-ink/90">
+                {s.icon === "ok" && <CircleCheck className="size-4 shrink-0 text-ok" />}
+                {s.icon === "warn" && <Flame className="size-4 shrink-0 text-warn" />}
+                <span>{s.text}</span>
               </li>
             ))}
           </ul>
         )}
 
         {(sources?.length || actions?.length || ai || safety || proactive) && (
-          <div className="space-y-2.5">
+          <div className="space-y-3 pt-0.5">
             {sources && sources.length > 0 && (
-              <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-3">
-                <span className="font-medium text-ink-2">{t.sources}:</span>
+              <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">
+                <span className="font-medium text-ink-2">{t.sources}</span>
                 {sources.map((src) => (
-                  <span key={src.id} className="rounded-full border border-line px-2 py-0.5 text-ink-2">
+                  <span key={src.id} className="rounded-full border border-white/[0.08] bg-fill/45 px-2.5 py-0.5 text-ink-2">
                     {src.label}
                   </span>
                 ))}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {actions?.map((a) =>
                 a.kind === "link" && a.href ? (
-                  <Link key={a.id} href={a.href} className="press inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-[13.5px] font-medium text-ink hover:border-line-strong hover:bg-black/[0.02]">
-                    {a.label} <ArrowUpRight className="size-3.5" />
+                  <Link
+                    key={a.id}
+                    href={a.href}
+                    className="press obsidian-pill inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-ink"
+                  >
+                    {a.label} <ArrowUpRight className="size-3.5 text-ink-2" />
                   </Link>
                 ) : (
-                  <button key={a.id} onClick={() => onAction(a)} className="press inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-[13.5px] font-medium text-ink hover:border-line-strong hover:bg-black/[0.02]">
+                  <button
+                    key={a.id}
+                    onClick={() => onAction(a)}
+                    className="press obsidian-pill inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-ink"
+                  >
                     {a.label}
                   </button>
                 ),
               )}
               {(ai || safety || proactive) && (
-                <button onClick={onRead} className="press inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[13.5px] font-medium text-ink-2 hover:bg-ink/[0.06] hover:text-ink">
+                <button
+                  onClick={onRead}
+                  className="press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12.5px] font-medium text-ink-2 hover:bg-white/[0.05] hover:text-ink"
+                >
                   <Volume2 className="size-3.5" /> {t.readAloud}
                 </button>
               )}
@@ -1343,19 +1398,26 @@ function AssistantMessage({
         )}
 
         {reply.link && (
-          <Link href={reply.link.href} className="inline-flex font-medium underline decoration-ember/50 underline-offset-[5px] hover:decoration-ember">
+          <Link
+            href={reply.link.href}
+            className="inline-flex items-center gap-1 text-[14px] font-medium text-ink underline decoration-brand/50 underline-offset-[5px] transition-colors hover:text-brand hover:decoration-brand"
+          >
             {reply.link.label}
+            <ArrowUpRight className="size-3.5" />
           </Link>
         )}
 
         {reply.followUps && (
           <div className="pt-2">
-            <h4 className="pb-2 text-[17px] font-semibold tracking-[-0.01em]">Follow-ups</h4>
-            <ul className="divide-y divide-line border-y border-line">
+            <h4 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-ink-3">Follow-ups</h4>
+            <ul className="divide-y divide-white/[0.06] border-y border-white/[0.07]">
               {reply.followUps.map((f) => (
                 <li key={f.id}>
-                  <button onClick={() => onFollowUp(f.id)} className="flex w-full items-center gap-2.5 px-1.5 py-2.5 text-left text-[15px] text-ink transition-colors hover:bg-ink/[0.04]">
-                    <CornerDownRight className="size-4 text-ink-2" />
+                  <button
+                    onClick={() => onFollowUp(f.id)}
+                    className="group flex w-full items-center gap-2.5 px-2 py-2.5 text-left text-[14.5px] text-ink/90 transition-colors hover:bg-white/[0.035] hover:text-ink"
+                  >
+                    <CornerDownRight className="size-3.5 text-ink-3 transition-colors group-hover:text-brand" />
                     {f.label}
                   </button>
                 </li>

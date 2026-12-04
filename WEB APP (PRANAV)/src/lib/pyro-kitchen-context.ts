@@ -15,9 +15,12 @@ export function kitchenContext(user: DemoUser, live: Incident[] = []): string {
     user.role === "Supervisor"
       ? `You are talking with ${user.name}, the Supervisor. They look after all stations and can change ` +
         `robot settings, station zones and the confirm policy. Give a full picture when asked.`
-      : `You are talking with ${user.name}, a Chef at the ${stationName(user.station)} station. ` +
-        `Answer about their station first and keep it very short (they are busy cooking). ` +
-        `Chefs can't change robot settings; ${supervisor?.firstName ?? "the supervisor"} can.`;
+      : user.role === "Guest"
+        ? `You are talking with a Guest viewing the PyroBot dashboard. Give a clear, helpful overview of all stations; ` +
+          `note that only ${supervisor?.firstName ?? "a supervisor"} can clear an E-stop or change robot settings.`
+        : `You are talking with ${user.name}, a Chef at the ${stationName(user.station)} station. ` +
+          `Answer about their station first and keep it very short (they are busy cooking). ` +
+          `Chefs can't change robot settings; ${supervisor?.firstName ?? "the supervisor"} can.`;
 
   const stations = zones
     .map((z) => `- ${z.name}: ${z.status}. ${z.note}${myZone?.id === z.id ? " (their station)" : ""}`)

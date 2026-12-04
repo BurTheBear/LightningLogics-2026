@@ -66,11 +66,22 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    Panel(title: "Data source") {
+                        StepPicker(options: AppDataMode.allCases.map { ($0.rawValue, $0) }, selection: $store.dataMode)
+                        Text(store.dataMode == .live
+                             ? "Showing real live telemetry and events from your Arduino UNO Q."
+                             : "Showing sample preview data. Switch back to Live anytime.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.ink3)
+                    }
+
                     Panel(title: "You are") {
                         StepPicker(options: StaffRole.allCases.map { ($0.rawValue, $0) }, selection: $store.role)
                         Text(store.role == .supervisor
                              ? "Supervisors can start Pyro again after a stop."
-                             : "Chefs can drive Pyro and stop it. A supervisor starts it again.")
+                             : store.role == .guest
+                                ? "Guests can inspect status and stop Pyro in an emergency."
+                                : "Chefs can drive Pyro and stop it. A supervisor starts it again.")
                             .font(.footnote)
                             .foregroundStyle(Color.ink3)
                     }

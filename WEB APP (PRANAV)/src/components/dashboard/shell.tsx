@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { MessagesSquare, LayoutGrid, ShieldAlert, SlidersHorizontal, Gamepad2, Cpu } from "lucide-react";
 import { GlobalEstop, RobotModePill } from "@/components/dashboard/robot-estop";
 import { LogoMark } from "@/components/brand/logo";
-import { stationName } from "@/lib/demo-data";
 import { useDataMode } from "@/lib/data-mode";
 import { useDemoUser } from "@/lib/demo-user";
 import { UserSwitcher } from "@/components/dashboard/user-switcher";
@@ -22,75 +21,108 @@ const nav = [
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user } = useDemoUser();
+  const { user, users, setUser } = useDemoUser();
   const { dataMode, setDataMode } = useDataMode();
 
   return (
-    <div className="app-cool flex h-svh flex-col bg-app p-2 pt-2">
-      <div className="mb-2 flex flex-col gap-2 rounded-xl border border-banner-line bg-banner px-4 py-2.5 text-[14px] text-ink sm:ml-12 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
-        <p>
-          Signed in as{" "}
-          <span className="font-semibold">
-            {user.firstName} ({user.role}
-            {user.station !== "all" && ` · ${stationName(user.station)}`})
-          </span>
-          .{" "}
-          <RobotModePill className="ml-1 align-middle" />
-        </p>
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="app-cool obsidian-stage flex h-svh flex-col gap-2.5 bg-app p-2.5 sm:p-3">
+      <div className="obsidian-bar flex flex-col gap-2 rounded-2xl px-4 py-2 text-[13px] text-ink sm:ml-[54px] sm:flex-row sm:items-center sm:justify-between sm:pl-5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <div
+            role="group"
+            aria-label="Active profile"
+            className="inline-flex items-center rounded-full border border-white/[0.08] bg-app/75 p-0.5 text-[11.5px] font-medium"
+          >
+            {users.map((u) => {
+              const active = u.id === user.id;
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => setUser(u.id)}
+                  aria-pressed={active}
+                  className={cn(
+                    "rounded-full px-2.5 py-0.5 transition-[color,background-color] duration-150",
+                    active ? "bg-fill-strong font-semibold text-ink" : "text-ink-2 hover:text-ink",
+                  )}
+                >
+                  {u.role === "Guest" ? "Guest" : `${u.firstName} (${u.role})`}
+                </button>
+              );
+            })}
+          </div>
+          <span className="hidden h-3.5 w-px bg-white/[0.08] sm:inline-block" aria-hidden />
+          <RobotModePill />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
             aria-label="Dashboard data source"
-            className="inline-flex rounded-full border border-line bg-fill p-0.5 text-[12px] font-semibold"
+            className="inline-flex rounded-full border border-white/[0.12] bg-app/80 p-0.5 text-[11.5px] font-semibold tracking-[0.01em]"
           >
             <button
               type="button"
               onClick={() => setDataMode("live")}
               aria-pressed={dataMode === "live"}
               className={cn(
-                "rounded-full px-3 py-1 transition-colors",
-                dataMode === "live" ? "bg-brand text-on-brand" : "text-ink-2 hover:text-ink",
+                "rounded-full px-3 py-1 transition-[color,background-color,box-shadow] duration-200",
+                dataMode === "live"
+                  ? "bg-brand text-on-brand shadow-[0_2px_10px_-2px_rgba(2,151,222,0.5)]"
+                  : "text-ink-2 hover:text-ink",
               )}
             >
-              Live
+              Live UNO Q
             </button>
             <button
               type="button"
               onClick={() => setDataMode("sample")}
               aria-pressed={dataMode === "sample"}
               className={cn(
-                "rounded-full px-3 py-1 transition-colors",
-                dataMode === "sample" ? "bg-brand text-on-brand" : "text-ink-2 hover:text-ink",
+                "rounded-full px-3 py-1 transition-[color,background-color,box-shadow] duration-200",
+                dataMode === "sample"
+                  ? "bg-brand text-on-brand shadow-[0_2px_10px_-2px_rgba(2,151,222,0.5)]"
+                  : "text-ink-2 hover:text-ink",
               )}
             >
               Sample
             </button>
           </div>
           <GlobalEstop />
-          <Link href="/" className="press rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-on-ink hover:bg-ink/85">Exit</Link>
+          <Link
+            href="/"
+            className="press obsidian-pill rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-ink-2 hover:text-ink"
+          >
+            Exit
+          </Link>
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-2">
-        <aside aria-label="Dashboard" className="flex w-10 shrink-0 flex-col items-center gap-1">
-          <Link href="/" aria-label="PyroBot home" className="press mb-2 rounded-lg">
+      <div className="flex min-h-0 flex-1 gap-2.5">
+        <aside aria-label="Dashboard" className="flex w-[44px] shrink-0 flex-col items-center gap-1.5 py-1">
+          <Link
+            href="/"
+            aria-label="PyroBot home"
+            className="press grid size-9 place-items-center rounded-xl transition-[transform,opacity] duration-200 hover:opacity-90"
+          >
             <LogoMark className="size-8" />
           </Link>
+          <span aria-hidden className="my-1 h-px w-5 bg-white/[0.08]" />
           {nav.map((item) => {
             const path = pathname.replace(/\/+$/, "") || "/"; // static export URLs end in "/"
             const active = item.href === "/dashboard" ? path === "/dashboard" : path.startsWith(item.href);
             return (
               <RailLink key={item.href} href={item.href} label={item.label} active={active}>
-                <item.icon className="size-[18px]" strokeWidth={active ? 2.1 : 1.8} />
+                <item.icon className="size-[17px]" strokeWidth={active ? 2.1 : 1.75} />
               </RailLink>
             );
           })}
-          <div className="mt-auto flex flex-col items-center gap-1">
+          <div className="mt-auto flex flex-col items-center gap-1.5 pt-2">
+            <span aria-hidden className="mb-0.5 h-px w-5 bg-white/[0.08]" />
             <UserSwitcher />
           </div>
         </aside>
 
-        <div className="min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(27,25,22,0.04)]">
+        <div className="obsidian-canvas min-w-0 flex-1 overflow-hidden rounded-2xl">
           {children}
         </div>
       </div>
@@ -105,12 +137,12 @@ function RailLink({ href, label, active, children }: { href: string; label: stri
       aria-label={label}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "press group relative grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink",
-        active && "bg-brand text-on-brand hover:bg-brand hover:text-on-brand",
+        "press group relative grid size-9 place-items-center rounded-xl text-ink-2 hover:bg-white/[0.05] hover:text-ink",
+        active && "obsidian-rail-active bg-brand text-on-brand hover:bg-brand hover:text-on-brand",
       )}
     >
       {children}
-      <span className="pointer-events-none absolute left-full z-50 ml-2 origin-left scale-95 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-on-ink opacity-0 transition-[opacity,transform] delay-0 duration-150 ease-[var(--ease-out-quint)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-300">
+      <span className="obsidian-popover pointer-events-none absolute left-full z-50 ml-2.5 origin-left scale-95 whitespace-nowrap rounded-lg px-2.5 py-1 text-[12px] font-medium tracking-[0.005em] text-ink opacity-0 transition-[opacity,transform] delay-0 duration-150 ease-[var(--ease-out-quint)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-200">
         {label}
       </span>
     </Link>
@@ -120,8 +152,8 @@ function RailLink({ href, label, active, children }: { href: string; label: stri
 /** Standard header for dashboard pages other than the assistant. */
 export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex h-[60px] shrink-0 items-center justify-between gap-4 border-b border-dashed border-line px-6">
-      <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-ink">{title}</h1>
+    <div className="flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-white/[0.07] bg-surface/35 px-6">
+      <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-ink">{title}</h1>
       <div className="flex items-center gap-2">{children}</div>
     </div>
   );
@@ -129,14 +161,14 @@ export function PageHeader({ title, children }: { title: string; children?: Reac
 
 export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "alert" | "neutral"; children: React.ReactNode }) {
   const tones = {
-    ok: "bg-ok-soft text-ok",
-    warn: "bg-warn-soft text-warn",
-    alert: "bg-alert-soft text-alert",
-    neutral: "bg-fill text-ink-2",
+    ok: "border border-ok/20 bg-ok-soft text-ok",
+    warn: "border border-warn/20 bg-warn-soft text-warn",
+    alert: "border border-alert/25 bg-alert-soft text-alert",
+    neutral: "border border-white/[0.08] bg-fill/70 text-ink-2",
   };
   const dots = { ok: "bg-ok", warn: "bg-warn", alert: "bg-alert", neutral: "bg-ink-3" };
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-medium", tones[tone])}>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium tracking-[0.01em]", tones[tone])}>
       <span className={cn("size-1.5 rounded-full", dots[tone])} />
       {children}
     </span>

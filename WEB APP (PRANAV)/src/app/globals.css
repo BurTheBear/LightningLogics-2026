@@ -204,7 +204,7 @@ html {
 
 /* Press feedback (Emil: buttons scale down slightly on press) */
 .press {
-  transition: transform 160ms var(--ease-out-quint), background-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+  transition: transform 160ms var(--ease-out-quint), background-color 160ms ease, box-shadow 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 .press:active {
   transform: scale(0.97);
@@ -353,5 +353,125 @@ html {
   color: #ffffff;
 }
 html {
-  scrollbar-color: #24323d transparent;
+  scrollbar-color: rgba(154, 168, 178, 0.22) transparent;
 }
+
+/* ==========================================================================
+   Quiet-luxury obsidian surfaces for the dashboard & assistant.
+   Restrained glass elevation, whisper-thin 1px specular hairlines, and calm
+   ambient depth strictly within the #02070A / #0297DE / #FC734D brand palette.
+   Zero layout-property transitions (transform, opacity, color, bg, border, shadow only).
+   ========================================================================== */
+.app-cool :focus-visible {
+  outline: 1.5px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.obsidian-stage {
+  background-color: var(--app);
+  background-image:
+    radial-gradient(62% 46% at 52% -8%, rgba(2, 151, 222, 0.065) 0%, rgba(2, 151, 222, 0.015) 48%, transparent 100%),
+    radial-gradient(38% 36% at 96% 102%, rgba(252, 115, 77, 0.028) 0%, transparent 100%);
+}
+
+.obsidian-bar {
+  background-color: rgba(10, 18, 24, 0.78);
+  border: 1px solid rgba(238, 243, 246, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 243, 246, 0.055),
+    0 12px 32px -20px rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+}
+
+.obsidian-canvas {
+  background-color: rgba(10, 18, 24, 0.88);
+  border: 1px solid rgba(238, 243, 246, 0.075);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 243, 246, 0.055),
+    0 24px 64px -28px rgba(0, 0, 0, 0.88);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.obsidian-rail-active {
+  box-shadow:
+    0 0 0 1px rgba(2, 151, 222, 0.45),
+    0 8px 22px -6px rgba(2, 151, 222, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.obsidian-composer {
+  background-color: rgba(11, 20, 27, 0.92);
+  border: 1px solid rgba(238, 243, 246, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 243, 246, 0.08),
+    0 22px 52px -22px rgba(0, 0, 0, 0.88),
+    0 2px 10px -2px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  transition: border-color 220ms ease, box-shadow 220ms ease, background-color 220ms ease;
+}
+.obsidian-composer:focus-within {
+  background-color: rgba(13, 23, 31, 0.96);
+  border-color: rgba(2, 151, 222, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 243, 246, 0.1),
+    0 0 0 1px rgba(2, 151, 222, 0.14),
+    0 26px 58px -22px rgba(0, 0, 0, 0.92);
+}
+
+.obsidian-card {
+  background-color: rgba(13, 23, 31, 0.56);
+  border: 1px solid rgba(238, 243, 246, 0.075);
+  box-shadow: inset 0 1px 0 rgba(238, 243, 246, 0.04);
+  transition: transform 200ms var(--ease-out-quint), border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
+}
+.obsidian-card:hover {
+  background-color: rgba(17, 28, 36, 0.84);
+  border-color: rgba(238, 243, 246, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 243, 246, 0.075),
+    0 14px 32px -18px rgba(0, 0, 0, 0.84);
+}
+
+.obsidian-popover {
+  background-color: rgba(10, 18, 24, 0.95);
+  border: 1px solid rgba(238, 243, 246, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(238, 243, 246, 0.07),
+    0 24px 56px -18px rgba(0, 0, 0, 0.92);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+.obsidian-pill {
+  background-color: rgba(17, 28, 36, 0.52);
+  border: 1px solid rgba(238, 243, 246, 0.09);
+  transition: transform 160ms var(--ease-out-quint), border-color 180ms ease, background-color 180ms ease, color 180ms ease;
+}
+.obsidian-pill:hover {
+  background-color: rgba(26, 40, 51, 0.72);
+  border-color: rgba(238, 243, 246, 0.17);
+}
+
+/* Crisp, minimal scrollbars inside the dashboard */
+.app-cool * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(154, 168, 178, 0.2) transparent;
+}
+.app-cool *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.app-cool *::-webkit-scrollbar-track {
+  background: transparent;
+}
+.app-cool *::-webkit-scrollbar-thumb {
+  background-color: rgba(154, 168, 178, 0.18);
+  border-radius: 9999px;
+}
+.app-cool *::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(154, 168, 178, 0.34);
+}
+

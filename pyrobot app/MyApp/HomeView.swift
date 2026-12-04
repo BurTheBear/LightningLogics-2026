@@ -143,14 +143,31 @@ struct HomeView: View {
         }
     }
 
-    /// "PyroBot" large title + glass settings circle, floating over the hero (Apple TV "Home" + avatar).
+    /// "PyroBot" large title + quick Live/Sample toggle + glass settings circle, floating over the hero.
     private var topBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             Text("PyroBot")
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(Color.ink)
                 .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
             Spacer()
+            Button {
+                store.dataMode = (store.dataMode == .live) ? .sample : .live
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(store.dataMode == .live ? Color.pyroBlue : Color.pyroOrange)
+                        .frame(width: 7, height: 7)
+                    Text(store.dataMode.rawValue)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.ink)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Switch between Live and Sample mode. Currently \(store.dataMode.rawValue).")
             GlassCircleButton(systemImage: "gearshape.fill", label: "Settings", size: 48) {
                 showSettings = true
             }
