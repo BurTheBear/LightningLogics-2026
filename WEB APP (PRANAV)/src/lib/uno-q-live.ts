@@ -129,9 +129,9 @@ export type ChatCommandTransport = {
   stop: () => Promise<UnoQCommandResult>;
 };
 
-export const PUBLIC_UNOQ_TUNNEL_URL = "https://irrigation-cingular-bedrooms-alot.trycloudflare.com";
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://beer-ave-resistant-combines.trycloudflare.com";
 export const UNOQ_DEFAULT_TUNNEL_KEY = "pyro.unoq.default_tunnel";
-export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
+export const LAN_UNOQ_URL = "http://10.0.0.24:7000";
 export const UNOQ_URL_CHANGE_EVENT = "pyro-unoq-url-change";
 
 let defaultTunnelSynced = false;
@@ -352,7 +352,7 @@ async function discoverUnoQWithSnapshot(
     // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race saved + LAN + tunnel + USB.
     const rawList = isHttpsPage
       ? [saved, PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"]
-      : [saved, LAN_UNOQ_URL, "http://q.local:7000", PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"];
+      : [saved, LAN_UNOQ_URL, "http://q.local:7000", "http://192.168.68.82:7000", PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"];
 
     const candidates = Array.from(
       new Set(
