@@ -947,7 +947,7 @@ export function UnoQStudio() {
                     disabled={!online || busyAction}
                     onChange={(e) => postApi("/api/config", { auto_deploy_enabled: e.target.checked })}
                   />
-                  <span>Autonomous 180° fire-blanket deploy when centered (&ge;80%)</span>
+                  <span>Autonomous 180° fire-blanket deploy when centered (&ge;50%)</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input

@@ -63,9 +63,9 @@ DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL"
 DEFAULT_OBSTACLE_MODEL = os.environ.get("PYRO_OBSTACLE_MODEL", "yolo11s_obstacles_v5.onnx").strip()
 # Only load optional scene verifier if explicitly requested via PYRO_VERIFIER_MODEL (avoids false alarms on red LEDs & cuts CPU lag)
 DEFAULT_VERIFIER_MODEL = os.environ.get("PYRO_VERIFIER_MODEL", "").strip()
-DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.45"))
+DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.50"))
 DEFAULT_OBSTACLE_CONF = float(os.environ.get("PYRO_OBSTACLE_CONF", "0.40"))
-AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.80"))
+AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.50"))
 FIRE_CONFIRM_SECONDS = float(os.environ.get("PYRO_FIRE_CONFIRM_SECONDS", "5.0"))
 FIRE_CONFIRM_GRACE_SECONDS = 1.2
 DEFAULT_ZONE = os.environ.get("PYRO_ZONE", "grill").strip()
