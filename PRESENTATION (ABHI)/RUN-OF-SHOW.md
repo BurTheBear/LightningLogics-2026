@@ -22,4 +22,4 @@
 | 22 | Lokal Eatery & Bar | 1:00 | **Fill in their real quote and insights** |
 | 23 | Thank you | 0:20 | Questions |
 
-Before presenting: fill the Lokal quote on slide 22, check the team list on slide 23, and test the room speakers (slides 1, 2, 6, 15, 21 play sound).
+Before presenting: fill the Lokal quote on slide 22, check the team list on slide 23, and test the room speakers (slides 1, 6, 15, 21 play sound).
