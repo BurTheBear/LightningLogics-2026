@@ -75,6 +75,10 @@ DEPLOY_MAX_CM = 40.0
 CENTER_DEADBAND_NORM = 0.14
 PERSON_STOP_CM = 55.0
 
+# Saved servo arm positions (degrees)
+open_pos = 0
+blocked = 180
+
 UNIFIED_DEFAULT_NAMES = {
     0: "dangerous_fire",
     1: "safe_candle_or_flame",
@@ -936,6 +940,7 @@ class PyroBotVisionRuntime:
         self.blanket_loaded = True
         self.deploying = False
         self.arm_angle_deg = 0
+        self.blocked = blocked
 
         self.camera_source = "waiting_for_webcam"
         self.frame_count = 0
@@ -2352,6 +2357,7 @@ class PyroBotVisionRuntime:
                     "blanket_loaded": self.blanket_loaded,
                     "deploying": self.deploying,
                     "arm_angle_deg": self.arm_angle_deg,
+                    "blocked": self.blocked,
                     "stm32_bridge_connected": self.stm32.connected,
                     "stm32_last_error": self.stm32.last_error,
                 },

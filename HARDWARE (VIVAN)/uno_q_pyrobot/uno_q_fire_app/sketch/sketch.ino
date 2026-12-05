@@ -38,6 +38,7 @@ static constexpr uint8_t PIN_BATTERY_ADC     = A0; // Freenove onboard battery d
 static constexpr unsigned long DEADMAN_WATCHDOG_MS = 650UL;
 static constexpr unsigned long SERVO_PERIOD_US     = 20000UL;
 static constexpr unsigned long SERVO_HOLD_MS       = 900UL;
+static constexpr int blocked                       = 180; // Saved servo position (degrees)
 
 // Alert state codes shared with python/main.py
 static constexpr int ALERT_CLEAR         = 0;
