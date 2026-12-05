@@ -1,4 +1,6 @@
 import Foundation
+import CoreGraphics
+import ImageIO
 
 // How the app talks to PyroBot. Full spec: root AGENTS.md §5 and HARDWARE (VIVAN)/ROBOT-LINK.md.
 //
@@ -206,5 +208,124 @@ final class RobotSocket {
                 }
             }
         }
+    }
+}
+
+// MARK: - Live camera (same system as the website's ZeroLagCamera)
+//
+// The UNO Q sends one JPEG per WebSocket message on /ws/camera. After we show a frame we
+// send "n" back, so at most 2 frames are ever on the way: no backlog, no growing delay.
+// All of this runs OFF the main thread (@concurrent) so the screen never stutters.
+
+/// A camera picture that is already decoded, ready to draw.
+nonisolated struct CameraPicture: @unchecked Sendable {
+    let image: CGImage
+}
+
+nonisolated enum CameraStream {
+    /// http://robot:7000 -> ws://robot:7000/ws/camera, https://tunnel -> wss://tunnel/ws/camera
+    static func socketURL(for base: URL) -> URL? {
+        guard var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        c.scheme = c.scheme?.lowercased() == "https" ? "wss" : "ws"
+        c.path = "/ws/camera"
+        c.query = nil
+        return c.url
+    }
+
+    /// Decodes the JPEG fully now (off the main thread) so drawing it later is instant.
+    static func decode(_ data: Data) -> CameraPicture? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let img = CGImageSourceCreateImageAtIndex(
+                src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else { return nil }
+        return CameraPicture(image: img)
+    }
+
+    nonisolated private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last = Date()
+        private var frames = 0
+        func tick() { lock.lock(); last = Date(); frames += 1; lock.unlock() }
+        func status() -> (silentFor: TimeInterval, frames: Int) {
+            lock.lock(); defer { lock.unlock() }
+            return (Date().timeIntervalSince(last), frames)
+        }
+    }
+
+    /// Streams /ws/camera until it drops. Returns true if at least one frame arrived.
+    @concurrent
+    static func runSocket(_ url: URL, onFrame: @escaping @Sendable (CameraPicture) async -> Void) async -> Bool {
+        let task = URLSession.shared.webSocketTask(with: url)
+        task.maximumMessageSize = 8 * 1024 * 1024
+        task.resume()
+        let clock = Clock()
+        // Give up if the first frame takes > 2.5 s (tunnel blocks WebSockets) or frames stop for 3 s.
+        let watchdog = Task.detached {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                let s = clock.status()
+                if (s.frames == 0 && s.silentFor > 2.5) || (s.frames > 0 && s.silentFor > 3.0) {
+                    task.cancel(with: .goingAway, reason: nil)
+                    return
+                }
+            }
+        }
+        defer {
+            watchdog.cancel()
+            task.cancel(with: .goingAway, reason: nil)
+        }
+        await withTaskCancellationHandler {
+            while !Task.isCancelled {
+                guard let message = try? await task.receive() else { break }
+                guard case .data(let jpeg) = message else { continue }
+                if let picture = decode(jpeg) {
+                    clock.tick()
+                    await onFrame(picture)
+                }
+                // "Ready for the next one" (credit back to the robot, like the website).
+                try? await task.send(.string("n"))
+            }
+        } onCancel: {
+            task.cancel(with: .goingAway, reason: nil)
+        }
+        return clock.status().frames > 0
+    }
+
+    /// Fallback when WebSockets are blocked: read /api/stream.mjpg in big chunks (not byte by byte).
+    @concurrent
+    static func runMJPEG(_ url: URL, onFrame: @escaping @Sendable (CameraPicture) async -> Void) async {
+        var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.timeoutInterval = 10
+        guard let (bytes, resp) = try? await URLSession.shared.bytes(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
+        var buffer = Data()
+        buffer.reserveCapacity(256 * 1024)
+        var chunk = [UInt8]()
+        chunk.reserveCapacity(16 * 1024)
+        let soi = Data([0xFF, 0xD8]), eoi = Data([0xFF, 0xD9])
+        do {
+            for try await byte in bytes {
+                chunk.append(byte)
+                if chunk.count < 16 * 1024 && !(byte == 0xD9 && chunk.count >= 2 && chunk[chunk.count - 2] == 0xFF) {
+                    continue
+                }
+                buffer.append(contentsOf: chunk)
+                chunk.removeAll(keepingCapacity: true)
+                // Keep only the NEWEST complete frame in the buffer; drop older ones (no lag build-up).
+                guard let end = buffer.range(of: eoi, options: .backwards),
+                      let start = buffer.range(of: soi, options: .backwards, in: buffer.startIndex..<end.lowerBound)
+                else {
+                    if buffer.count > 2_000_000 { buffer.removeAll(keepingCapacity: true) }
+                    continue
+                }
+                let jpeg = buffer.subdata(in: start.lowerBound..<end.upperBound)
+                buffer.removeSubrange(buffer.startIndex..<end.upperBound)
+                if Task.isCancelled { return }
+                if jpeg.count > 1000, let picture = decode(jpeg) {
+                    await onFrame(picture)
+                }
+            }
+        } catch {}
     }
 }

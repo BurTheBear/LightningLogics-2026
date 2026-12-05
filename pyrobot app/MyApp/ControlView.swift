@@ -74,27 +74,41 @@ struct ControlView: View {
 
     /// The robot camera as a picture (nil until a real JPEG frame arrives; the simulator sends drawings).
     private var cameraImage: Image? {
-        store.cameraFrame.flatMap { Image(jpeg: $0) }
+        if let picture = store.cameraPicture {
+            return Image(decorative: picture.image, scale: 1)
+        }
+        return store.cameraFrame.flatMap { Image(jpeg: $0) }
+    }
+
+    /// Width / height of the camera picture (16:9 until the first frame arrives).
+    private var cameraAspect: CGFloat {
+        if let p = store.cameraPicture, p.image.height > 0 {
+            return CGFloat(p.image.width) / CGFloat(p.image.height)
+        }
+        return 16.0 / 9.0
     }
 
     private var hero: some View {
         ZStack(alignment: .bottom) {
             if let image = cameraImage {
-                image
-                    .resizable()
-                    .scaledToFill()
-                    .frame(height: 520)
-                    .clipped()
-                    .overlay { DetectionBoxes() }
-                    .overlay {
-                        LinearGradient(stops: [
-                            .init(color: .black.opacity(0.35), location: 0),
-                            .init(color: .clear, location: 0.3),
-                            .init(color: .night.opacity(0.8), location: 0.75),
-                            .init(color: .night, location: 1),
-                        ], startPoint: .top, endPoint: .bottom)
-                    }
-                    .accessibilityLabel("Live camera from Pyro")
+                // Show the WHOLE camera picture, sharp and uncovered, at the top.
+                // (Before, it was zoomed to fill 520 pt tall and mostly covered by a dark fade.)
+                VStack(spacing: 0) {
+                    image
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .aspectRatio(cameraAspect, contentMode: .fit)
+                        .overlay { DetectionBoxes() }
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(Color.line, lineWidth: 1))
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 520)
+                .accessibilityLabel("Live camera from Pyro")
             } else {
                 FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
                 if cameraLoading {
@@ -769,7 +783,7 @@ struct DetectionBoxes: View {
         GeometryReader { geo in
             let all = store.fireDetections + store.obstacleDetections
             if let frame = store.detectionFrameSize, !all.isEmpty {
-                let scale = max(geo.size.width / frame.width, geo.size.height / frame.height)
+                let scale = min(geo.size.width / frame.width, geo.size.height / frame.height)
                 let dx = (geo.size.width - frame.width * scale) / 2
                 let dy = (geo.size.height - frame.height * scale) / 2
                 ForEach(Array(all.enumerated()), id: \.offset) { _, d in

@@ -200,7 +200,11 @@ final class PyroStore {
     /// A person said the fire is out. Ends fire mode until the next fire or a blanket reload.
     var fireOutConfirmed = false
     var armAngle: Double?    // 0 = stowed, 180 = blanket laid
-    var cameraFrame: Data?   // latest JPEG from the robot camera
+    var cameraFrame: Data? {  // latest JPEG from the robot camera (Pyro Connect server path)
+        didSet { if cameraFrame == nil { cameraPicture = nil } }
+    }
+    /// Latest camera picture, already decoded off the main thread (direct UNO Q path).
+    var cameraPicture: CameraPicture?
 
     // Live Arduino UNO Q on-chip AI state (Atharv's fire, scene verifier & obstacle/human stack)
     var fireModelName: String?
@@ -487,7 +491,6 @@ final class PyroStore {
     /// Direct Arduino UNO Q HTTP/HTTPS connection with automatic reconnect on robot boot.
     private func startUnoQDirect(baseURL: URL) {
         let statusURL = baseURL.appendingPathComponent("api/status")
-        let snapURL = baseURL.appendingPathComponent("api/snapshot.jpg")
 
         unoQPollTask = Task { [weak self] in
             var consecutiveFailures = 0
@@ -527,58 +530,30 @@ final class PyroStore {
         }
 
         let streamURL = baseURL.appendingPathComponent("api/stream.mjpg")
+        let socketURL = CameraStream.socketURL(for: baseURL)
         unoQCamTask = Task { [weak self] in
-            // Persistent zero-RTT MJPEG stream reader (full 30 FPS with near-zero delay, auto-fallback to fast snapshot)
+            // Same as the website: ACK-paced binary WebSocket (/ws/camera) first, MJPEG only as a fallback.
+            // The heavy work (network + JPEG decode) runs off the main thread, so the screen stays smooth.
+            let show: @Sendable (CameraPicture) async -> Void = { [weak self] picture in
+                await MainActor.run {
+                    guard let self, self.roverOnline else { return }
+                    self.cameraPicture = picture
+                }
+            }
+            var socketFailures = 0
             while !Task.isCancelled {
                 guard self?.roverOnline == true else {
                     try? await Task.sleep(for: .milliseconds(300))
                     continue
                 }
-                var req = URLRequest(url: streamURL)
-                req.cachePolicy = .reloadIgnoringLocalCacheData
-                req.timeoutInterval = 15.0
-                do {
-                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
-                    guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                    var buffer = Data()
-                    buffer.reserveCapacity(65536)
-                    let soi = Data([0xFF, 0xD8])
-                    let eoi = Data([0xFF, 0xD9])
-                    for try await byte in bytes {
-                        if Task.isCancelled { break }
-                        buffer.append(byte)
-                        if buffer.count >= 4,
-                           buffer[buffer.count - 2] == 0xFF,
-                           buffer[buffer.count - 1] == 0xD9 {
-                            if let startRange = buffer.range(of: soi),
-                               let endRange = buffer.range(of: eoi, options: .backwards, in: startRange.lowerBound..<buffer.endIndex) {
-                                let frame = Data(buffer[startRange.lowerBound..<endRange.upperBound])
-                                buffer.removeAll(keepingCapacity: true)
-                                if frame.count > 1000 {
-                                    await MainActor.run { [weak self] in
-                                        self?.cameraFrame = frame
-                                    }
-                                }
-                            } else if buffer.count > 262_144 {
-                                buffer.removeAll(keepingCapacity: true)
-                            }
-                        } else if buffer.count > 262_144 {
-                            buffer.removeAll(keepingCapacity: true)
-                        }
-                    }
-                } catch {
-                    // Instant fast-snapshot fallback if stream drops
-                    var sReq = URLRequest(url: snapURL)
-                    sReq.cachePolicy = .reloadIgnoringLocalCacheData
-                    sReq.timeoutInterval = 1.8
-                    if let (data, resp) = try? await URLSession.shared.data(for: sReq),
-                       (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty {
-                        await MainActor.run { [weak self] in
-                            self?.cameraFrame = data
-                        }
-                    }
-                    try? await Task.sleep(for: .milliseconds(45))
+                if let socketURL, socketFailures < 3 {
+                    let gotFrames = await CameraStream.runSocket(socketURL, onFrame: show)
+                    socketFailures = gotFrames ? 0 : socketFailures + 1
+                } else {
+                    await CameraStream.runMJPEG(streamURL, onFrame: show)
+                    socketFailures = 0 // try the fast WebSocket again next time
                 }
+                try? await Task.sleep(for: .milliseconds(300))
             }
         }
     }
