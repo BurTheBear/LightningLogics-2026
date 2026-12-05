@@ -65,16 +65,16 @@ interface MediaGalleryPhaseDef {
 }
 
 const KITCHEN_SEQUENCE_SUMMARY =
-  "Approach → Pan fire >80% → 180° arm swing → Smothered";
+  "Approach → Fire lock >50% → AEGIS-DRAG pass (1.0\u00A0ft) → Smothered";
 const MEDIA_FALLBACK_DURATION_SEC = 12;
 const MEDIA_PHASE_TOLERANCE_SEC = 0.12;
 const MEDIA_MODAL_SUBTITLE = `4-beat scroll-triggered kitchen sequence: ${KITCHEN_SEQUENCE_SUMMARY}.`;
 const SHORTCUTS_MODAL_SUBTITLE = `Controls for 3D disassembly and the 4-beat kitchen sequence (${KITCHEN_SEQUENCE_SUMMARY}). Open Talk to Pyro or Connect your Pyro from the top bar.`;
 const MEDIA_VIDEO_ARIA_LABEL =
-  "PyroBot 4WD 4-beat kitchen sequence film: Approach, Pan fire >80% local detection, 180° arm swing with pre-spread 14×14-inch fiberglass blanket, and Smothered seal with instant Emergency Stop override";
+  "PyroBot 4WD 4-beat kitchen sequence film: Approach, Fire lock >50% local detection on Logitech C925e, passive AEGIS-DRAG floor-dragging 14×14-inch fiberglass blanket pass to 1.0 ft (30.5 cm) standoff with 0 arm motors, and Smothered seal with instant Emergency Stop override";
 const MEDIA_MODAL_FALLBACK_DESCRIPTION = `Preview the 4-beat scroll-triggered kitchen sequence (${KITCHEN_SEQUENCE_SUMMARY}) with instant Emergency Stop override, or continue to Talk to Pyro and Connect your Pyro.`;
 const MEDIA_VIDEO_TRANSCRIPT_SUMMARY =
-  "Visual summary (silent 12\u00A0s film): 0:00 Approach & local Pan fire >80% lock at 42\u00A0cm standoff; 0:05 autonomous 180° arm swing drapes the pre-spread 14×14″ fiberglass blanket while instant E-stop stays live; 0:09 Smothered dry with zero water. Continue on Talk to Pyro for safety Q&A or Connect your Pyro for live rover controls.";
+  "Visual summary (silent 12\u00A0s film): 0:00 Approach & local Fire lock >50% on elevated Logitech C925e mast; 0:05 autonomous 4WD AEGIS-DRAG pass to 1.0\u00A0ft (30.5\u00A0cm) standoff glides the passive floor-dragging 14×14″ fiberglass blanket with 0 arm motors while instant E-stop stays live; 0:09 Smothered dry with zero water. Continue on Talk to Pyro for safety Q&A or Connect your Pyro for live rover controls.";
 
 const MEDIA_GALLERY_PHASES: readonly MediaGalleryPhaseDef[] = [
   {
@@ -82,32 +82,32 @@ const MEDIA_GALLERY_PHASES: readonly MediaGalleryPhaseDef[] = [
     fallbackSeekSec: 0,
     startRatio: 0 / MEDIA_FALLBACK_DURATION_SEC,
     timeLabel: "0:00",
-    tagLabel: "1 Approach & >80%",
+    tagLabel: "1 Approach & >50%",
     partId: "ai-camera",
-    title: "Approach → Pan fire >80%",
+    title: "Approach → Fire lock >50%",
     description:
-      "Pyro rolls to 42\u00A0cm standoff as front CSI vision and HC-SR04 lock onto a pan fire >80% locally.",
-    inspectLabel: "Inspect camera in 3D",
+      "Pyro tracks the flame via elevated Logitech C925e vision and fixed HC-SR04, locking dead-straight pursuit >50% locally.",
+    inspectLabel: "Inspect Logitech C925e in 3D",
     tooltip:
-      "0:00 — Approach → Pan fire >80% locked locally at 42\u00A0cm standoff",
+      "0:00 — Approach → Fire lock >50% on local UNO Q YOLO26n vision",
     imageAlt:
-      "PyroBot 4WD approaching the cooktop and locking onto a pan fire above 80% local confidence",
+      "PyroBot 4WD approaching the cooktop and locking onto a pan fire above 50% local confidence via Logitech C925e",
   },
   {
     index: 1,
     fallbackSeekSec: 5,
     startRatio: 5 / MEDIA_FALLBACK_DURATION_SEC,
     timeLabel: "0:05",
-    tagLabel: "2 180° arm swing",
+    tagLabel: "2 AEGIS-DRAG pass",
     partId: "fire-blanket",
-    title: "180° arm swing",
+    title: "AEGIS-DRAG pass (1.0\u00A0ft)",
     description:
-      "Above 80% confidence, the straight 180° arm swings its pre-spread 14×14″ blanket straight down—instant E-stop stays ready.",
-    inspectLabel: "Inspect 180° arm in 3D",
+      "Above 50% confidence, 4WD chassis glides the passive floor-dragging 14×14″ blanket to 1.0\u00A0ft (30.5\u00A0cm) stop (0 arm motors)—instant E-stop stays ready.",
+    inspectLabel: "Inspect AEGIS-DRAG in 3D",
     tooltip:
-      "0:05 — Autonomous 180° arm swing drapes the pre-spread 14×14″ fiberglass blanket",
+      "0:05 — Passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket pass (0 arm motors)",
     imageAlt:
-      "PyroBot 4WD executing its autonomous 180° arm swing with the pre-spread 14×14-inch fiberglass fire blanket attached",
+      "PyroBot 4WD executing its passive AEGIS-DRAG floor-dragging 14×14-inch fiberglass fire blanket pass with 0 arm motors",
   },
   {
     index: 2,
@@ -121,7 +121,7 @@ const MEDIA_GALLERY_PHASES: readonly MediaGalleryPhaseDef[] = [
       "Pre-spread 14×14″ dry woven fiberglass seals oxygen cleanly with zero water while hardwired E-stop remains active.",
     inspectLabel: "Inspect chassis in 3D",
     tooltip:
-      "0:09 — Smothered dry with the pre-spread 14×14″ fiberglass blanket",
+      "0:09 — Smothered dry with the passive AEGIS-DRAG 14×14″ fiberglass blanket",
     imageAlt:
       "Pre-spread 14×14-inch dry woven fiberglass fire blanket sealing the smothered pan on a dark stainless steel cooktop",
   },
@@ -522,7 +522,7 @@ function syncActiveShortcutsList(shortcutsModal: HTMLElement | null): void {
           active = hasFilmBeats;
           const desc = row.querySelector("dd");
           if (desc) {
-            desc.textContent = "Jump beat (>80%, 180° swing, Smothered)";
+            desc.textContent = "Jump beat (>50%, AEGIS-DRAG pass, Smothered)";
           }
         } else if (keySig === "S") {
           active = hasFilmSpeed;

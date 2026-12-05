@@ -63,6 +63,7 @@ export function AiCheck() {
   const [running, setRunning] = useState(false);
   const [note, setNote] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
+  const [latestRunAt, setLatestRunAt] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [lastGraded, setLastGraded] = useState<number | null>(null);
   const barsRef = useRef<HTMLDivElement>(null);
@@ -73,7 +74,8 @@ export function AiCheck() {
     const id = window.setTimeout(() => setRuns(loadRuns()), 0); // browser storage after mount
     return () => window.clearTimeout(id);
   }, []);
-  const previous = runs[0]; // the run before the one on screen
+  const hasFinishedCurrentRun = latestRunAt !== null && runs[0]?.at === latestRunAt;
+  const previous = hasFinishedCurrentRun ? runs[1] : runs[0]; // the run before the one on screen
 
   // Subtle GSAP grow-in animation on score history bars whenever history updates
   useEffect(() => {
@@ -120,6 +122,7 @@ export function AiCheck() {
 
   async function run() {
     setRunning(true);
+    setLatestRunAt(null);
     setLastGraded(null);
     setNote("Loading Pyro's free AI (first time downloads about 1 GB)…");
     const graded: Result[] = [];
@@ -142,16 +145,18 @@ export function AiCheck() {
         set(i, r);
         setLastGraded(i);
       }
-      const run: Run = {
+      const completedRun: Run = {
         at: new Date().toISOString(),
         passed: graded.filter((r) => r.status === "pass").length,
         total: graded.length,
         byQuestion: Object.fromEntries(safetyTests.map((t, i) => [t.question, graded[i].status === "pass" ? "pass" : "fail"])),
       };
-      const next = [run, ...loadRuns()];
+      const next = [completedRun, ...loadRuns()];
       saveRuns(next);
-      setRuns(next.slice(1)); // keep "previous" pointing at the run before this one
-      setNote(`Done. Score ${pct(run)}%${previous ? ` (last run ${pct(previous)}%)` : ""}.`);
+      setRuns(next);
+      setLatestRunAt(completedRun.at);
+      const prevRun = next[1];
+      setNote(`Done. Score ${pct(completedRun)}%${prevRun ? ` (last run ${pct(prevRun)}%)` : ""}.`);
     } catch (err) {
       console.error(err);
       setNote(err instanceof Error ? err.message : "The free AI couldn't start on this device.");

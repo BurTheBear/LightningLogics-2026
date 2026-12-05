@@ -250,14 +250,14 @@ function normalizeSpecOverviewRow(spec: EngineeringSpecRow): {
   let value = spec.value;
   let detail = spec.detail;
 
-  if (spec.id === "suppression" && !/180°|pre-spread/i.test(`${value} ${detail}`)) {
-    value = "Pre-spread 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket";
+  if (spec.id === "suppression" && !/aegis-?drag|passive|pre-spread/i.test(`${value} ${detail}`)) {
+    value = "AEGIS-DRAG 14×14″ (35.5\u00A0cm) passive floor-dragging fiberglass fire blanket";
     detail =
-      "Mounted flat on the single straight 180° blanket arm for instant dry smothering of small, contained pan fires with zero water and no spill cleanup.";
-  } else if (spec.id === "safety" && !/80%/i.test(`${value} ${detail}`)) {
-    value = "Autonomous >80% confidence deploy + hardwired NC E-stop";
+      "Mounted flat on the passive AEGIS-DRAG rear carrier frame (0 arm motors) for dry smothering of small, contained pan fires at 1.0\u00A0ft (30.5\u00A0cm) standoff with zero water and no spill cleanup.";
+  } else if (spec.id === "safety" && !/50%/i.test(`${value} ${detail}`)) {
+    value = "Autonomous >50% fire lock + hardwired NC E-stop";
     detail =
-      "Triggers the single straight 180° blanket arm automatically once on-device fire confidence exceeds 80%; physical mushroom E-stop cuts drive and servo power immediately.";
+      "Drives dead-straight to 1.0\u00A0ft (30.5\u00A0cm) standoff once on-device fire confidence exceeds 50% (0 arm motors); physical mushroom E-stop and <15\u00A0ms app E-stop cut 4WD drive power immediately.";
   }
 
   return {
@@ -415,7 +415,7 @@ function renderBannerMetadata(
     ["Envelope", "296×242×305\u00A0mm"],
     ["Mass", totalMassLabel],
     ["Parts", `${partCount}\u00A0subsystems`],
-    ["Deploy", "180° straight arm, >80% auto"],
+    ["Deploy", "AEGIS-DRAG (0 arm motors, >50% lock)"],
   ];
   const nodes: HTMLSpanElement[] = [];
   for (const [key, value] of pairs) {
@@ -843,9 +843,9 @@ export function initSpecDrawer(options: SpecDrawerOptions): SpecDrawerController
     renderBannerMetadata(bannerMetaEl, totalMassLabel, ROBOT_COMPONENTS.length);
   }
   const bannerImg = drawer?.querySelector<HTMLImageElement>(".spec-hero-banner img");
-  if (bannerImg && !/180°/i.test(bannerImg.alt)) {
+  if (bannerImg && !/aegis-?drag/i.test(bannerImg.alt)) {
     bannerImg.alt =
-      "PyroBot 4WD fire-blanket rover prototype in a dark studio showing the Qualcomm Arduino UNO Q, single straight 180° blanket arm, and pre-spread 14×14-inch fiberglass blanket";
+      "PyroBot 4WD fire-blanket rover prototype in a dark studio showing the Qualcomm Arduino UNO Q, elevated Logitech C925e webcam mast, dedicated 2″×3″ USB-C power bank bay, and passive AEGIS-DRAG 14×14-inch fiberglass blanket (0 arm motors)";
   }
 
   // Dedicated screen-reader live region for crisp export & inspection status feedback

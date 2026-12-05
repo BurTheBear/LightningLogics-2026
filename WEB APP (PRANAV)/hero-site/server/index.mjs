@@ -42,6 +42,40 @@ function normalizeCameraMime(rawMime) {
   return ALLOWED_CAMERA_MIMES.has(cleaned) ? cleaned : "image/jpeg";
 }
 
+function detectCameraMime(buffer, rawMime) {
+  if (buffer && buffer.length >= 8) {
+    if (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    ) {
+      return "image/png";
+    }
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return "image/jpeg";
+    }
+    if (
+      buffer.length >= 12 &&
+      buffer[0] === 0x52 &&
+      buffer[1] === 0x49 &&
+      buffer[2] === 0x46 &&
+      buffer[3] === 0x46 &&
+      buffer[8] === 0x57 &&
+      buffer[9] === 0x45 &&
+      buffer[10] === 0x42 &&
+      buffer[11] === 0x50
+    ) {
+      return "image/webp";
+    }
+  }
+  return normalizeCameraMime(rawMime);
+}
+
 function clamp(n, min, max, fallback = min) {
   const num = Number(n);
   if (!Number.isFinite(num)) return Math.max(min, Math.min(max, fallback));
@@ -127,6 +161,8 @@ export function createPyroBackend(options = {}) {
 
   function getAllowedOrigins() {
     return new Set([
+      "http://127.0.0.1:3000",
+      "http://localhost:3000",
       "http://127.0.0.1:4173",
       "http://localhost:4173",
       "http://127.0.0.1:8787",
@@ -636,7 +672,7 @@ export function createPyroBackend(options = {}) {
 
   function handleCameraFrame(buffer, mime = "image/jpeg", meta = {}) {
     if (!buffer || buffer.length === 0 || buffer.length > MAX_FRAME_BYTES) return false;
-    const safeMime = normalizeCameraMime(mime);
+    const safeMime = detectCameraMime(buffer, mime);
     const now = Date.now();
     state.lastSeenAt = nowIso();
     state.camera.buffer = buffer;
@@ -926,11 +962,17 @@ export function createPyroBackend(options = {}) {
       return { ok: true, extinguished };
     }
 
-    if (cmd === "ignite_test" || cmd === "reload_blanket" || cmd === "reset_drag") {
+    if (
+      cmd === "ignite_test" ||
+      cmd === "reload_blanket" ||
+      cmd === "reset_drag" ||
+      cmd === "reset_passive_drag"
+    ) {
       if (state.manualStop) {
         return { ok: false, error: "Manual E-stop active. Clear E-stop first." };
       }
-      const isReset = cmd === "reload_blanket" || cmd === "reset_drag";
+      const isReset =
+        cmd === "reload_blanket" || cmd === "reset_drag" || cmd === "reset_passive_drag";
       if (isReset) {
         state.telemetry.fireActive = false;
         state.telemetry.fireExtinguished = null;
@@ -1622,8 +1664,7 @@ export function createPyroBackend(options = {}) {
         ws.isAlive = true;
         if (isBinary) {
           const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-          const isPng = buf.length > 4 && buf[0] === 0x89 && buf[1] === 0x50;
-          handleCameraFrame(buf, isPng ? "image/png" : "image/jpeg");
+          handleCameraFrame(buf, detectCameraMime(buf, "image/jpeg"));
           return;
         }
         let msg;
@@ -1729,15 +1770,30 @@ export function createPyroBackend(options = {}) {
         safeSendJson(ws, { type: "pong", t: msg.t ?? Date.now() });
         return;
       }
+      const reqId =
+        typeof msg.reqId === "string" && msg.reqId.trim()
+          ? sanitizeString(msg.reqId, 128)
+          : typeof msg.reqId === "number" && Number.isFinite(msg.reqId)
+            ? msg.reqId
+            : undefined;
       if (msg.type === "request_confirm_token") {
         const resTok = issueConfirmToken(msg.action || "deploy_blanket");
-        safeSendJson(ws, { type: "confirm_token", ...resTok });
+        safeSendJson(ws, {
+          type: "confirm_token",
+          ...resTok,
+          ...(reqId !== undefined ? { reqId } : {}),
+        });
         return;
       }
       if (msg.type === "command") {
         const result = handleOperatorCommand(msg, { fromWs: true });
         const ackCmd = sanitizeString(String(msg.cmd ?? result.cmd ?? ""), 48).toLowerCase();
-        safeSendJson(ws, { type: "command_ack", ...result, cmd: ackCmd });
+        safeSendJson(ws, {
+          type: "command_ack",
+          ...result,
+          cmd: ackCmd,
+          ...(reqId !== undefined ? { reqId } : {}),
+        });
         return;
       }
       if (msg.type === "ai_message" && typeof msg.text === "string") {

@@ -115,6 +115,7 @@ export function FireAlert({
   user,
   narrate = false,
   stacked = false,
+  recordIncident = false,
   onDone,
 }: {
   zone?: ZoneId;
@@ -124,12 +125,16 @@ export function FireAlert({
   narrate?: boolean;
   /** Photo on top instead of beside the text (for narrow columns). */
   stacked?: boolean;
+  /** Only log simulated demo fires into Sample incident history (never in Live mode). */
+  recordIncident?: boolean;
   onDone?: (outcome: AlertOutcome) => void;
 }) {
   const [stage, setStage] = useState<Stage>("alert");
   const [by, setBy] = useState("Pyro");
   const timers = useRef<number[]>([]);
   const finishedRef = useRef(false);
+  const recordIncidentRef = useRef(recordIncident);
+  const onDoneRef = useRef(onDone);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
@@ -139,6 +144,13 @@ export function FireAlert({
   const zoneLabel = lang === "es" ? ZONE_ES[zone] ?? zone : zones.find((z) => z.id === zone)?.name ?? zone;
   const t = strings(lang, zoneLabel, by);
 
+  useEffect(() => {
+    recordIncidentRef.current = recordIncident;
+  }, [recordIncident]);
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
+
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
   function finish(outcome: AlertOutcome, name: string) {
     if (finishedRef.current) return;
@@ -146,9 +158,11 @@ export function FireAlert({
     timers.current.forEach((id) => window.clearTimeout(id));
     timers.current = [];
     setStage(outcome);
-    logLiveFire(zone, outcome, name, CONFIDENCE);
+    if (recordIncidentRef.current) {
+      logLiveFire(zone, outcome, name, CONFIDENCE);
+    }
     if (narrate) speak(strings(lang, zoneLabel, name).said[outcome], speechLang(lang));
-    onDone?.(outcome);
+    onDoneRef.current?.(outcome);
   }
 
   function advance() {

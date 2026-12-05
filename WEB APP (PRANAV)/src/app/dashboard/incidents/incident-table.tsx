@@ -160,7 +160,7 @@ export function IncidentTable() {
     let active = true;
     let inFlight = false;
     const poll = async () => {
-      if (!active || inFlight) return;
+      if (!active || inFlight || (typeof document !== "undefined" && document.hidden)) return;
       inFlight = true;
       let data: UnoQLiveSnapshot | null = null;
       try {
@@ -172,17 +172,23 @@ export function IncidentTable() {
       setSnap(data);
       setCheckedOnce(true);
     };
+    const onVisibility = () => {
+      if (!document.hidden) void poll();
+    };
     void poll();
     const id = window.setInterval(() => void poll(), 2000);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [isSample]);
 
   const allRows = useMemo<RealIncidentRow[]>(() => {
     if (isSample) {
-      return sampleIncidents.map((inc, idx) => ({
+      const combined = [...liveIncidents, ...sampleIncidents];
+      return combined.map((inc, idx) => ({
         id: inc.id,
         when: `${inc.day}, ${inc.time}`,
         kind: inc.kind,
@@ -197,27 +203,9 @@ export function IncidentTable() {
             : inc.status === "Watching"
               ? "warn"
               : "neutral",
-        sortMs: sampleIncidents.length - idx,
+        sortMs: combined.length - idx,
       }));
     }
-
-    const fromLive: RealIncidentRow[] = liveIncidents.map((inc, idx) => ({
-      id: inc.id,
-      when: `${inc.day}, ${inc.time}`,
-      kind: inc.kind,
-      zone: inc.zone,
-      action: inc.action,
-      confirmedBy: inc.confirmedBy,
-      confidence: `${Math.round(inc.confidence * 100)}%`,
-      status: inc.status,
-      tone:
-        inc.status === "Resolved"
-          ? "ok"
-          : inc.status === "Watching"
-            ? "warn"
-            : "neutral",
-      sortMs: Number.MAX_SAFE_INTEGER - idx,
-    }));
 
     const unoqEvents = snap?.event_log ?? [];
     const boardZone = snap?.config.zone || "Arduino UNO Q";
@@ -250,7 +238,7 @@ export function IncidentTable() {
         .sort((a, b) => b.sortMs - a.sortMs);
     })();
 
-    return [...fromLive, ...fromUnoQ];
+    return fromUnoQ;
   }, [isSample, liveIncidents, snap]);
 
   const shown = useMemo(

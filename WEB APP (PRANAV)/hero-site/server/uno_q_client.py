@@ -170,9 +170,14 @@ class UnoQBridge:
             "batteryPct": 88,
             "batteryV": 7.95,
             "wifiRssi": -46,
+            "throttle": 0.0,
+            "steer": 0.0,
             "motorLeftPct": 0,
             "motorRightPct": 0,
             "ledBarOn": True,
+            "visionMode": "detection",
+            "palette": "ironbow",
+            "sensitivity": "medium",
             "autoDeployEnabled": True,
             "autoDeployThresholdPct": self.auto_deploy_threshold,
             "manualStop": False,
@@ -234,6 +239,8 @@ class UnoQBridge:
         self.telemetry["manualStop"] = True
         self.telemetry["status"] = "estop_latched"
         self.telemetry["deploying"] = False
+        self.telemetry["throttle"] = 0.0
+        self.telemetry["steer"] = 0.0
         self.telemetry["motorLeftPct"] = 0
         self.telemetry["motorRightPct"] = 0
 
@@ -316,6 +323,8 @@ class UnoQBridge:
             "motor_right_pct": "motorRightPct",
             "led_bar_on": "ledBarOn",
             "deploy_progress": "deployProgress",
+            "vision_mode": "visionMode",
+            "thermal_palette": "palette",
         }
         ignored_servo_keys = {
             "manualStop",
@@ -336,6 +345,8 @@ class UnoQBridge:
             "inferenceMs",
             "batteryV",
             "deployProgress",
+            "throttle",
+            "steer",
         }
         int_fields = {
             "standoffCm",
@@ -367,7 +378,7 @@ class UnoQBridge:
 
         # Protect latched E-stop from stale serial motor/status updates.
         if self.telemetry["manualStop"] or hardware_estop:
-            for protected in ("status", "motorLeftPct", "motorRightPct"):
+            for protected in ("status", "throttle", "steer", "motorLeftPct", "motorRightPct"):
                 normalized.pop(protected, None)
 
         self.telemetry.update(normalized)
@@ -429,7 +440,43 @@ class UnoQBridge:
                 await self.emit_telemetry()
                 return
 
+            if cmd == "vision_mode":
+                mode = str(msg.get("mode", "detection")).strip().lower()
+                if mode in ("rgb", "thermal", "detection"):
+                    self.telemetry["visionMode"] = mode
+                    self._write_serial({"type": "command", "cmd": "vision_mode", "mode": mode})
+                    await self.emit_telemetry()
+                return
+
+            if cmd == "thermal_palette":
+                palette = (
+                    str(msg.get("palette", "ironbow"))
+                    .strip()
+                    .lower()
+                    .replace(" ", "_")
+                    .replace("-", "_")
+                )
+                if palette in ("ironbow", "white_hot", "arctic"):
+                    self.telemetry["palette"] = palette
+                    self._write_serial(
+                        {"type": "command", "cmd": "thermal_palette", "palette": palette}
+                    )
+                    await self.emit_telemetry()
+                return
+
+            if cmd == "sensitivity":
+                level = str(msg.get("level", "medium")).strip().lower()
+                if level in ("low", "medium", "high"):
+                    self.telemetry["sensitivity"] = level
+                    self._write_serial(
+                        {"type": "command", "cmd": "sensitivity", "level": level}
+                    )
+                    await self.emit_telemetry()
+                return
+
             if self.telemetry["manualStop"]:
+                self.telemetry["throttle"] = 0.0
+                self.telemetry["steer"] = 0.0
                 self.telemetry["motorLeftPct"] = 0
                 self.telemetry["motorRightPct"] = 0
                 self.telemetry["deploying"] = False
@@ -438,6 +485,8 @@ class UnoQBridge:
 
             if cmd == "stop":
                 self._write_serial({"type": "command", "cmd": "stop"})
+                self.telemetry["throttle"] = 0.0
+                self.telemetry["steer"] = 0.0
                 self.telemetry["motorLeftPct"] = 0
                 self.telemetry["motorRightPct"] = 0
                 self.telemetry["deploying"] = False
@@ -449,6 +498,8 @@ class UnoQBridge:
                 raw_l = thr + st * 0.7
                 raw_r = thr - st * 0.7
                 peak = max(1.0, abs(raw_l), abs(raw_r))
+                self.telemetry["throttle"] = round(thr, 3)
+                self.telemetry["steer"] = round(st, 3)
                 self.telemetry["motorLeftPct"] = int(round((raw_l / peak) * lim * 100))
                 self.telemetry["motorRightPct"] = int(round((raw_r / peak) * lim * 100))
                 self._write_serial(
@@ -461,13 +512,64 @@ class UnoQBridge:
                     }
                 )
                 await self.emit_telemetry()
-            elif cmd in ("reset_drag", "reset_passive_drag"):
+            elif cmd == "deploy_blanket":
+                self._write_serial(
+                    {
+                        "type": "command",
+                        "cmd": "deploy_blanket",
+                        "autonomous": bool(msg.get("autonomous")),
+                    }
+                )
+                self.telemetry["throttle"] = 0.0
+                self.telemetry["steer"] = 0.0
+                self.telemetry["motorLeftPct"] = 0
+                self.telemetry["motorRightPct"] = 0
+                self.telemetry["deploying"] = False
+                self.telemetry["deployProgress"] = 1.0
+                self.telemetry["passiveDragReady"] = False
+                self.telemetry["blanketLoaded"] = False
+                self.telemetry["fireActive"] = False
+                self.telemetry["fireExtinguished"] = True
+                self.telemetry["confidence"] = 0.0
+                self._fire_alert_emitted = False
+                self.telemetry["status"] = "fire_smothered"
+                await self.emit_alert(
+                    "fire_smothered",
+                    "AEGIS-DRAG passive floor-dragging fire blanket pass complete — fire smothered (0 arm motors).",
+                    severity="info",
+                )
+                await self.emit_telemetry()
+            elif cmd == "ignite_test":
+                self._write_serial({"type": "command", "cmd": "ignite_test"})
+                self.telemetry["fireActive"] = True
+                self.telemetry["fireExtinguished"] = None
+                self.telemetry["blanketLoaded"] = True
+                self.telemetry["passiveDragReady"] = True
+                self.telemetry["deploying"] = False
+                self.telemetry["deployProgress"] = 0.0
+                self.telemetry["confidence"] = max(
+                    _safe_float(self.telemetry.get("confidence"), 0.0), 86.2
+                )
+                self.telemetry["peakTempC"] = max(
+                    _safe_float(self.telemetry.get("peakTempC"), 27.0), 482.0
+                )
+                self.telemetry["status"] = "fire_detected"
+                self._fire_alert_emitted = False
+                await self.evaluate_fire_telemetry()
+                await self.emit_telemetry()
+            elif cmd in ("reload_blanket", "reset_drag", "reset_passive_drag"):
+                self._write_serial({"type": "command", "cmd": "reload_blanket"})
                 self.telemetry["passiveDragReady"] = True
                 self.telemetry["blanketLoaded"] = True
                 self.telemetry["deploying"] = False
                 self.telemetry["deployProgress"] = 0.0
                 self.telemetry["fireActive"] = False
                 self.telemetry["fireExtinguished"] = None
+                self.telemetry["confidence"] = 0.0
+                self.telemetry["throttle"] = 0.0
+                self.telemetry["steer"] = 0.0
+                self.telemetry["motorLeftPct"] = 0
+                self.telemetry["motorRightPct"] = 0
                 self._fire_alert_emitted = False
                 self.telemetry["status"] = "patrolling"
                 await self.emit_telemetry()
@@ -502,6 +604,8 @@ class UnoQBridge:
 
     async def shutdown(self) -> None:
         """Stop drive motors on disconnect while preserving latched state across reconnects."""
+        self.telemetry["throttle"] = 0.0
+        self.telemetry["steer"] = 0.0
         self.telemetry["motorLeftPct"] = 0
         self.telemetry["motorRightPct"] = 0
         self.telemetry["deploying"] = False

@@ -1635,20 +1635,17 @@ export function buildWiringHarness(
   root.add(estopGroup);
 
   // =========================================================================
-  // 5. SERVO SIGNAL LEAD (Single 180° Blanket-Arm Pivot Servo `arm-shoulder-servo` -> Freenove PWM Pins)
+  // 5. 4WD DRIVE PWM TRUNK (FNK0041 Shield D3–D6 -> 4WD TT Gearmotor Manifold, 0 arm servos)
   // =========================================================================
   const servoGroup = new THREE.Group();
-  servoGroup.name = "ShoulderServoLead_Harness";
+  servoGroup.name = "DrivePwmTrunk_Harness";
 
-  // Cleanly terminates at Anchor_arm-shoulder-servo (0.008, 0.163, 0.0706) and Anchor_shield-servo-pwm (0.008, 0.0865, 0.055),
-  // routing right of the CSI flex ribbon (x > 0.0061) and forward of the 4-wire Dupont bus (z > 0.040).
   const servoWaypoints: ReadonlyArray<readonly [number, number, number]> = [
-    [0.008, 0.163, 0.0706],
-    [0.010, 0.151, 0.0735],
-    [0.012, 0.138, 0.068],
-    [0.012, 0.121, 0.062],
-    [0.0095, 0.102, 0.0575],
-    [0.008, 0.0865, 0.055],
+    [0.008, 0.0865, 0.048],
+    [0.006, 0.076, 0.036],
+    [0.002, 0.068, 0.022],
+    [-0.004, 0.064, 0.008],
+    [-0.010, 0.062, -0.008],
   ];
 
   const servoCenterline = new THREE.CatmullRomCurve3(
@@ -1658,38 +1655,28 @@ export function buildWiringHarness(
     0.5,
   );
 
-  const servoWires: Array<{ label: string; mat: THREE.Material }> = [
-    { label: "Signal", mat: mats.wireYellow },
-    { label: "Vcc", mat: mats.wireRed },
+  const drivePwmWires: Array<{ label: string; mat: THREE.Material }> = [
+    { label: "LeftPwm", mat: mats.wireYellow },
+    { label: "RightPwm", mat: mats.wireRed },
     { label: "Gnd", mat: mats.wireBlack },
   ];
 
   const servoPitch = 0.0019;
-  servoWires.forEach((wire, idx) => {
+  drivePwmWires.forEach((wire, idx) => {
     const dx = (idx - 1) * servoPitch;
     const pts = servoWaypoints.map(([x, y, z]) => new THREE.Vector3(x + dx, y, z));
     servoGroup.add(
-      createWireMesh(pts, 0.00095, wire.mat, `ShoulderServo_${wire.label}`),
+      createWireMesh(pts, 0.00095, wire.mat, `DrivePwm_${wire.label}`),
     );
   });
 
-  // Molded strain-relief grommet at the single 180° shoulder pivot servo cable exit (`arm-shoulder-servo`)
-  servoGroup.add(
-    createConnectorBox(
-      [0.0072, 0.0034, 0.0038],
-      [0.008, 0.163, 0.0706],
-      heatShrinkMat,
-      "ShoulderServo_ExitGrommet",
-    ),
-  );
-
-  // 3-pin black PWM servo header plug seated flush on Freenove shield header pins (`shield-servo-pwm`)
+  // 4WD H-bridge PWM header plug seated flush on Freenove FNK0041 shield (`shield-servo-pwm`)
   servoGroup.add(
     createConnectorBox(
       [0.0078, 0.0075, 0.0032],
-      [0.008, 0.0865, 0.055],
+      [0.008, 0.0865, 0.048],
       heatShrinkMat,
-      "ShoulderServo_PwmPlug",
+      "DrivePwm_ShieldHeaderPlug",
     ),
   );
   root.add(servoGroup);
@@ -2215,28 +2202,7 @@ export function buildWiringHarness(
         phase: 0.375,
       },
       {
-        // 5. Servo PWM (Stage 4: PWM / Power / E-Stop): Shield -> Single 180° Blanket-Arm Pivot Servo (`arm-shoulder-servo`)
-        name: "ExplodedArc_PwmServo_ShieldToBlanketArm",
-        bus: "pwm",
-        isPrimaryTelemetryArc: true,
-        baseOpacityScale: 1.0,
-        revealStart: 0.56,
-        revealEnd: 0.82,
-        fromId: "freenove-shield",
-        toId: "blanket-arm",
-        fromExactAnchorId: "shield-servo-pwm",
-        toExactAnchorId: "arm-shoulder-servo",
-        fromOffset: [0.008, 0.0025, 0.030],
-        toOffset: [0.008, -0.082, 0.0086],
-        arcColor: SIGNAL_BUS_COLORS.pwm,
-        coreColor: SIGNAL_BUS_CORE_COLORS.pwm,
-        c1Offset: [0.048, 0.062, 0.182],
-        c2Offset: [0.018, 0.056, 0.154],
-        speed: 0.56,
-        phase: 0.5,
-      },
-      {
-        // 6. NC Safety E-Stop (Stage 4: PWM / Power / E-Stop): authoritative red interlock loop
+        // 5. NC Safety E-Stop (Stage 4: PWM / Power / E-Stop): authoritative red interlock loop
         name: "ExplodedArc_NcInterlock_EStopToShield",
         bus: "estop",
         isPrimaryTelemetryArc: true,
@@ -2257,9 +2223,10 @@ export function buildWiringHarness(
         phase: 0.625,
       },
       {
-        // 7a. 4WD Drive PWM Trunk (Stage 4): Shield -> octagonal 4-way motor manifold
+        // 6a. 4WD Drive PWM Trunk (Stage 4): Shield -> octagonal 4-way motor manifold (0 arm servos)
         name: "ExplodedArc_PwmDrive_ShieldToMotorHub",
         bus: "pwm",
+        isPrimaryTelemetryArc: true,
         endpointMode: "motor-trunk",
         hideEndNode: true,
         baseOpacityScale: 0.94,

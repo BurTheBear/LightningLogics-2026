@@ -138,6 +138,16 @@ let defaultTunnelSynced = false;
 let queryParamApplied = false;
 let memorySavedUnoQUrl: string | null = null;
 
+const SNAPSHOT_TTL_MS = 900;
+const DISCOVERY_COOLDOWN_MS = 15_000;
+
+let cachedSnapshot: UnoQLiveSnapshot | null = null;
+let cachedSnapshotAt = 0;
+let cachedSnapshotUrl = "";
+let inFlightSnapshot: Promise<UnoQLiveSnapshot | null> | null = null;
+let inFlightDiscovery: Promise<{ url: string; snapshot: UnoQLiveSnapshot } | null> | null = null;
+let lastDiscoveryAt = 0;
+
 export function subscribeUnoQUrl(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   window.addEventListener("storage", onChange);
@@ -202,7 +212,12 @@ export function saveUnoQUrl(url: string): string {
       // storage blocked/full: keep clean URL in memorySavedUnoQUrl
     }
     stripUnoQQueryParam();
+    cachedSnapshot = null;
+    cachedSnapshotAt = 0;
+    cachedSnapshotUrl = "";
     if (prev !== clean) {
+      inFlightSnapshot = null;
+      lastDiscoveryAt = 0;
       window.dispatchEvent(new Event(UNOQ_URL_CHANGE_EVENT));
     }
   }
@@ -228,7 +243,7 @@ export function getSavedUnoQUrl(): string {
       const params = new URLSearchParams(window.location.search);
       const qp = params.get("unoq");
       if (qp && qp.trim()) {
-        return qp.trim().replace(/\/+$/, "");
+        return sanitizeForPage(qp);
       }
     }
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY);
@@ -322,68 +337,89 @@ async function discoverUnoQWithSnapshot(
   timeoutMs = 3500,
 ): Promise<{ url: string; snapshot: UnoQLiveSnapshot } | null> {
   if (typeof window === "undefined") return null;
-  syncUnoQDefaultTunnelOnce();
-  const isHttpsPage = window.location.protocol === "https:";
-  const saved = getSavedUnoQUrl();
-  const envUrl = DEFAULT_UNOQ_URL.replace(/\/+$/, "");
-  // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race saved + LAN + tunnel + USB.
-  const rawList = isHttpsPage
-    ? [saved, PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"]
-    : [saved, LAN_UNOQ_URL, "http://q.local:7000", PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"];
-
-  const candidates = Array.from(
-    new Set(
-      rawList.filter((u) => {
-        if (!u) return false;
-        if (isHttpsPage && u.startsWith("http://") && !u.includes("127.0.0.1") && !u.includes("localhost")) {
-          return false;
-        }
-        return true;
-      }),
-    ),
-  );
-  if (candidates.length === 0) return null;
-
-  type ProbeResult = { index: number; url: string; snapshot: UnoQLiveSnapshot; local: boolean };
-  const controllers = candidates.map(() => new AbortController());
-  const settledFlags = candidates.map(() => false);
-
-  const probes: Promise<ProbeResult>[] = candidates.map((url, index) => {
-    const local = isLocalCandidateUrl(url);
-    return probeUnoQEndpoint(url, timeoutMs, controllers[index].signal).then((snapshot) => {
-      settledFlags[index] = true;
-      if (!snapshot) throw new Error("unreachable");
-      return { index, url, snapshot, local };
-    });
-  });
-
-  try {
-    let winner = await Promise.any(probes);
-
-    // If a tunnel beat LAN/USB on an HTTP page while local probes are still in flight, give local probes 200ms to win
-    if (!isHttpsPage && !winner.local) {
-      const pendingLocal = probes.filter((_, i) => isLocalCandidateUrl(candidates[i]) && !settledFlags[i]);
-      if (pendingLocal.length > 0) {
-        let graceTimer = 0;
-        const localWinner = await Promise.race<ProbeResult | null>([
-          Promise.any(pendingLocal).catch(() => null),
-          new Promise<null>((resolve) => {
-            graceTimer = window.setTimeout(() => resolve(null), 200);
-          }),
-        ]);
-        if (graceTimer) window.clearTimeout(graceTimer);
-        if (localWinner) winner = localWinner;
-      }
-    }
-
-    controllers.forEach((c, i) => {
-      if (i !== winner.index) c.abort();
-    });
-    const savedUrl = saveUnoQUrl(winner.url);
-    return { url: savedUrl, snapshot: winner.snapshot };
-  } catch {
-    controllers.forEach((c) => c.abort());
+  if (inFlightDiscovery) return inFlightDiscovery;
+  const now = Date.now();
+  if (lastDiscoveryAt > 0 && now - lastDiscoveryAt < DISCOVERY_COOLDOWN_MS) {
     return null;
+  }
+  lastDiscoveryAt = now;
+
+  const run = (async (): Promise<{ url: string; snapshot: UnoQLiveSnapshot } | null> => {
+    syncUnoQDefaultTunnelOnce();
+    const isHttpsPage = window.location.protocol === "https:";
+    const saved = getSavedUnoQUrl();
+    const envUrl = DEFAULT_UNOQ_URL.replace(/\/+$/, "");
+    // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race saved + LAN + tunnel + USB.
+    const rawList = isHttpsPage
+      ? [saved, PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"]
+      : [saved, LAN_UNOQ_URL, "http://q.local:7000", PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"];
+
+    const candidates = Array.from(
+      new Set(
+        rawList.filter((u) => {
+          if (!u) return false;
+          if (isHttpsPage && u.startsWith("http://") && !u.includes("127.0.0.1") && !u.includes("localhost")) {
+            return false;
+          }
+          return true;
+        }),
+      ),
+    );
+    if (candidates.length === 0) return null;
+
+    type ProbeResult = { index: number; url: string; snapshot: UnoQLiveSnapshot; local: boolean };
+    const controllers = candidates.map(() => new AbortController());
+    const settledFlags = candidates.map(() => false);
+
+    const probes: Promise<ProbeResult>[] = candidates.map((url, index) => {
+      const local = isLocalCandidateUrl(url);
+      return probeUnoQEndpoint(url, timeoutMs, controllers[index].signal).then((snapshot) => {
+        settledFlags[index] = true;
+        if (!snapshot) throw new Error("unreachable");
+        return { index, url, snapshot, local };
+      });
+    });
+
+    try {
+      let winner = await Promise.any(probes);
+
+      // If a tunnel beat LAN/USB on an HTTP page while local probes are still in flight, give local probes 200ms to win
+      if (!isHttpsPage && !winner.local) {
+        const pendingLocal = probes.filter((_, i) => isLocalCandidateUrl(candidates[i]) && !settledFlags[i]);
+        if (pendingLocal.length > 0) {
+          let graceTimer = 0;
+          const localWinner = await Promise.race<ProbeResult | null>([
+            Promise.any(pendingLocal).catch(() => null),
+            new Promise<null>((resolve) => {
+              graceTimer = window.setTimeout(() => resolve(null), 200);
+            }),
+          ]);
+          if (graceTimer) window.clearTimeout(graceTimer);
+          if (localWinner) winner = localWinner;
+        }
+      }
+
+      controllers.forEach((c, i) => {
+        if (i !== winner.index) c.abort();
+      });
+      const savedUrl = saveUnoQUrl(winner.url);
+      cachedSnapshot = winner.snapshot;
+      cachedSnapshotAt = Date.now();
+      cachedSnapshotUrl = savedUrl;
+      return { url: savedUrl, snapshot: winner.snapshot };
+    } catch {
+      controllers.forEach((c) => c.abort());
+      return null;
+    }
+  })();
+
+  inFlightDiscovery = run;
+  try {
+    return await run;
+  } finally {
+    if (inFlightDiscovery === run) {
+      inFlightDiscovery = null;
+    }
   }
 }
 
@@ -396,10 +432,45 @@ export async function discoverUnoQUrl(timeoutMs = 3500): Promise<string | null> 
 export async function fetchUnoQSnapshot(timeoutMs = 3500): Promise<UnoQLiveSnapshot | null> {
   if (typeof window === "undefined") return null;
   syncUnoQDefaultTunnelOnce();
-  const primary = await probeUnoQEndpoint(getSavedUnoQUrl(), timeoutMs);
-  if (primary) return primary;
-  const discovered = await discoverUnoQWithSnapshot(timeoutMs);
-  return discovered ? discovered.snapshot : null;
+  const currentUrl = getSavedUnoQUrl();
+  if (cachedSnapshotUrl === currentUrl && Date.now() - cachedSnapshotAt < SNAPSHOT_TTL_MS) {
+    return cachedSnapshot;
+  }
+  if (inFlightSnapshot) {
+    return inFlightSnapshot;
+  }
+
+  const run = (async (): Promise<UnoQLiveSnapshot | null> => {
+    const primaryUrl = getSavedUnoQUrl();
+    const primary = await probeUnoQEndpoint(primaryUrl, timeoutMs);
+    if (primary) {
+      if (getSavedUnoQUrl() === primaryUrl) {
+        cachedSnapshot = primary;
+        cachedSnapshotAt = Date.now();
+        cachedSnapshotUrl = primaryUrl;
+      }
+      return primary;
+    }
+    const discovered = await discoverUnoQWithSnapshot(timeoutMs);
+    if (discovered) {
+      return discovered.snapshot;
+    }
+    if (getSavedUnoQUrl() === primaryUrl) {
+      cachedSnapshot = null;
+      cachedSnapshotAt = Date.now();
+      cachedSnapshotUrl = primaryUrl;
+    }
+    return null;
+  })();
+
+  inFlightSnapshot = run;
+  try {
+    return await run;
+  } finally {
+    if (inFlightSnapshot === run) {
+      inFlightSnapshot = null;
+    }
+  }
 }
 
 const INFORMATIONAL_QUESTION =
@@ -639,6 +710,7 @@ export async function postUnoQCommand(
       const err = typeof data.error === "string" ? data.error : "Command rejected by Arduino UNO Q";
       return { ok: false, status: res.status, error: err, data };
     }
+    cachedSnapshotAt = 0;
     return { ok: true, status: res.status, data: data ?? undefined };
   } catch {
     window.clearTimeout(tid);

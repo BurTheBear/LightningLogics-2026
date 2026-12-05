@@ -28,9 +28,9 @@ export interface SimCameraState {
   steer: number; // -1..1
   fireActive: boolean;
   blanketLoaded: boolean;
-  deployProgress: number; // 0..1 (0 = stowed upright, 0..0.58 = 180° arm swing down, 0.45..1 = blanket drape & smother)
+  deployProgress: number; // 0..1 (0 = passive sled stowed, 0..0.58 = AEGIS-DRAG passive floor glide, 0.45..1 = blanket drape & smother)
   peakTempC: number;
-  armAngleDeg: number; // 0..180
+  armAngleDeg: number; // Kept at 0 (AEGIS-DRAG passive blanket uses 0 arm motors)
   ledBarOn: boolean;
   visionMode: "rgb" | "thermal" | "detection";
   palette: "ironbow" | "white_hot" | "arctic";
@@ -89,17 +89,13 @@ const BLANKET_HANDOFF_END = 0.57;
 const BLANKET_TOUCHDOWN_THRESHOLD = 0.58;
 const COOKTOP_DRAPE_HANDOFF_MIN = 0.46;
 
-// Single straight 180° pivoting boom arm + front T-spreader rail kinematics (world space)
-// Seated T-spreader bar at y = 0.0815 m places the 3.6 mm pre-spread fiberglass blanket underside
-// at y = 0.0749 m — flush rim contact with the rolled stainless skillet rim (SKILLET_RIM_Y = 0.0748 m).
-const ARM_PIVOT_OFFSET_Y = 0.03;
-const ARM_PIVOT_OFFSET_Z = 0.125;
+// AEGIS-DRAG passive rear blanket sled kinematics (world space, 0 arm motors)
+// Low-profile floor-drag carrier glides the pre-spread fiberglass blanket smoothly to the skillet rim
+// (y = 0.0815 m places the 3.6 mm blanket underside flush with SKILLET_RIM_Y = 0.0748 m).
+const ARM_PIVOT_OFFSET_Y = -0.148;
+const ARM_PIVOT_OFFSET_Z = -0.04;
 const ARM_REST_TARGET_Y = 0.0815;
 const ARM_REST_SETTLE_DROP = 0.0012;
-const ARM_DEFAULT_PIVOT_Z = 0.04 + ARM_PIVOT_OFFSET_Z; // 0.165 m at default 42 cm standoff
-const ARM_DEFAULT_DZ = SKILLET_WORLD_Z - ARM_DEFAULT_PIVOT_Z; // 0.295 m
-const ARM_DEFAULT_DY = ARM_REST_TARGET_Y - (CAMERA_BASE_Y + ARM_PIVOT_OFFSET_Y); // -0.1835 m
-const ARM_BOOM_LENGTH = Math.hypot(ARM_DEFAULT_DZ, ARM_DEFAULT_DY); // 0.3474 m
 const ATTACHED_BLANKET_SIZE = 0.266; // Exact match to fireEffect.ts 14×14″ EN 1869 fiberglass blanket
 
 // ---------------------------------------------------------------------------
@@ -427,15 +423,15 @@ function createKitchenShellRig(brushedNormalTex: THREE.Texture): KitchenShellRig
 }
 
 // ---------------------------------------------------------------------------
-// Single Straight 180° Pivoting Boom Arm + Front T-Spreader Rail + Pre-Spread
-// EN 1869 Fiberglass Fire Blanket (anchored at rover front/upper pivot)
+// AEGIS-DRAG Passive Low-Profile Floor-Dragging Blanket Sled + Pre-Spread
+// EN 1869 Fiberglass Fire Blanket (0 arm motors, zero overhead boom swing)
 // ---------------------------------------------------------------------------
 interface StraightArmUpdateParams {
   pivotX: number;
   pivotY: number;
   pivotZ: number;
   chassisRoll: number;
-  armSwing: number; // 0 = stowed 180° upright/back, 1 = flush rim contact over skillet center
+  armSwing: number; // 0 = passive sled stowed clear behind rover, 1 = seated over skillet rim
   deployProgress: number; // 0..1
   fireIntensity: number; // 0..1.25 live flame intensity for rail firelight bounce
   blanketLoaded: boolean;
@@ -452,8 +448,6 @@ interface StraightArmRig {
 
 function createPreSpreadBlanketGeometry(size: number): THREE.PlaneGeometry {
   const geo = new THREE.PlaneGeometry(size, size, 14, 14);
-  // Orient flat in XZ plane with front +Y normal, u running screen-left (+X) -> screen-right (-X),
-  // and v=0 ("PYRO · 14×14″ EN 1869" stitched badge edge) facing toward the POV camera (-Z).
   geo.rotateX(-Math.PI * 0.5);
   geo.rotateY(Math.PI);
 
@@ -486,80 +480,32 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
     return mat;
   };
 
-  // Dedicated CNC arm materials so warm firelight bounce on the descending rails
-  // never mutates fireCooktop's shared cooktop materials.
-  const armAluminumMat = trackMat(
+  const sledAluminumMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: "#eef4fa",
+      color: "#d8e1ec",
       emissive: new THREE.Color("#ff6e1a"),
       emissiveIntensity: 0,
-      metalness: 0.94,
-      roughness: 0.16,
+      metalness: 0.92,
+      roughness: 0.2,
       normalMap: texSet.brushedNormal,
       normalScale: new THREE.Vector2(0.12, 0.34),
-      envMapIntensity: 1.68,
+      envMapIntensity: 1.55,
     }),
   );
 
-  // Polished chamfered bevel edge rails along boom & T-spreader catch sharp orange firelight streaks
-  const armChamferRailMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: "#f7fbff",
-      emissive: new THREE.Color("#ff8428"),
-      emissiveIntensity: 0,
-      metalness: 0.97,
-      roughness: 0.095,
-      envMapIntensity: 1.98,
-    }),
-  );
-
-  // Underside machined soffit rails directly facing the upward flame plume
-  const armUnderBounceMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: "#f3f8fd",
-      emissive: new THREE.Color("#ff6212"),
-      emissiveIntensity: 0,
-      metalness: 0.95,
-      roughness: 0.12,
-      envMapIntensity: 1.78,
-    }),
-  );
-
-  const armDarkAnodizedMat = trackMat(
+  const sledDarkAnodizedMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: "#2a384c",
       emissive: new THREE.Color("#c94a0c"),
       emissiveIntensity: 0,
       metalness: 0.89,
-      roughness: 0.21,
+      roughness: 0.22,
       normalMap: texSet.brushedNormal,
       normalScale: new THREE.Vector2(0.13, 0.3),
-      envMapIntensity: 1.48,
+      envMapIntensity: 1.42,
     }),
   );
 
-  const accentOrangeMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: "#d9561a",
-      emissive: new THREE.Color("#ff6e1a"),
-      emissiveIntensity: 0,
-      metalness: 0.5,
-      roughness: 0.3,
-      envMapIntensity: 1.05,
-    }),
-  );
-
-  const fastenerSteelMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: "#dce4ee",
-      metalness: 0.96,
-      roughness: 0.14,
-      envMapIntensity: 1.65,
-    }),
-  );
-
-  // Dedicated fiberglass blanket material for the arm-mounted pre-spread sheet so handoff opacity
-  // transitions never alter fireCooktop's opaque Verlet cloth material or cause z-fighting
   const attachedBlanketMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: "#dad2c2",
@@ -582,7 +528,6 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
     }),
   );
 
-  // Woven crimson nylon corner pull-tabs + lock-stitch bar-tacks
   const crimsonTabMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: "#c41b1e",
@@ -605,181 +550,40 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
   );
 
   const root = new THREE.Group();
-  root.name = "Rover_StraightArm_PivotBase";
+  root.name = "Rover_AegisDrag_PassiveSled";
+  root.visible = false;
 
-  // 1. Stationary rover upper-front pivot stanchion & anodized CNC servo clevis
-  const browRailMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.132, 0.012, 0.022, 2, 0.0028)),
-    armDarkAnodizedMat,
-  );
-  browRailMesh.position.set(0, 0.009, -0.006);
-  root.add(browRailMesh);
+  // 1. Low-profile passive rear AEGIS-DRAG aluminum floor-drag sled rails & spreader bar (zero servos)
+  const sledFrameGroup = new THREE.Group();
+  sledFrameGroup.name = "Rover_AegisDrag_CarrierFrame";
+  root.add(sledFrameGroup);
 
-  const clevisEarGeo = trackGeo(new RoundedBoxGeometry(0.011, 0.026, 0.028, 2, 0.0024));
-  for (const side of [-1, 1] as const) {
-    const ear = new THREE.Mesh(clevisEarGeo, armDarkAnodizedMat);
-    ear.position.set(side * 0.022, 0.002, 0);
-    root.add(ear);
-  }
-
-  const axleBarrelMesh = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.0082, 0.0082, 0.062, 18)),
-    armAluminumMat,
-  );
-  axleBarrelMesh.rotation.z = Math.PI * 0.5;
-  root.add(axleBarrelMesh);
-
-  const bearingRingGeo = trackGeo(new THREE.CylinderGeometry(0.0098, 0.0098, 0.0045, 18));
-  for (const side of [-1, 1] as const) {
-    const ring = new THREE.Mesh(bearingRingGeo, accentOrangeMat);
-    ring.rotation.z = Math.PI * 0.5;
-    ring.position.set(side * 0.029, 0, 0);
-    root.add(ring);
-  }
-
-  // 2. Rotating Single Straight 180° Pivoting Brushed-Aluminum Boom Arm
-  const armSwingGroup = new THREE.Group();
-  armSwingGroup.name = "Rover_StraightArm_Boom180";
-  root.add(armSwingGroup);
-
-  const hubYokeMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.028, 0.026, 0.022, 2, 0.0038)),
-    armAluminumMat,
-  );
-  hubYokeMesh.position.set(0, 0.006, 0);
-  armSwingGroup.add(hubYokeMesh);
-
-  // Separately scalable straight shaft group keeps T-spreader & blanket at exact 1:1 proportions
-  const boomShaftGroup = new THREE.Group();
-  boomShaftGroup.name = "Rover_StraightArm_BoomShaft";
-  armSwingGroup.add(boomShaftGroup);
-
-  // Main straight machined 6061-T6 aluminum boom spar
-  const mainBoomMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.022, ARM_BOOM_LENGTH, 0.0115, 2, 0.0024)),
-    armAluminumMat,
-  );
-  mainBoomMesh.position.set(0, ARM_BOOM_LENGTH * 0.5, 0);
-  boomShaftGroup.add(mainBoomMesh);
-
-  // Dark anodized longitudinal weight-relief channel + twin gleaming polished chamfer rails
-  const reliefSpineMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.008, ARM_BOOM_LENGTH * 0.76, 0.0124, 2, 0.0012)),
-    armDarkAnodizedMat,
-  );
-  reliefSpineMesh.position.set(0, ARM_BOOM_LENGTH * 0.49, 0);
-  boomShaftGroup.add(reliefSpineMesh);
-
-  // Twin high-polish chamfered outer aluminum rails catching rich firelight highlights during descent
-  const bevelRailGeo = trackGeo(
-    new RoundedBoxGeometry(0.0038, ARM_BOOM_LENGTH * 0.88, 0.0132, 2, 0.0009),
-  );
-  for (const side of [-1, 1] as const) {
-    const rail = new THREE.Mesh(bevelRailGeo, armChamferRailMat);
-    rail.position.set(side * 0.0104, ARM_BOOM_LENGTH * 0.495, 0);
-    boomShaftGroup.add(rail);
-  }
-
-  // Underside machined firelight-bounce rail strip (local -Z faces downward toward skillet during sweep)
-  const boomUnderRailMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.0175, ARM_BOOM_LENGTH * 0.84, 0.0024, 2, 0.0007)),
-    armUnderBounceMat,
-  );
-  boomUnderRailMesh.position.set(0, ARM_BOOM_LENGTH * 0.5, -0.0056);
-  boomShaftGroup.add(boomUnderRailMesh);
-
-  // Orange anodized torque calibration collar + mid-span dark anodized cable clamp collars + M3 bolts
-  const torqueBandMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.024, 0.006, 0.0142, 2, 0.0012)),
-    accentOrangeMat,
-  );
-  torqueBandMesh.position.set(0, 0.044, 0);
-  boomShaftGroup.add(torqueBandMesh);
-
-  const clampCollarGeo = trackGeo(new RoundedBoxGeometry(0.025, 0.009, 0.0148, 2, 0.0016));
-  const m3BoltGeo = trackGeo(new THREE.CylinderGeometry(0.0016, 0.0016, 0.016, 10));
-  for (const yPos of [0.118, 0.232]) {
-    const clamp = new THREE.Mesh(clampCollarGeo, armDarkAnodizedMat);
-    clamp.position.set(0, yPos, 0);
-    boomShaftGroup.add(clamp);
-
-    for (const side of [-1, 1] as const) {
-      const bolt = new THREE.Mesh(m3BoltGeo, fastenerSteelMat);
-      bolt.rotation.x = Math.PI * 0.5;
-      bolt.position.set(side * 0.0076, yPos, 0);
-      boomShaftGroup.add(bolt);
-    }
-  }
-
-  // 3. Front T-Spreader Rail (clean perpendicular brushed-aluminum crossbar at boom tip)
-  const tSpreaderGroup = new THREE.Group();
-  tSpreaderGroup.name = "Rover_StraightArm_TSpreader";
-  tSpreaderGroup.position.set(0, ARM_BOOM_LENGTH, 0);
-  armSwingGroup.add(tSpreaderGroup);
-
-  const tGussetMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.044, 0.014, 0.022, 2, 0.0025)),
-    armDarkAnodizedMat,
-  );
-  tSpreaderGroup.add(tGussetMesh);
-
-  const tReleaseBandMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.032, 0.004, 0.0235, 2, 0.0008)),
-    accentOrangeMat,
-  );
-  tReleaseBandMesh.position.set(0, 0.0036, 0);
-  tSpreaderGroup.add(tReleaseBandMesh);
-
-  // Wide front brushed-aluminum T-spreader crossbar spanning the full 14×14″ blanket width
   const spreaderBarMesh = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.278, 0.0095, 0.0115, 2, 0.0025)),
-    armAluminumMat,
+    trackGeo(new RoundedBoxGeometry(0.272, 0.0068, 0.0105, 2, 0.0018)),
+    sledAluminumMat,
   );
-  tSpreaderGroup.add(spreaderBarMesh);
+  spreaderBarMesh.position.set(0, 0.0034, -ATTACHED_BLANKET_SIZE * 0.46);
+  sledFrameGroup.add(spreaderBarMesh);
 
-  // Polished chamfered front/rear specular rails & underside firelight-bounce strip on T-spreader
-  const spreaderChamferGeo = trackGeo(new RoundedBoxGeometry(0.272, 0.0026, 0.0028, 2, 0.0007));
-  for (const sz of [-1, 1] as const) {
-    const edgeRail = new THREE.Mesh(spreaderChamferGeo, armChamferRailMat);
-    edgeRail.position.set(0, 0.0028, sz * 0.0054);
-    tSpreaderGroup.add(edgeRail);
-  }
-  const spreaderUnderRail = new THREE.Mesh(
-    trackGeo(new RoundedBoxGeometry(0.268, 0.0022, 0.0095, 2, 0.0006)),
-    armUnderBounceMat,
-  );
-  spreaderUnderRail.position.set(0, -0.0044, 0);
-  tSpreaderGroup.add(spreaderUnderRail);
-
-  const endCapGeo = trackGeo(new RoundedBoxGeometry(0.009, 0.0112, 0.0128, 2, 0.002));
+  const skidRailGeo = trackGeo(new RoundedBoxGeometry(0.0075, 0.0052, 0.145, 2, 0.0014));
   for (const side of [-1, 1] as const) {
-    const cap = new THREE.Mesh(endCapGeo, armDarkAnodizedMat);
-    cap.position.set(side * 0.141, 0, 0);
-    tSpreaderGroup.add(cap);
+    const skid = new THREE.Mesh(skidRailGeo, sledDarkAnodizedMat);
+    skid.position.set(side * 0.128, 0.0022, -ATTACHED_BLANKET_SIZE * 0.46 - 0.068);
+    sledFrameGroup.add(skid);
   }
 
-  // Twin brushed-aluminum CNC diagonal gusset cheeks joining boom to T-spreader bar
-  const cheekGeo = trackGeo(new RoundedBoxGeometry(0.025, 0.0056, 0.0185, 2, 0.0012));
-  for (const side of [-1, 1] as const) {
-    const cheek = new THREE.Mesh(cheekGeo, armChamferRailMat);
-    cheek.position.set(side * 0.028, 0.001, -0.009);
-    cheek.rotation.y = side * 0.42;
-    tSpreaderGroup.add(cheek);
+  const clipGeo = trackGeo(new RoundedBoxGeometry(0.012, 0.005, 0.013, 2, 0.0012));
+  for (const xPos of [-0.112, -0.042, 0.042, 0.112]) {
+    const clip = new THREE.Mesh(clipGeo, sledDarkAnodizedMat);
+    clip.position.set(xPos, 0.0042, -ATTACHED_BLANKET_SIZE * 0.46);
+    sledFrameGroup.add(clip);
   }
 
-  // 4 low-profile magnetic quick-release blanket retention clips across the T-spreader rail
-  const clipGeo = trackGeo(new RoundedBoxGeometry(0.012, 0.0066, 0.015, 2, 0.0015));
-  for (const xPos of [-0.118, -0.046, 0.046, 0.118]) {
-    const clip = new THREE.Mesh(clipGeo, armDarkAnodizedMat);
-    clip.position.set(xPos, -0.003, 0.001);
-    tSpreaderGroup.add(clip);
-  }
-
-  // 4. Pre-Spread Woven Fiberglass Fire Blanket (PYRO · 14×14″ EN 1869 + stitched border + 4 crimson corner tabs)
+  // 2. Pre-Spread Woven Fiberglass Fire Blanket (PYRO · 14×14″ EN 1869 + 4 crimson corner tabs)
   const attachedBlanketGroup = new THREE.Group();
-  attachedBlanketGroup.name = "Rover_StraightArm_PreSpreadBlanket";
-  attachedBlanketGroup.position.set(0, -0.0048, 0);
-  tSpreaderGroup.add(attachedBlanketGroup);
+  attachedBlanketGroup.name = "Rover_AegisDrag_PreSpreadBlanket";
+  attachedBlanketGroup.position.set(0, 0.0015, 0);
+  root.add(attachedBlanketGroup);
 
   const blanketSheetMesh = new THREE.Mesh(
     trackGeo(createPreSpreadBlanketGeometry(ATTACHED_BLANKET_SIZE)),
@@ -787,18 +591,17 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
   );
   attachedBlanketGroup.add(blanketSheetMesh);
 
-  // 4 stitched crimson nylon corner pull-tabs anchored cleanly at all 4 corners of the spread blanket
   const cornerTabGeo = trackGeo(new RoundedBoxGeometry(0.021, 0.0022, 0.036, 2, 0.0008));
   const barTackGeo = trackGeo(new RoundedBoxGeometry(0.015, 0.0028, 0.0036, 1, 0.0005));
   const cornerOffset = ATTACHED_BLANKET_SIZE * 0.5 - 0.009;
   for (const sx of [-1, 1] as const) {
     for (const sz of [-1, 1] as const) {
       const tabPivot = new THREE.Group();
-      tabPivot.position.set(sx * cornerOffset, -0.0105, sz * cornerOffset);
-      tabPivot.rotation.set(sz * 0.32, Math.atan2(sx, sz) * 0.25, -sx * 0.2);
+      tabPivot.position.set(sx * cornerOffset, -0.0045, sz * cornerOffset);
+      tabPivot.rotation.set(sz * 0.18, Math.atan2(sx, sz) * 0.25, -sx * 0.14);
 
       const tabMesh = new THREE.Mesh(cornerTabGeo, crimsonTabMat);
-      tabMesh.position.set(0, -0.003, sz * 0.013);
+      tabMesh.position.set(0, -0.002, sz * 0.013);
       tabPivot.add(tabMesh);
 
       const tackMesh = new THREE.Mesh(barTackGeo, stitchThreadMat);
@@ -812,7 +615,6 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
   const update = (params: StraightArmUpdateParams): void => {
     const {
       pivotX,
-      pivotY,
       pivotZ,
       chassisRoll,
       armSwing,
@@ -824,73 +626,46 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
       reducedMotion,
     } = params;
 
-    const clampedSwing = THREE.MathUtils.clamp(armSwing, 0, 1);
+    const glide = THREE.MathUtils.clamp(armSwing, 0, 1);
 
-    // Live skillet-center vector guarantees flush center contact at (0, SKILLET_RIM_Y, 0.46)
-    // across default 42 cm standoff as well as steered or driven rover offsets
-    const postTouchSettle = THREE.MathUtils.smoothstep(deployProgress, BLANKET_TOUCHDOWN_THRESHOLD, 0.78);
-    const targetRestY = ARM_REST_TARGET_Y - postTouchSettle * ARM_REST_SETTLE_DROP;
-    const targetDx = -pivotX;
-    const targetDz = Math.max(0.11, SKILLET_WORLD_Z - pivotZ);
-    const targetDy = targetRestY - pivotY;
-    const horizDist = Math.hypot(targetDx, targetDz);
+    // Keep passive rear blanket sled cleanly tucked out of the forward POV until active AEGIS-DRAG pass
+    if (glide <= 0.015 && deployProgress <= 0.015) {
+      root.visible = false;
+      return;
+    }
 
-    const deployedAngle = Math.atan2(horizDist, targetDy);
-    const stowedAngle = deployedAngle - Math.PI; // Exact 180° straight sweep
-    const armAngle = THREE.MathUtils.lerp(stowedAngle, deployedAngle, clampedSwing);
-
-    const yawAlignWeight = THREE.MathUtils.smoothstep(clampedSwing, 0.14, 0.72);
-    const targetYaw = THREE.MathUtils.clamp(Math.atan2(targetDx, targetDz), -0.34, 0.34);
-
-    const reachBlend = THREE.MathUtils.smoothstep(clampedSwing, 0.0, 0.36);
-    const desiredReachScale = THREE.MathUtils.clamp(
-      Math.hypot(horizDist, targetDy) / ARM_BOOM_LENGTH,
+    const postTouchSettle = THREE.MathUtils.smoothstep(
+      deployProgress,
+      BLANKET_TOUCHDOWN_THRESHOLD,
       0.78,
-      1.32,
     );
-    const reachScale = THREE.MathUtils.lerp(1.0, desiredReachScale, reachBlend);
+    const targetRestY = ARM_REST_TARGET_Y - postTouchSettle * ARM_REST_SETTLE_DROP;
+    const startZ = Math.min(SKILLET_WORLD_Z - 0.26, pivotZ + 0.04);
+    const sledX = THREE.MathUtils.lerp(pivotX * 0.55, 0, THREE.MathUtils.smoothstep(glide, 0.12, 0.85));
+    const sledZ = THREE.MathUtils.lerp(startZ, SKILLET_WORLD_Z, glide);
+    const sledY = THREE.MathUtils.lerp(ARM_REST_TARGET_Y + 0.018, targetRestY, glide);
 
-    root.position.set(pivotX, pivotY, pivotZ);
-    root.rotation.set(0, targetYaw * yawAlignWeight, chassisRoll * 0.45);
-    armSwingGroup.rotation.x = armAngle;
-    boomShaftGroup.scale.set(1, reachScale, 1);
-    tSpreaderGroup.position.set(0, ARM_BOOM_LENGTH * reachScale, 0);
+    root.visible = true;
+    root.position.set(sledX, sledY, sledZ);
+    root.rotation.set(0, 0, chassisRoll * 0.25 * (1 - glide));
 
-    // Keep T-spreader & pre-spread blanket taut along the straight boom during the upper arc,
-    // then level cleanly horizontal right before flush skillet rim touchdown
-    const levelBlend = THREE.MathUtils.smoothstep(clampedSwing, 0.64, 0.985);
-    const targetSpreaderRx = THREE.MathUtils.lerp(-Math.PI * 0.5, -deployedAngle, levelBlend);
-    // Subtle aerodynamic air-resistance flutter during mid-sweep, damped to 0 before rim contact
-    const swingMidMask = Math.sin(clampedSwing * Math.PI) * (1 - THREE.MathUtils.smoothstep(clampedSwing, 0.86, 0.98));
-    const aeroTrail =
-      !reducedMotion && swingMidMask > 0.03
-        ? Math.sin(elapsedSec * 16.5) * 0.018 * swingMidMask
-        : 0;
-    tSpreaderGroup.rotation.x = targetSpreaderRx + aeroTrail;
-
-    // Rich physically grounded firelight bounce on the descending brushed-aluminum rails & underside
-    const inFrameExposure = THREE.MathUtils.smoothstep(clampedSwing, 0.28, 0.86);
-    const flameQuench = 1 - THREE.MathUtils.smoothstep(deployProgress, 0.54, 0.90);
+    const inFrameExposure = THREE.MathUtils.smoothstep(glide, 0.18, 0.86);
+    const flameQuench = 1 - THREE.MathUtils.smoothstep(deployProgress, 0.54, 0.9);
     const flicker = reducedMotion
       ? 1.0
       : 0.88 + 0.075 * Math.sin(elapsedSec * 15.7) + 0.045 * Math.cos(elapsedSec * 29.3);
     const railFireBounce =
       THREE.MathUtils.clamp(fireIntensity, 0, 1.25) * inFrameExposure * flameQuench * flicker;
 
-    armAluminumMat.emissiveIntensity = railFireBounce * 0.24;
-    armChamferRailMat.emissiveIntensity = railFireBounce * 0.48;
-    armUnderBounceMat.emissiveIntensity = railFireBounce * 0.74;
-    armDarkAnodizedMat.emissiveIntensity = railFireBounce * 0.14;
-    accentOrangeMat.emissiveIntensity = railFireBounce * 0.22;
+    sledAluminumMat.emissiveIntensity = railFireBounce * 0.22;
+    sledDarkAnodizedMat.emissiveIntensity = railFireBounce * 0.14;
 
-    // Seamless cross-dissolve handoff between the arm's pre-spread blanket and fireCooktop's Verlet cloth
+    // Seamless cross-dissolve handoff between the passive AEGIS-DRAG sled blanket and fireCooktop's Verlet cloth
     let blanketAlpha = 0;
     if (blanketLoaded) {
       if (retracting) {
-        // Smoothly re-attach / lift the pre-spread blanket as the straight arm swings 180° back up
-        blanketAlpha = 1 - THREE.MathUtils.smoothstep(clampedSwing, 0.72, 0.96);
+        blanketAlpha = 1 - THREE.MathUtils.smoothstep(glide, 0.72, 0.96);
       } else {
-        // 100% opaque throughout downward sweep, then dissolves smoothly on top of the flush Verlet cloth
         blanketAlpha =
           1 - THREE.MathUtils.smoothstep(deployProgress, BLANKET_HANDOFF_START, BLANKET_HANDOFF_END);
       }
@@ -898,17 +673,18 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
 
     const showBlanket = blanketAlpha > 0.01;
     attachedBlanketGroup.visible = showBlanket;
+    sledFrameGroup.visible = glide > 0.05 && deployProgress < 0.96;
     if (showBlanket) {
       attachedBlanketMat.opacity = blanketAlpha;
       attachedBlanketMat.depthWrite = blanketAlpha > 0.88;
       attachedBlanketMat.emissiveIntensity = railFireBounce * 0.16 * blanketAlpha;
       crimsonTabMat.opacity = blanketAlpha;
       stitchThreadMat.opacity = blanketAlpha;
-      // Gentle aerodynamic trailing billow during upper-mid descent, zeroed cleanly at rim touchdown
-      attachedBlanketGroup.rotation.x =
-        !reducedMotion && swingMidMask > 0.03
-          ? -0.042 * swingMidMask + Math.cos(elapsedSec * 13.0) * 0.012 * swingMidMask
+      const glideWave =
+        !reducedMotion && glide > 0.05 && glide < 0.95
+          ? Math.cos(elapsedSec * 11.0) * 0.012 * Math.sin(glide * Math.PI)
           : 0;
+      attachedBlanketGroup.rotation.x = glideWave;
     }
   };
 
@@ -925,23 +701,17 @@ function createStraightArmRig(texSet: PBRTextureSet): StraightArmRig {
 }
 
 // ---------------------------------------------------------------------------
-// Arm Swing, Cooktop Drape & Responsive Aspect Framing Helpers
+// Passive AEGIS-DRAG Glide, Cooktop Drape & Responsive Aspect Framing Helpers
 // ---------------------------------------------------------------------------
-function computeArmSwingTarget(deployProgress: number, armAngleDeg: number): number {
+function computeArmSwingTarget(deployProgress: number, _armAngleDeg: number): number {
   const dp = THREE.MathUtils.clamp(deployProgress, 0, 1);
   if (dp > 0.005) {
-    // 0.0 -> 0.58 completes the full 180° downward sweep onto flush skillet rim contact.
-    // Brisk overhead un-stow brings the straight CNC aluminum rails into the top of POV early
-    // (~dp 0.18), then sweeps weightily & legibly across the burning skillet with damped touchdown.
+    // 0.0 -> 0.58 completes the low-profile passive floor-drag glide onto flush skillet rim contact.
     const u = THREE.MathUtils.clamp(dp / BLANKET_TOUCHDOWN_THRESHOLD, 0, 1);
-    const launch = THREE.MathUtils.smoothstep(u, 0, 0.07);
-    const shaped = 1 - Math.pow(1 - u, 2.35);
-    return THREE.MathUtils.lerp(u * 1.4, shaped, launch);
+    return u * u * (3 - 2 * u);
   }
-  // At deployProgress === 0, keep cleanly stowed at idle (<= 24°); allow full 0..180° preview range
-  const clampedDeg = THREE.MathUtils.clamp(armAngleDeg, 0, 180);
-  if (clampedDeg <= 24) return 0;
-  return THREE.MathUtils.smoothstep(clampedDeg, 24, 180) * 0.42;
+  // Zero arm motors: no idle servo preview angle
+  return 0;
 }
 
 function computeCooktopDrapeProgress(deployProgress: number): number {

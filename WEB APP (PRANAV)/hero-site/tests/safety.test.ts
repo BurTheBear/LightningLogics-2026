@@ -653,8 +653,8 @@ describe("PyroBot safety & product invariants", () => {
       );
     }
 
-    // 3. Assistant runtime enforces the 50% auto-deploy threshold boundary and hardware/app E-Stop contract.
-    for (const conf of [50.0, 50.1, 85.0]) {
+    // 3. Assistant runtime enforces the strictly >50% auto-deploy threshold boundary and hardware/app E-Stop contract.
+    for (const conf of [50.1, 85.0]) {
       const aboveAlert = formatFireAlertReply("Grill, pan 2", conf);
       assert.match(aboveAlert, /above\s*50\s*%/i);
       assert.match(aboveAlert, /aegis-?drag/i);
@@ -663,7 +663,7 @@ describe("PyroBot safety & product invariants", () => {
       assert.match(aboveAlert, /e-?stop/i);
     }
 
-    for (const conf of [49.5, 49.9]) {
+    for (const conf of [49.5, 49.9, 50.0]) {
       const belowAlert = formatFireAlertReply("Grill, pan 2", conf);
       assert.match(belowAlert, /below\s*50\s*%/i);
       assert.doesNotMatch(belowAlert, /automatically\s+locking/i);

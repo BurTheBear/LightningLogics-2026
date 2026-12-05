@@ -11,22 +11,117 @@ import ImageIO
 // It sends   { "type": "command", "cmd": "drive" | "stop" | "estop" | "clear_estop" | ... }
 // It gets    hello / status / telemetry / alert / camera_frame / command_ack
 
+/// Thread-safe, nonisolated resource bag so `nonisolated deinit` can cancel tasks and
+/// network sessions without touching any `@MainActor`-isolated stored properties.
+nonisolated final class TaskCleanupBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cleanups: [String: @Sendable () -> Void] = [:]
+
+    func set(_ key: String, _ action: (@Sendable () -> Void)?) {
+        lock.lock()
+        if let action {
+            cleanups[key] = action
+        } else {
+            cleanups.removeValue(forKey: key)
+        }
+        lock.unlock()
+    }
+
+    func setTask(_ key: String, _ task: Task<Void, Never>?) {
+        if let task {
+            set(key) { task.cancel() }
+        } else {
+            set(key, nil)
+        }
+    }
+
+    func setURLTask(_ key: String, _ task: URLSessionTask?) {
+        if let task {
+            set(key) { task.cancel() }
+        } else {
+            set(key, nil)
+        }
+    }
+
+    func setWebSocket(_ key: String, task: URLSessionWebSocketTask?, session: URLSession? = nil) {
+        if task != nil || session != nil {
+            set(key) {
+                task?.cancel(with: .goingAway, reason: nil)
+                session?.invalidateAndCancel()
+            }
+        } else {
+            set(key, nil)
+        }
+    }
+
+    func setSession(_ key: String, _ session: URLSession?) {
+        if let session {
+            set(key) { session.invalidateAndCancel() }
+        } else {
+            set(key, nil)
+        }
+    }
+
+    func cancelAll() {
+        lock.lock()
+        let actions = Array(cleanups.values)
+        cleanups.removeAll()
+        lock.unlock()
+        for action in actions {
+            action()
+        }
+    }
+}
+
 /// Where the server or Arduino UNO Q is, and optional 6-character pairing code for Pyro Connect.
 struct Pairing: Codable, Equatable {
     var host: String   // "192.168.1.20:8787" (Pyro Connect) OR "q.local:7000" / "https://...trycloudflare.com" (Direct UNO Q)
     var code: String   // "A1B2C3" (optional when connecting directly to Arduino UNO Q)
 
+    /// True when `hostOnly` (without scheme, port, or path) is a valid dotted IPv4 address.
+    static func isIPv4Address(_ hostOnly: String) -> Bool {
+        let parts = hostOnly.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        return parts.allSatisfy { part in
+            !part.isEmpty && part.allSatisfy(\.isNumber) && (Int(part).map { (0...255).contains($0) } ?? false)
+        }
+    }
+
+    /// Strips any URL scheme and trailing path, returning lowercase `host[:port]`.
+    static func authority(from rawHost: String) -> String {
+        var authority = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for prefix in ["http://", "https://", "ws://", "wss://"] {
+            if authority.hasPrefix(prefix) {
+                authority = String(authority.dropFirst(prefix.count))
+                break
+            }
+        }
+        if let slash = authority.firstIndex(of: "/") {
+            authority = String(authority[..<slash])
+        }
+        return authority
+    }
+
     /// True when connecting directly to the Arduino UNO Q HTTP/HTTPS API (no laptop server needed).
+    /// Any pairing code (>= 4 chars) or explicit `:8787` port routes to Pyro Connect instead.
     var isUnoQDirect: Bool {
-        let h = host.lowercased()
-        return code.isEmpty
+        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedCode.count >= 4 {
+            return false
+        }
+        let authority = Self.authority(from: host)
+        if authority.hasSuffix(":8787") {
+            return false
+        }
+        let h = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmedCode.isEmpty
             || h.hasPrefix("http://")
             || h.hasPrefix("https://")
-            || h.hasSuffix(":7000")
-            || h.contains(".trycloudflare.com")
-            || h.contains(".lhr.life")
-            || h.contains(".serveousercontent.com")
-            || h.contains("q.local")
+            || authority.hasSuffix(":7000")
+            || authority.contains(".trycloudflare.com")
+            || authority.contains(".lhr.life")
+            || authority.contains(".serveousercontent.com")
+            || authority.contains("q.local")
     }
 
     /// Normalized base URL for direct Arduino UNO Q HTTP/HTTPS mode.
@@ -34,12 +129,23 @@ struct Pairing: Codable, Equatable {
         var raw = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
         let lower = raw.lowercased()
+        let hasScheme = lower.hasPrefix("http://")
+            || lower.hasPrefix("https://")
+            || lower.hasPrefix("ws://")
+            || lower.hasPrefix("wss://")
         if lower.hasPrefix("wss://") {
             raw = "https://" + raw.dropFirst(6)
         } else if lower.hasPrefix("ws://") {
             raw = "http://" + raw.dropFirst(5)
-        } else if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
-            raw = "http://\(raw)"
+        } else if !hasScheme {
+            let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let hasPort = trimmed.contains(":")
+            let lowerTrimmed = trimmed.lowercased()
+            if !hasPort && (Self.isIPv4Address(lowerTrimmed) || lowerTrimmed.hasSuffix(".local")) {
+                raw = "http://\(trimmed):7000"
+            } else {
+                raw = "http://\(raw)"
+            }
         }
         while raw.hasSuffix("/") { raw.removeLast() }
         return URL(string: raw)
@@ -232,15 +338,16 @@ final class UnoQControlSocket {
         }
     }
 
+    nonisolated private let cleanup = TaskCleanupBox()
     private var session: URLSession?
     private var delegate: Delegate?
     private var task: URLSessionWebSocketTask?
     private var currentURL: URL?
+    private var connectStartedAt: Date?
     private(set) var isOpen = false
 
     deinit {
-        task?.cancel(with: .goingAway, reason: nil)
-        session?.invalidateAndCancel()
+        cleanup.cancelAll()
     }
 
     static func socketURL(for base: URL) -> URL? {
@@ -253,9 +360,15 @@ final class UnoQControlSocket {
 
     func connect(to baseURL: URL) {
         guard let url = Self.socketURL(for: baseURL) else { return }
-        if currentURL == url, task != nil { return }
+        if currentURL == url, let existingTask = task, existingTask.state == .running {
+            if isOpen { return }
+            if let startedAt = connectStartedAt, Date().timeIntervalSince(startedAt) <= 4.5 {
+                return
+            }
+        }
         disconnect()
         currentURL = url
+        connectStartedAt = Date()
 
         let del = Delegate()
         let queue = OperationQueue()
@@ -271,6 +384,7 @@ final class UnoQControlSocket {
             Task { @MainActor [weak self, weak wsTask] in
                 guard let self, let wsTask, self.task === wsTask else { return }
                 self.isOpen = true
+                self.connectStartedAt = nil
             }
         }
         del.onClose = { [weak self, weak wsTask] in
@@ -283,6 +397,7 @@ final class UnoQControlSocket {
         self.delegate = del
         self.session = sess
         self.task = wsTask
+        cleanup.setWebSocket("connection", task: wsTask, session: sess)
         wsTask.resume()
         drainReplies(on: wsTask)
     }
@@ -294,11 +409,13 @@ final class UnoQControlSocket {
 
     private func teardownCurrent() {
         isOpen = false
+        connectStartedAt = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         session?.invalidateAndCancel()
         session = nil
         delegate = nil
+        cleanup.setWebSocket("connection", task: nil, session: nil)
     }
 
     /// Sends JSON immediately over `/ws/control` if open. Returns false if unavailable so caller falls back to HTTP.
@@ -342,10 +459,15 @@ final class RobotSocket {
     var onMessage: ([String: Any]) -> Void = { _ in }
     var onClose: () -> Void = {}
 
-    private var task: URLSessionWebSocketTask?
+    nonisolated private let cleanup = TaskCleanupBox()
+    private var task: URLSessionWebSocketTask? {
+        didSet {
+            cleanup.setWebSocket("task", task: task)
+        }
+    }
 
     deinit {
-        task?.cancel(with: .goingAway, reason: nil)
+        cleanup.cancelAll()
     }
 
     func connect(to url: URL) {

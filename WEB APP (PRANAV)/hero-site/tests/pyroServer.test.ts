@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import WebSocket from "ws";
 import { createPyroBackend } from "../server/index.mjs";
 
@@ -386,6 +387,15 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       });
       assert.equal(localPreflight.status, 204);
       assert.equal(localPreflight.headers.get("access-control-allow-origin"), "http://localhost:4173");
+
+      // Next.js local dashboard origins (localhost:3000 / 127.0.0.1:3000) are allowlisted by default
+      for (const nextOrigin of ["http://localhost:3000", "http://127.0.0.1:3000"]) {
+        const nextHealth = await fetch(`${base}/api/health`, {
+          headers: { Origin: nextOrigin },
+        });
+        assert.equal(nextHealth.status, 200);
+        assert.equal(nextHealth.headers.get("access-control-allow-origin"), nextOrigin);
+      }
 
       // Cross-origin WebSocket upgrades are rejected before opening (even with valid pairing code)
       const evilWs = new WebSocket(operatorWsUrl(port, code), {
@@ -1109,15 +1119,50 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
     }
   });
 
-  it("7. Switches RGB / Thermal (Ironbow, White hot, Arctic) / Detection modes and reflects live state in SVG & AI chat", async () => {
+  it("7. Switches RGB / Thermal (Ironbow, White hot, Arctic) / Detection modes and reflects live state in valid binary PNG frames & AI chat", async () => {
     const backend = createPyroBackend({ host: "127.0.0.1", port: 0, deadmanTimeoutMs: 400 });
     const { port } = await backend.start();
     const code = backend.getPairingCode();
     const base = `http://127.0.0.1:${port}`;
     const ws = new WebSocket(operatorWsUrl(port, code));
 
-    const decodeSvgFrame = (msg: Record<string, unknown>) =>
-      Buffer.from(String(msg.data || ""), "base64").toString("utf8");
+    const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const parsePngFrame = (msg: Record<string, unknown>) => {
+      const buf = Buffer.from(String(msg.data || ""), "base64");
+      assert.ok(buf.length > 64, "Expected non-empty PNG buffer");
+      assert.equal(buf.subarray(0, 8).compare(PNG_SIG), 0, "Expected valid 8-byte PNG signature");
+      let offset = 8;
+      let width = 0;
+      let height = 0;
+      const idatParts: Buffer[] = [];
+      let meta: Record<string, unknown> | null = null;
+      let sawIend = false;
+      while (offset + 12 <= buf.length) {
+        const len = buf.readUInt32BE(offset);
+        const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
+        const chunkData = buf.subarray(offset + 8, offset + 8 + len);
+        offset += 12 + len;
+        if (type === "IHDR") {
+          width = chunkData.readUInt32BE(0);
+          height = chunkData.readUInt32BE(4);
+        } else if (type === "IDAT") {
+          idatParts.push(chunkData);
+        } else if (type === "tEXt") {
+          const nul = chunkData.indexOf(0);
+          if (nul > 0 && chunkData.subarray(0, nul).toString("latin1") === "PyroMeta") {
+            meta = JSON.parse(chunkData.subarray(nul + 1).toString("latin1")) as Record<string, unknown>;
+          }
+        } else if (type === "IEND") {
+          sawIend = true;
+          break;
+        }
+      }
+      assert.ok(width > 0 && height > 0, "Expected valid PNG IHDR dimensions");
+      assert.ok(idatParts.length > 0 && sawIend, "Expected valid IDAT and IEND chunks");
+      const rawScanlines = zlib.inflateSync(Buffer.concat(idatParts));
+      assert.equal(rawScanlines.length, height * (width * 3 + 1), "Expected valid inflated RGB scanlines");
+      return { buf, width, height, meta, rawScanlines };
+    };
 
     try {
       await waitForWsOpen(ws);
@@ -1127,12 +1172,21 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
         200,
       );
 
-      // Initial detection frame shows active pan fire overlay
-      const detFrame = await waitForWsMessage(
+      // Initial detection frame is a genuine binary image/png with detection metadata
+      const detMsg = await waitForWsMessage(
         ws,
-        (m) => m.type === "camera_frame" && decodeSvgFrame(m).includes("PAN FIRE"),
+        (m) => m.type === "camera_frame" && m.mime === "image/png" && typeof m.data === "string",
       );
-      assert.match(decodeSvgFrame(detFrame), /DETECTION/);
+      const detPng = parsePngFrame(detMsg);
+      assert.equal(detPng.meta?.visionMode, "detection");
+      assert.equal(detPng.meta?.mode, "DETECTION");
+
+      // /api/camera/frame also serves image/png with exact PNG magic bytes
+      const snapRes = await fetch(`${base}/api/camera/frame`, { headers: authHeaders(code) });
+      assert.equal(snapRes.status, 200);
+      assert.equal(snapRes.headers.get("content-type"), "image/png");
+      const snapBuf = Buffer.from(await snapRes.arrayBuffer());
+      assert.equal(snapBuf.subarray(0, 8).compare(PNG_SIG), 0);
 
       // Switch to RGB mode
       const rgbRes = await fetch(`${base}/api/command`, {
@@ -1141,14 +1195,13 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
         body: JSON.stringify({ cmd: "vision_mode", mode: "rgb" }),
       });
       assert.equal(rgbRes.status, 200);
-      const rgbFrame = await waitForWsMessage(
+      const rgbMsg = await waitForWsMessage(
         ws,
-        (m) =>
-          m.type === "camera_frame" &&
-          decodeSvgFrame(m).includes("RGB ·") &&
-          !decodeSvgFrame(m).includes("PAN FIRE"),
+        (m) => m.type === "camera_frame" && m.mime === "image/png" && parsePngFrame(m).meta?.visionMode === "rgb",
       );
-      assert.match(decodeSvgFrame(rgbFrame), /RGB ·/);
+      const rgbPng = parsePngFrame(rgbMsg);
+      assert.equal(rgbPng.meta?.mode, "RGB");
+      assert.notEqual(rgbPng.buf.compare(detPng.buf), 0, "Expected RGB PNG pixels to differ from Detection PNG");
 
       // Switch to Thermal + cycle Ironbow, White hot, Arctic palettes
       assert.equal(
@@ -1161,12 +1214,20 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
         ).status,
         200,
       );
-      const ironbowFrame = await waitForWsMessage(
+      const ironbowMsg = await waitForWsMessage(
         ws,
-        (m) => m.type === "camera_frame" && decodeSvgFrame(m).includes("THERMAL (IRONBOW)"),
+        (m) =>
+          m.type === "camera_frame" &&
+          m.mime === "image/png" &&
+          parsePngFrame(m).meta?.mode === "THERMAL (IRONBOW)",
       );
-      assert.match(decodeSvgFrame(ironbowFrame), /#3d0d5e/);
+      const ironbowPng = parsePngFrame(ironbowMsg);
+      assert.ok(
+        Array.isArray(ironbowPng.meta?.paletteStops) &&
+          (ironbowPng.meta.paletteStops as string[]).includes("#3d0d5e"),
+      );
 
+      let prevBuf = ironbowPng.buf;
       for (const [palette, expectedLabel, expectedStop] of [
         ["white_hot", "THERMAL (WHITE HOT)", "#9ca4b0"],
         ["arctic", "THERMAL (ARCTIC)", "#1d7cb5"],
@@ -1177,12 +1238,21 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
           body: JSON.stringify({ cmd: "thermal_palette", palette }),
         });
         assert.equal(palRes.status, 200);
-        const palFrame = await waitForWsMessage(
+        const palMsg = await waitForWsMessage(
           ws,
-          (m) => m.type === "camera_frame" && decodeSvgFrame(m).includes(expectedLabel),
+          (m) =>
+            m.type === "camera_frame" &&
+            m.mime === "image/png" &&
+            parsePngFrame(m).meta?.mode === expectedLabel,
         );
-        const svgText = decodeSvgFrame(palFrame);
-        assert.ok(svgText.includes(expectedStop), `Expected ${palette} palette stop ${expectedStop}`);
+        const palPng = parsePngFrame(palMsg);
+        assert.ok(
+          Array.isArray(palPng.meta?.paletteStops) &&
+            (palPng.meta.paletteStops as string[]).includes(expectedStop),
+          `Expected ${palette} palette stop ${expectedStop}`,
+        );
+        assert.notEqual(palPng.buf.compare(prevBuf), 0, `Expected distinct PNG bytes for ${palette}`);
+        prevBuf = palPng.buf;
       }
 
       // On-car AI reply reflects thermal arctic mode and live telemetry
@@ -1468,20 +1538,35 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       assert.equal(badDriveBody.drive.steer, 0);
       assert.equal(badDriveBody.drive.speedLimit, 0.65);
 
-      // WS clear_estop must preserve cmd: "clear_estop" and manualStop: false in command_ack
-      ws.send(JSON.stringify({ type: "command", cmd: "estop", engaged: true }));
-      await waitForWsMessage(ws, (m) => m.type === "command_ack" && m.cmd === "estop" && m.engaged === true);
+      // WS clear_estop must preserve cmd: "clear_estop", manualStop: false, and echo reqId in command_ack & confirm_token
+      ws.send(JSON.stringify({ type: "command", cmd: "estop", engaged: true, reqId: "req-estop-1" }));
+      const estopAckWithReq = await waitForWsMessage(
+        ws,
+        (m) => m.type === "command_ack" && m.cmd === "estop" && m.engaged === true,
+      );
+      assert.equal(estopAckWithReq.reqId, "req-estop-1");
 
       const clearAckPromise = waitForWsMessage(
         ws,
         (m) => m.type === "command_ack" && m.cmd === "clear_estop",
         3000,
       );
-      ws.send(JSON.stringify({ type: "command", cmd: "clear_estop" }));
+      ws.send(JSON.stringify({ type: "command", cmd: "clear_estop", reqId: "req-clear-2" }));
       const clearAck = await clearAckPromise;
       assert.equal(clearAck.ok, true);
       assert.equal(clearAck.manualStop, false);
       assert.equal(clearAck.engaged, false);
+      assert.equal(clearAck.reqId, "req-clear-2");
+
+      const tokenPromise = waitForWsMessage(
+        ws,
+        (m) => m.type === "confirm_token" && m.reqId === "req-tok-3",
+        3000,
+      );
+      ws.send(JSON.stringify({ type: "request_confirm_token", action: "deploy_blanket", reqId: "req-tok-3" }));
+      const tokenMsg = await tokenPromise;
+      assert.equal(tokenMsg.ok, true);
+      assert.equal(tokenMsg.reqId, "req-tok-3");
 
       // Stop simulator and connect a physical rover socket sending uno_q_client.py string-alert shape
       await fetch(`${base}/api/sim/stop`, { method: "POST", headers: authHeaders(code) });

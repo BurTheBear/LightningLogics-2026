@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  TELEMETRY_DEFAULTS,
   computeShiftSummary,
   createTelemetryStore,
   escapeCsvField,
@@ -323,7 +324,10 @@ describe("TelemetryStore & compliance exports", () => {
     }
   });
 
-  it("4. Autonomous deployment above 80% confidence (without human_confirm) and instant manual_estop compute ShiftSummary accurately", () => {
+  it("4. Autonomous AEGIS-DRAG deployment strictly above 50% confidence (0 arm motors, without human_confirm) and instant manual_estop compute ShiftSummary accurately", () => {
+    assert.equal(TELEMETRY_DEFAULTS.autoDeployThresholdPct, 50);
+    assert.equal(TELEMETRY_DEFAULTS.autoDeployArmAngleDeg, 0);
+
     const shiftStartedAt = "2026-11-29T16:00:00.000Z";
     const store = createTelemetryStore({
       storage: null,
@@ -331,25 +335,27 @@ describe("TelemetryStore & compliance exports", () => {
       shiftStartedAt,
     });
 
-    store.record({
-      id: "evt_auto_1",
-      timestamp: "2026-11-29T16:01:00.000Z",
-      type: "detection",
+    // Strict >50% boundary: 50.0% must not trigger autonomous deploy
+    const atBoundary = store.recordAutonomousDeployment({
+      zone: "Grill · Pan #1",
+      confidence: 50,
+    });
+    assert.equal(atBoundary.triggered, false);
+    assert.equal(atBoundary.reason, "below_threshold");
+
+    const triggered = store.recordAutonomousDeployment({
       zone: "Grill · Pan #1",
       confidence: 0.88,
       peakTempC: 342,
       inferenceMs: 18,
-      detail: "Pan fire confidence >80% on local UNO Q",
-    });
-    store.record({
-      id: "evt_auto_2",
+      recordDetection: true,
+      detectionTimestamp: "2026-11-29T16:01:00.000Z",
       timestamp: "2026-11-29T16:01:02.000Z",
-      type: "blanket_deployed",
-      zone: "Grill · Pan #1",
-      confidence: 0.88,
-      detail: "Autonomous 180° straight-arm swing with pre-spread 14×14″ fire blanket",
-      metadata: { autonomous: true, armAngleDeg: 180, blanketPreSpread: true },
     });
+    assert.equal(triggered.triggered, true);
+    assert.equal(triggered.deploymentEvent?.metadata?.thresholdPct, 50);
+    assert.equal(triggered.deploymentEvent?.metadata?.armAngleDeg, 0);
+
     store.record({
       id: "evt_auto_3",
       timestamp: "2026-11-29T16:01:05.000Z",
@@ -378,6 +384,8 @@ describe("TelemetryStore & compliance exports", () => {
     assert.equal(parsedJson.summary.humanConfirmations, 0);
     assert.equal(parsedJson.summary.estopActivations, 1);
     assert.equal(parsedJson.events.length, 3);
+    assert.match(parsedJson.system.suppression, /aegis-?drag/i);
+    assert.match(parsedJson.system.safetyModel, />50%/i);
 
     const parsedCsv = parseRfc4180Csv(store.exportCSV());
     assert.equal(parsedCsv.length, 4);

@@ -154,11 +154,13 @@ export function PyroWebGLStage() {
   const { dataMode } = useDataMode();
 
   const targetsRef = useRef({ fire: 0.2, estop: 0 });
+  const renderOnceRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const isFire = dataMode === "live" && Boolean(robot.telemetry.fireActive);
     const isEstop = dataMode === "live" && Boolean(robot.manualStop);
     targetsRef.current.fire = isFire ? 1.0 : dataMode === "sample" ? 0.34 : 0.18;
     targetsRef.current.estop = isEstop ? 1.0 : 0.0;
+    renderOnceRef.current?.();
   }, [dataMode, robot.telemetry.fireActive, robot.manualStop]);
 
   useEffect(() => {
@@ -172,34 +174,104 @@ export function PyroWebGLStage() {
 
     if (!gl) return;
 
-    const vert = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-    const frag = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
-    if (!vert || !frag) return;
+    let vert: WebGLShader | null = null;
+    let frag: WebGLShader | null = null;
+    let program: WebGLProgram | null = null;
+    let buf: WebGLBuffer | null = null;
+    let uRes: WebGLUniformLocation | null = null;
+    let uTime: WebGLUniformLocation | null = null;
+    let uMouse: WebGLUniformLocation | null = null;
+    let uFire: WebGLUniformLocation | null = null;
+    let uEstop: WebGLUniformLocation | null = null;
+    let glReady = false;
 
-    const program = gl.createProgram();
-    if (!program) return;
-    gl.attachShader(program, vert);
-    gl.attachShader(program, frag);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      gl.deleteProgram(program);
-      return;
-    }
+    const disposeGL = () => {
+      glReady = false;
+      if (buf) {
+        gl.deleteBuffer(buf);
+        buf = null;
+      }
+      if (program) {
+        gl.deleteProgram(program);
+        program = null;
+      }
+      if (vert) {
+        gl.deleteShader(vert);
+        vert = null;
+      }
+      if (frag) {
+        gl.deleteShader(frag);
+        frag = null;
+      }
+      uRes = null;
+      uTime = null;
+      uMouse = null;
+      uFire = null;
+      uEstop = null;
+    };
 
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const initGL = (): boolean => {
+      disposeGL();
+      const nextVert = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
+      if (!nextVert) return false;
+      const nextFrag = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+      if (!nextFrag) {
+        gl.deleteShader(nextVert);
+        return false;
+      }
+      const nextProgram = gl.createProgram();
+      if (!nextProgram) {
+        gl.deleteShader(nextVert);
+        gl.deleteShader(nextFrag);
+        return false;
+      }
+      gl.attachShader(nextProgram, nextVert);
+      gl.attachShader(nextProgram, nextFrag);
+      gl.linkProgram(nextProgram);
+      if (!gl.getProgramParameter(nextProgram, gl.LINK_STATUS)) {
+        gl.deleteProgram(nextProgram);
+        gl.deleteShader(nextVert);
+        gl.deleteShader(nextFrag);
+        return false;
+      }
 
-    const aPos = gl.getAttribLocation(program, "a_pos");
-    const uRes = gl.getUniformLocation(program, "u_res");
-    const uTime = gl.getUniformLocation(program, "u_time");
-    const uMouse = gl.getUniformLocation(program, "u_mouse");
-    const uFire = gl.getUniformLocation(program, "u_fire");
-    const uEstop = gl.getUniformLocation(program, "u_estop");
+      const nextBuf = gl.createBuffer();
+      if (!nextBuf) {
+        gl.deleteProgram(nextProgram);
+        gl.deleteShader(nextVert);
+        gl.deleteShader(nextFrag);
+        return false;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, nextBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-    gl.useProgram(program);
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      const aPos = gl.getAttribLocation(nextProgram, "a_pos");
+      if (aPos < 0) {
+        gl.deleteBuffer(nextBuf);
+        gl.deleteProgram(nextProgram);
+        gl.deleteShader(nextVert);
+        gl.deleteShader(nextFrag);
+        return false;
+      }
+
+      vert = nextVert;
+      frag = nextFrag;
+      program = nextProgram;
+      buf = nextBuf;
+      uRes = gl.getUniformLocation(program, "u_res");
+      uTime = gl.getUniformLocation(program, "u_time");
+      uMouse = gl.getUniformLocation(program, "u_mouse");
+      uFire = gl.getUniformLocation(program, "u_fire");
+      uEstop = gl.getUniformLocation(program, "u_estop");
+
+      gl.useProgram(program);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      glReady = true;
+      return true;
+    };
+
+    if (!initGL()) return;
 
     let width = 1;
     let height = 1;
@@ -212,6 +284,8 @@ export function PyroWebGLStage() {
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
+      }
+      if (glReady) {
         gl.viewport(0, 0, width, height);
       }
     };
@@ -234,7 +308,7 @@ export function PyroWebGLStage() {
     let lastDrawMs = 0;
 
     const renderFrame = (nowMs: number) => {
-      if (hidden || contextLost) return;
+      if (hidden || contextLost || !glReady) return;
       if (!reducedMotion && lastDrawMs > 0 && nowMs - lastDrawMs < 22) {
         rafId = window.requestAnimationFrame(renderFrame);
         return;
@@ -243,11 +317,16 @@ export function PyroWebGLStage() {
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
 
-      const k = 1 - Math.exp(-3.5 * dt);
-      mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * k;
-      mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * k;
-      currentState.fire += (targetsRef.current.fire - currentState.fire) * k;
-      currentState.estop += (targetsRef.current.estop - currentState.estop) * k;
+      if (reducedMotion) {
+        currentState.fire = targetsRef.current.fire;
+        currentState.estop = targetsRef.current.estop;
+      } else {
+        const k = 1 - Math.exp(-3.5 * dt);
+        mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * k;
+        mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * k;
+        currentState.fire += (targetsRef.current.fire - currentState.fire) * k;
+        currentState.estop += (targetsRef.current.estop - currentState.estop) * k;
+      }
 
       const elapsed = reducedMotion ? 2.4 : (nowMs - startMs) / 1000;
       gl.uniform2f(uRes, width, height);
@@ -262,11 +341,29 @@ export function PyroWebGLStage() {
       }
     };
 
+    const scheduleSingleFrame = () => {
+      if (hidden || contextLost || !glReady) return;
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+
+    const onResize = () => {
+      resize();
+      if (reducedMotion) {
+        scheduleSingleFrame();
+      }
+    };
+
     const onVisibility = () => {
       hidden = document.hidden;
-      if (!hidden && !reducedMotion && !contextLost) {
+      if (!hidden && !contextLost && glReady) {
         lastMs = performance.now();
-        rafId = window.requestAnimationFrame(renderFrame);
+        if (!reducedMotion) {
+          window.cancelAnimationFrame(rafId);
+          rafId = window.requestAnimationFrame(renderFrame);
+        } else {
+          scheduleSingleFrame();
+        }
       } else {
         window.cancelAnimationFrame(rafId);
       }
@@ -275,19 +372,26 @@ export function PyroWebGLStage() {
     const onContextLost = (e: Event) => {
       e.preventDefault();
       contextLost = true;
+      glReady = false;
       window.cancelAnimationFrame(rafId);
     };
     const onContextRestored = () => {
       contextLost = false;
+      if (!initGL()) return;
       resize();
-      if (!reducedMotion && !hidden) {
+      if (!hidden) {
         lastMs = performance.now();
+        lastDrawMs = 0;
+        window.cancelAnimationFrame(rafId);
         rafId = window.requestAnimationFrame(renderFrame);
       }
     };
 
-    window.addEventListener("resize", resize, { passive: true });
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    renderOnceRef.current = reducedMotion ? scheduleSingleFrame : null;
+    window.addEventListener("resize", onResize, { passive: true });
+    if (!reducedMotion) {
+      window.addEventListener("pointermove", onPointerMove, { passive: true });
+    }
     document.addEventListener("visibilitychange", onVisibility);
     canvas.addEventListener("webglcontextlost", onContextLost);
     canvas.addEventListener("webglcontextrestored", onContextRestored);
@@ -295,16 +399,14 @@ export function PyroWebGLStage() {
     rafId = window.requestAnimationFrame(renderFrame);
 
     return () => {
+      renderOnceRef.current = null;
       window.cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
-      gl.deleteBuffer(buf);
-      gl.deleteProgram(program);
-      gl.deleteShader(vert);
-      gl.deleteShader(frag);
+      disposeGL();
     };
   }, []);
 

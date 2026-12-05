@@ -201,18 +201,30 @@ struct PairingView: View {
     @State private var host = ""
     @State private var code = ""
 
+    private var isGuest: Bool { store.role == .guest }
+
     private var canConnect: Bool {
+        guard !isGuest else { return false }
         let h = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !h.isEmpty else { return false }
+        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pairing = Pairing(host: h, code: trimmedCode)
+        if !pairing.isUnoQDirect {
+            return trimmedCode.count >= 4 && pairing.socketURL != nil
+        }
+        guard trimmedCode.isEmpty else { return false }
         let lower = h.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let authority = Pairing.authority(from: lower)
+        let hostOnly = authority.split(separator: ":", maxSplits: 1).first.map(String.init) ?? authority
         let looksLikeUnoQ = lower.hasPrefix("http://")
             || lower.hasPrefix("https://")
-            || lower.hasSuffix(":7000")
-            || lower.contains("q.local")
-            || lower.contains(".trycloudflare.com")
-            || lower.contains(".lhr.life")
-            || lower.contains(".serveousercontent.com")
-        return looksLikeUnoQ || code.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
+            || authority.hasSuffix(":7000")
+            || hostOnly.hasSuffix(".local")
+            || Pairing.isIPv4Address(hostOnly)
+            || authority.contains(".trycloudflare.com")
+            || authority.contains(".lhr.life")
+            || authority.contains(".serveousercontent.com")
+        return looksLikeUnoQ && pairing.unoQBaseURL != nil
     }
 
     var body: some View {
@@ -223,6 +235,14 @@ struct PairingView: View {
                         .font(.largeTitle.weight(.bold))
                         .foregroundStyle(Color.ink)
                         .padding(.top, 8)
+
+                    if isGuest {
+                        Panel(title: "Staff access required") {
+                            Text("Guests can't pair or change the robot. Switch to Chef or Supervisor in Settings.")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.amber)
+                        }
+                    }
 
                     VStack(alignment: .leading, spacing: 22) {
                         feature("terminal.fill", "Start the server",
@@ -240,14 +260,17 @@ struct PairingView: View {
                         field("Arduino UNO Q or Laptop address", text: $host, prompt: "q.local:7000 or https://...trycloudflare.com")
                         field("Pairing code (leave blank for Arduino UNO Q)", text: $code, prompt: "Optional for UNO Q")
                     }
+                    .disabled(isGuest)
+                    .opacity(isGuest ? 0.55 : 1)
                 }
                 .padding(.horizontal, 28)
                 .padding(.bottom, 24)
             }
             .safeAreaInset(edge: .bottom) {
                 Button("Connect") {
-                    store.pair(Pairing(host: host, code: code))
-                    dismiss()
+                    if store.pair(Pairing(host: host, code: code)) {
+                        dismiss()
+                    }
                 }
                 .buttonStyle(.pyro(.brand))
                 .disabled(!canConnect)

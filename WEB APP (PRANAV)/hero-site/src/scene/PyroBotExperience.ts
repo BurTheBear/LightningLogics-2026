@@ -194,7 +194,6 @@ const BOOT_MILESTONE_META: Record<
 const COUNTER_APPROACH_Z = 0.095;
 const DEPLOY_APPROACH_Z = 0.115;
 const DEPLOY_DURATION = 2.0;
-const STRAIGHT_ARM_DEPLOY_RAD = Math.PI * 0.97;
 const SCROLL_DEPLOY_DAMP_LAMBDA = 5.5;
 const MANUAL_OVERRIDE_SCROLL_RELEASE_DELTA = 0.025;
 const DEPLOY_ARC_DURATION_SEC = 1.15;
@@ -8207,7 +8206,7 @@ export class PyroBotExperience {
       );
 
       let targetNudgeZ = activeStandoffZ;
-      let targetShoulderX = 0;
+      let targetDragGlide = 0;
 
       const isScrubbing = this.deployScrub !== null;
       const isScrollDriven =
@@ -8224,25 +8223,22 @@ export class PyroBotExperience {
           t = (this.deployScrub ?? 0) * DEPLOY_DURATION;
           this.deployElapsed = t;
         } else {
-          // Wall-clock 2.0s blanket deployment regardless of GPU/headless FPS
+          // Wall-clock 2.0s passive AEGIS-DRAG blanket deployment regardless of GPU/headless FPS
           const deployDt = rawDt * (this.slowMo ? 0.25 : 1.0);
           this.deployElapsed = Math.min(this.deployElapsed + deployDt, DEPLOY_DURATION);
           t = this.deployElapsed;
         }
 
-        // 0.00..0.65s: Rover drives smoothly from standoff Z to DEPLOY_APPROACH_Z (zero floating gap over skillet)
+        // 0.00..0.65s: Rover drives smoothly from standoff Z to DEPLOY_APPROACH_Z (1.0 ft / 30.5 cm calibrated stop)
         const rollP = easeOutQuint(THREE.MathUtils.clamp(t / 0.65, 0, 1));
         targetNudgeZ = THREE.MathUtils.lerp(activeStandoffZ, DEPLOY_APPROACH_Z, rollP);
 
-        // 0.00..1.15s: Single straight 180° forward arc (0 -> Math.PI * 0.97) swinging the
-        // straight arm and its attached pre-spread fire blanket over the rover onto the skillet
-        const swingP = easeInOutCubic(
+        // 0.00..1.15s: Passive AEGIS-DRAG floor-drag glide (0 servo rotation; 0 arm motors)
+        targetDragGlide = easeInOutCubic(
           THREE.MathUtils.clamp(t / DEPLOY_ARC_DURATION_SEC, 0, 1),
         );
-        targetShoulderX = swingP * STRAIGHT_ARM_DEPLOY_RAD;
 
-        // 1.05..1.95s: As the straight arm settles flat over the pan rim (~180°), hand off to
-        // fireCooktop.setBlanketDrape(0 -> 1) + steam puff while the arm rests over the skillet
+        // 1.05..1.95s: Hand off passive pre-spread blanket to fireCooktop.setBlanketDrape(0 -> 1) + steam puff
         if (t < DEPLOY_DRAPE_START_SEC) {
           if (this.robot.blanketPivotGroup) {
             this.robot.blanketPivotGroup.visible = true;
@@ -8320,16 +8316,15 @@ export class PyroBotExperience {
           }
         }
       } else if (isScrollDriven) {
-        // Bidirectional 100% scroll-triggered straight-arm & blanket choreography across in-action
+        // Bidirectional 100% scroll-triggered passive AEGIS-DRAG blanket choreography across in-action
         const p = this.scrollDeploySmooth;
         const rollP = easeOutQuint(THREE.MathUtils.clamp(p / 0.38, 0, 1));
         targetNudgeZ = THREE.MathUtils.lerp(activeStandoffZ, DEPLOY_APPROACH_Z, rollP);
 
-        // 0.00..0.62: Smooth 180° straight arm swing (0 -> Math.PI * 0.97)
-        const swingP = easeInOutCubic(THREE.MathUtils.clamp(p / 0.62, 0, 1));
-        targetShoulderX = swingP * STRAIGHT_ARM_DEPLOY_RAD;
+        // 0.00..0.62: Passive floor-drag sled drop/glide (0 servo rotation)
+        targetDragGlide = easeInOutCubic(THREE.MathUtils.clamp(p / 0.62, 0, 1));
 
-        // 0.45..1.00: Smooth blanket drape (0 -> 1) with clean arm-to-skillet handoff
+        // 0.45..1.00: Smooth blanket drape (0 -> 1) with clean passive-sled-to-skillet handoff
         if (p <= 0.45) {
           if (this.robot.blanketPivotGroup) {
             this.robot.blanketPivotGroup.visible = true;
@@ -8414,7 +8409,7 @@ export class PyroBotExperience {
         !this.userManualActionOverride &&
         (this.blanketDeployed || this.scrollSteamPuffTriggered || this.scrollSmotherAge > 0)
       ) {
-        // Cleanly re-stow arm & reset smother state when leaving in-action into obsidian studio
+        // Cleanly re-stow passive blanket & reset smother state when leaving in-action into obsidian studio
         this.scrollSteamPuffTriggered = false;
         this.scrollSmotherAge = 0;
         this.blanketDeployed = false;
@@ -8425,53 +8420,46 @@ export class PyroBotExperience {
         this.resetInductionCooling();
         this.prevScrollDeploySmooth = this.scrollDeploySmooth;
         targetNudgeZ = activeStandoffZ;
-        targetShoulderX = 0;
+        targetDragGlide = 0;
       } else if (this.blanketDeployed) {
         targetNudgeZ = DEPLOY_APPROACH_Z * counterReveal;
-        // Rest straight arm cleanly flat over the blanketed skillet (~180°);
-        // smoothly return to stowed 0 on Chapter 5 studio return / Exploded View / Reset
-        targetShoulderX = restoreStowedBlanket ? 0 : STRAIGHT_ARM_DEPLOY_RAD;
+        targetDragGlide = restoreStowedBlanket ? 0 : 1;
       } else {
         targetNudgeZ = activeStandoffZ;
-        // Stowed straight back/upright at 0 with pre-spread blanket attached along arm
-        targetShoulderX = 0;
+        targetDragGlide = 0;
       }
 
       const mechRate = isScrubbing ? 32 : this.deployActive ? 22 : isScrollDriven ? 16 : 11;
       const mechStepDt = this.deployActive ? rawDt : dt;
       const mechDamp = 1 - Math.exp(-mechRate * mechStepDt);
       this.chassisNudgeZ += (targetNudgeZ - this.chassisNudgeZ) * mechDamp;
-      this.currentShoulderX += (targetShoulderX - this.currentShoulderX) * mechDamp;
-      if (Math.abs(targetShoulderX - this.currentShoulderX) < 1e-4) {
-        this.currentShoulderX = targetShoulderX;
+      // Track normalized passive glide progress [0..1] in currentShoulderX while keeping actual servo rotation strictly 0
+      this.currentShoulderX += (targetDragGlide - this.currentShoulderX) * mechDamp;
+      if (Math.abs(targetDragGlide - this.currentShoulderX) < 1e-4) {
+        this.currentShoulderX = targetDragGlide;
       }
 
-      // Single-pivot straight arm: lock elbow, wrist, and jaws strictly to 0 / base
-      this.robot.armShoulderGroup.rotation.x = this.currentShoulderX;
+      // AEGIS-DRAG passive rear carrier frame: strictly 0 arm servo rotation (0 arm motors)
+      this.robot.armShoulderGroup.rotation.x = 0;
       this.robot.armElbowGroup.rotation.x = 0;
       this.robot.wristGroup.rotation.x = this.wristBaseX;
       this.robot.upperJawGroup.rotation.x = this.upperJawBaseX;
       this.robot.lowerJawGroup.rotation.x = this.lowerJawBaseX;
 
-      // Rigid single-pivot polar FK around (0, ARM_SHOULDER_Y, ARM_SHOULDER_Z) so the
-      // attached pre-spread blanket rotates 1-to-1 with the straight arm with zero drift
-      const sX = this.currentShoulderX;
-      this.currentBlanketPivotX = this.blanketPivotBaseRotX + sX;
+      // Passive sled drop & low-profile glide trajectory (no 180° overhead servo rotation)
+      const glideP = THREE.MathUtils.clamp(this.currentShoulderX, 0, 1);
+      this.currentBlanketPivotX = this.blanketPivotBaseRotX * (1 - glideP);
       if (
         this.robot.blanketPivotGroup &&
         this.robot.blanketPivotGroup.parent !== this.robot.armShoulderGroup &&
         this.robot.blanketPivotGroup.parent !== this.robot.armElbowGroup
       ) {
-        const shoulderY = this.armShoulderOrigin.y;
-        const shoulderZ = this.armShoulderOrigin.z;
-        const rY = this.blanketPivotBasePos.y - shoulderY;
-        const rZ = this.blanketPivotBasePos.z - shoulderZ;
-        const cosS = Math.cos(sX);
-        const sinS = Math.sin(sX);
+        const dropY = THREE.MathUtils.lerp(this.blanketPivotBasePos.y, 0.088, glideP);
+        const slideZ = THREE.MathUtils.lerp(this.blanketPivotBasePos.z, 0.255, glideP);
         this.robot.blanketPivotGroup.position.set(
           this.blanketPivotBasePos.x,
-          shoulderY + (rY * cosS - rZ * sinS),
-          shoulderZ + (rY * sinS + rZ * cosS),
+          dropY,
+          slideZ,
         );
         this.robot.blanketPivotGroup.rotation.x = this.currentBlanketPivotX;
       }
@@ -9005,18 +8993,13 @@ export class PyroBotExperience {
           (chapter !== "meet-pyro" &&
             (this.commandDrawerOpen || this.deployActive || this.deployScrub !== null)));
 
-      let targetHeadYaw: number;
       let targetCameraTilt: number;
 
       if (this.scanTimer > 0) {
-        targetHeadYaw = Math.sin(this.elapsed * 8.2) * 0.6;
         targetCameraTilt = 0.08 + Math.sin(this.elapsed * 5.2) * 0.14;
       } else if (introT < 0.88 && !this.reducedMotion) {
-        targetHeadYaw =
-          Math.sin(THREE.MathUtils.clamp((introT - 0.26) / 0.58, 0, 1) * Math.PI * 2) * 0.44;
         targetCameraTilt = 0.06 * Math.sin(introT * Math.PI);
       } else if (inCooktopView) {
-        targetHeadYaw = motion * Math.sin(this.elapsed * 2.0) * 0.055;
         const approachPitch = (this.chassisNudgeZ / DEPLOY_APPROACH_Z) * 0.04;
         targetCameraTilt =
           0.02 +
@@ -9024,16 +9007,16 @@ export class PyroBotExperience {
           motion * Math.sin(this.elapsed * 1.7) * 0.025 -
           this.pointerSmooth.y * 0.05;
       } else {
-        targetHeadYaw = motion * Math.sin(this.elapsed * 0.85) * 0.24 + this.pointerSmooth.x * 0.16;
         targetCameraTilt =
           -this.pointerSmooth.y * 0.15 + motion * Math.sin(this.elapsed * 0.65) * 0.03;
       }
 
       const headDamp = 1 - Math.exp(-10 * dt);
-      this.currentHeadYaw += (targetHeadYaw - this.currentHeadYaw) * headDamp;
+      this.currentHeadYaw = 0;
       this.currentCameraTilt += (targetCameraTilt - this.currentCameraTilt) * headDamp;
 
-      this.robot.headPanGroup.rotation.y = this.currentHeadYaw;
+      // Fixed front HC-SR04 mast (no SG90 pan servo)
+      this.robot.headPanGroup.rotation.y = 0;
       this.robot.cameraTiltGroup.rotation.x = this.currentCameraTilt;
     }
 

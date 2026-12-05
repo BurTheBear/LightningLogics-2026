@@ -412,7 +412,8 @@ export function AssistantChat() {
   const historyRef = useRef<HTMLDivElement>(null);
   const [savedChats, setSavedChats] = useState<SavedChat<Message>[]>([]);
   const [proactive, setProactiveState] = useState(true);
-  const [alertActive, setAlertActive] = useState(false);
+  const [demoAlertActive, setDemoAlertActive] = useState(false);
+  const [unoqAlertActive, setUnoqAlertActive] = useState(false);
   const [unoqLive, setUnoqLive] = useState<UnoQLiveSnapshot | null>(null);
   const langRef = useRef(lang);
   const proactiveRef = useRef(proactive);
@@ -499,14 +500,13 @@ export function AssistantChat() {
     if (live.length <= seenLive.current) return;
     const newest = live[0];
     seenLive.current = live.length;
-    setAlertActive(false);
-    if (!proactiveRef.current) return;
+    if (!isSample || !proactiveRef.current) return;
     const id = window.setTimeout(() => {
       if (!proactiveRef.current) return;
       post(afterFire(langRef.current, newest));
     }, 4200);
     return () => window.clearTimeout(id);
-  }, [live]);
+  }, [live, isSample]);
   const alertsHydratedRef = useRef(false);
   const seenAlerts = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -528,12 +528,16 @@ export function AssistantChat() {
   useEffect(() => {
     if (isSample) {
       seenUnoQFire.current = false;
-      return;
+      const clearId = window.setTimeout(() => {
+        setUnoqLive(null);
+        setUnoqAlertActive(false);
+      }, 0);
+      return () => window.clearTimeout(clearId);
     }
     let active = true;
     let inFlight = false;
     const poll = async () => {
-      if (!active || inFlight) return;
+      if (!active || inFlight || (typeof document !== "undefined" && document.hidden)) return;
       inFlight = true;
       let snap: UnoQLiveSnapshot | null = null;
       try {
@@ -546,14 +550,14 @@ export function AssistantChat() {
       if (!snap) {
         if (seenUnoQFire.current) {
           seenUnoQFire.current = false;
-          setAlertActive(false);
+          setUnoqAlertActive(false);
         }
         return;
       }
       const onFire = Boolean(snap.navigation.is_dangerous_fire);
       if (onFire && !seenUnoQFire.current && proactiveRef.current) {
         seenUnoQFire.current = true;
-        setAlertActive(true);
+        setUnoqAlertActive(true);
         const curLang = langRef.current;
         const liveReply = buildLiveFireReply(snap, curLang);
         setMessages((m) => [
@@ -570,14 +574,19 @@ export function AssistantChat() {
         if (speakAllEnabled()) speak(liveReply.paragraphs.join(" "), speechLang(curLang));
       } else if (!onFire && seenUnoQFire.current) {
         seenUnoQFire.current = false;
-        setAlertActive(false);
+        setUnoqAlertActive(false);
       }
+    };
+    const onVisibility = () => {
+      if (!document.hidden) void poll();
     };
     void poll();
     const id = window.setInterval(() => void poll(), 2500);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [isSample]);
 
@@ -608,8 +617,9 @@ export function AssistantChat() {
     },
     speechLang(lang),
   );
+  const activeUnoQ = isSample ? null : unoqLive;
   const listening = voice.state === "listening";
-  const mood = usePyroMood({ listening, thinking, alert: alertActive });
+  const mood = usePyroMood({ listening, thinking, alert: demoAlertActive || (!isSample && unoqAlertActive) });
   useEffect(() => {
     if (!listening && mic.state === "live") mic.stop();
   }, [listening, mic]);
@@ -633,8 +643,8 @@ export function AssistantChat() {
     setInput("");
     const talk = spoken || speakAllEnabled();
     const liveBatteryPct =
-      unoqLive?.battery?.measured && unoqLive.battery.percent != null
-        ? unoqLive.battery.percent
+      activeUnoQ?.battery?.measured && activeUnoQ.battery.percent != null
+        ? activeUnoQ.battery.percent
         : robot.telemetry.batteryPct;
     const card: Message =
       action === "fire-demo"
@@ -643,7 +653,7 @@ export function AssistantChat() {
           ? {
               id: nextId(),
               role: "handoff",
-              handoff: buildHandoff(lang, getLiveIncidents(), user.firstName, {
+              handoff: buildHandoff(lang, isSample ? getLiveIncidents() : [], user.firstName, {
                 isSample,
                 batteryPct: isSample ? demoRobot.battery : liveBatteryPct,
               }),
@@ -655,14 +665,14 @@ export function AssistantChat() {
                 role: "report",
                 report: buildOwnerReport(
                   lang,
-                  isSample ? [...getLiveIncidents(), ...demoIncidents] : getLiveIncidents(),
+                  isSample ? [...getLiveIncidents(), ...demoIncidents] : [],
                   isSample ? demoRobot.battery : liveBatteryPct,
                   isSample,
                 ),
                 lang,
               }
             : { id: nextId(), role: "quiz", lang, spoken: talk };
-    if (action === "fire-demo") setAlertActive(true);
+    if (action === "fire-demo") setDemoAlertActive(true);
     setMessages((m) => [
       ...m,
       { id: nextId(), role: "user", text: said },
@@ -746,6 +756,7 @@ export function AssistantChat() {
     };
     try {
       const { safetyCheck } = await import("@/lib/pyro-safety");
+      if (!current()) return;
       const hit = safetyCheck(text, lang); // dangerous fire-safety questions always get the fixed verified answer
       safety = hit !== null;
 
@@ -782,13 +793,15 @@ export function AssistantChat() {
           if (!fallbackScriptId && isUnoQChatCommand(text)) {
             if (!useRelayControl) {
               unoq = await fetchUnoQSnapshot(3500);
-              if (current()) setUnoqLive(unoq);
+              if (!current()) return;
+              setUnoqLive(unoq);
             }
             const relayTransport = useRelayControl
               ? {
                   estop: () => robot.estop(),
                   clearEstop: () => robot.clearEstop(),
-                  drive: (throttle: number, steer: number) => robot.drive(throttle, steer),
+                  drive: (throttle: number, steer: number, durationMs: number) =>
+                    robot.drive(throttle, steer, undefined, durationMs),
                   stop: () => robot.stopMotors(),
                 }
               : undefined;
@@ -800,7 +813,8 @@ export function AssistantChat() {
               hardwareOnline,
               relayTransport,
             );
-            if (cmdRes?.handled && current()) {
+            if (!current()) return;
+            if (cmdRes?.handled) {
               show(cmdRes.reply, {
                 sources: [
                   {
@@ -834,11 +848,12 @@ export function AssistantChat() {
           }
 
           unoq = await fetchUnoQSnapshot(3500);
-          if (current()) setUnoqLive(unoq);
+          if (!current()) return;
+          setUnoqLive(unoq);
 
           // Live Arduino UNO Q camera & Atharv model fire/obstacle/verifier/model/movement check
           const asksLive = fallbackScriptId === "kitchen-clear" || isUnoQLiveStatusQuery(text);
-          if (asksLive && current()) {
+          if (asksLive) {
             if (unoq) {
               const liveReply = buildLiveFireReply(unoq, lang, text);
               setThinking(false);
@@ -886,11 +901,12 @@ export function AssistantChat() {
         }
 
         const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
+        if (!current()) return;
         if (!isLoaded()) setLoadStatus(t.starting);
         const notes = getKitchenNotes();
         const promptContext = isSample
           ? [kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n")
-          : [formatUnoQContext(unoq), buildLiveOperatorContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n");
+          : [formatUnoQContext(unoq), buildLiveOperatorContext(user, []), notesForPrompt(notes)].filter(Boolean).join("\n\n");
         const { text: answer, docIds } = await answerPyro(
           turns,
           promptContext,
@@ -914,6 +930,7 @@ export function AssistantChat() {
       }
 
       const { answerPyro } = await import("@/lib/pyro-llm");
+      if (!current()) return;
       const { text: answer, docIds } = await answerPyro(turns, "", (partial) => current() && show(partial), undefined, lang);
       if (!current()) return;
       const final = answer || t.noAnswer;
@@ -949,7 +966,8 @@ export function AssistantChat() {
     setCurrentChatId(freshId);
     aiHistory.current = [];
     tips.current = 0;
-    setAlertActive(false);
+    setDemoAlertActive(false);
+    setUnoqAlertActive(false);
     stopSpeaking();
     setLoadStatus(null);
     setMessages([]);
@@ -1051,11 +1069,13 @@ export function AssistantChat() {
 
   const brief = isSample
     ? briefing(lang, user, zones, [...live, ...demoIncidents], demoRobot.battery, kitchenNotes.length)
-    : buildLiveBriefing(lang, user, unoqLive, kitchenNotes.length);
-  const unoqModels = unoqLive ? getActiveUnoQModels(unoqLive) : null;
-  const unoqPillTitle = unoqLive
-    ? `${unoqModels?.summaryLine ?? ""}${unoqLive.scene_verifier ? ` · v5: ${unoqLive.scene_verifier.scene_class} (${unoqLive.scene_verifier.fire_level})` : ""} · ${unoqLive.fps.toFixed(1)} FPS`
-    : "Arduino UNO Q offline — click to open UNO Q AI Studio";
+    : buildLiveBriefing(lang, user, activeUnoQ, kitchenNotes.length);
+  const unoqModels = activeUnoQ ? getActiveUnoQModels(activeUnoQ) : null;
+  const unoqPillTitle = isSample
+    ? "Sample preview mode — switch to Live UNO Q in the top bar for live hardware"
+    : activeUnoQ
+      ? `${unoqModels?.summaryLine ?? ""}${activeUnoQ.scene_verifier ? ` · v5: ${activeUnoQ.scene_verifier.scene_class} (${activeUnoQ.scene_verifier.fire_level})` : ""} · ${activeUnoQ.fps.toFixed(1)} FPS`
+      : "Arduino UNO Q offline — click to open UNO Q AI Studio";
 
   return (
     <div className="flex h-full">
@@ -1073,39 +1093,43 @@ export function AssistantChat() {
               title={unoqPillTitle}
               className={cn(
                 "press tabular inline-flex max-w-[260px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tracking-[0.005em]",
-                !unoqLive
-                  ? "obsidian-pill text-ink-2 hover:text-ink"
-                  : unoqLive.safety.manual_stop
-                    ? "border-estop/55 bg-alert-soft text-alert"
-                    : unoqLive.navigation.is_dangerous_fire
-                      ? "border-ember/55 bg-ember-soft text-ember"
-                      : "border-brand/35 bg-brand/[0.09] text-ink hover:border-brand/60 hover:bg-brand/[0.14]",
+                isSample
+                  ? "border-ember/35 bg-ember-soft text-ember"
+                  : !activeUnoQ
+                    ? "obsidian-pill text-ink-2 hover:text-ink"
+                    : activeUnoQ.safety.manual_stop
+                      ? "border-estop/55 bg-alert-soft text-alert"
+                      : activeUnoQ.navigation.is_dangerous_fire
+                        ? "border-ember/55 bg-ember-soft text-ember"
+                        : "border-brand/35 bg-brand/[0.09] text-ink hover:border-brand/60 hover:bg-brand/[0.14]",
               )}
             >
-              {unoqLive ? (
+              {activeUnoQ ? (
                 <Wifi
                   className={cn(
                     "size-3.5 shrink-0",
-                    unoqLive.safety.manual_stop
+                    activeUnoQ.safety.manual_stop
                       ? "text-estop"
-                      : unoqLive.navigation.is_dangerous_fire
+                      : activeUnoQ.navigation.is_dangerous_fire
                         ? "text-ember"
                         : "text-brand",
                   )}
                 />
               ) : (
-                <WifiOff className="size-3.5 shrink-0 text-ink-3" />
+                <WifiOff className={cn("size-3.5 shrink-0", isSample ? "text-ember" : "text-ink-3")} />
               )}
               <span className="truncate">
-                {!unoqLive
-                  ? "UNO Q Offline"
-                  : unoqLive.safety.manual_stop
-                    ? "UNO Q · E-STOP"
-                    : unoqLive.navigation.is_dangerous_fire
-                      ? `UNO Q · Fire${unoqModels?.primaryName ? ` · ${unoqModels.primaryName}` : ""}`
-                      : unoqModels?.primaryName
-                        ? `UNO Q · ${unoqModels.primaryName}${unoqModels.activeCount > 1 ? ` +${unoqModels.activeCount - 1}` : ""}`
-                        : "UNO Q Online · No model"}
+                {isSample
+                  ? "Sample preview"
+                  : !activeUnoQ
+                    ? "UNO Q Offline"
+                    : activeUnoQ.safety.manual_stop
+                      ? "UNO Q · E-STOP"
+                      : activeUnoQ.navigation.is_dangerous_fire
+                        ? `UNO Q · Fire${unoqModels?.primaryName ? ` · ${unoqModels.primaryName}` : ""}`
+                        : unoqModels?.primaryName
+                          ? `UNO Q · ${unoqModels.primaryName}${unoqModels.activeCount > 1 ? ` +${unoqModels.activeCount - 1}` : ""}`
+                          : "UNO Q Online · No model"}
               </span>
             </Link>
             <button
@@ -1246,8 +1270,8 @@ export function AssistantChat() {
                   <PyroPresence mood={mood} stream={mic.stream} lang={lang} />
                 </div>
                 <span data-pyro-welcome className="ios-hero-badge mb-3">
-                  <span className={cn("size-2 rounded-full", unoqLive ? "bg-ok" : isSample ? "bg-ember" : "bg-ink-3")} />
-                  {unoqLive ? "Live · Arduino UNO Q" : isSample ? "Sample preview" : "Ready"}
+                  <span className={cn("size-2 rounded-full", activeUnoQ ? "bg-ok" : isSample ? "bg-ember" : "bg-ink-3")} />
+                  {activeUnoQ ? "Live · Arduino UNO Q" : isSample ? "Sample preview" : "Ready"}
                 </span>
                 <h2 data-pyro-welcome className="ios-hero-title text-balance text-center text-[clamp(2.1rem,4vw,3.15rem)]">
                   {t.greet(user.firstName)}
@@ -1316,7 +1340,13 @@ export function AssistantChat() {
                   </div>
                 ) : m.role === "alert" ? (
                   <div key={m.id} className="msg-in pl-10">
-                    <FireAlert lang={m.lang} user={user} narrate={m.spoken} />
+                    <FireAlert
+                      lang={m.lang}
+                      user={user}
+                      narrate={m.spoken}
+                      recordIncident={isSample}
+                      onDone={() => setDemoAlertActive(false)}
+                    />
                   </div>
                 ) : m.role === "handoff" ? (
                   <div key={m.id} className="msg-in pl-10">

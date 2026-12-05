@@ -58,11 +58,6 @@ const TWIN_CAMERA_PRESETS: ReadonlyArray<{ id: TwinCameraPreset; label: string }
 const STUDIO_RENDER_SRC = "/renders/pyro-deploy-action.png";
 const STUDIO_RENDER_FALLBACK = "/media/pyro-kitchen-2-deploy.webp";
 
-type ExtendedTelemetry = Telemetry & {
-  motorLeftPct?: number;
-  motorRightPct?: number;
-};
-
 /**
  * Arduino UNO Q robot control (defaults to Live hardware mode; supports switching to Sample preview mode):
  * everyone: see the real camera feed, trigger E-STOP, drive PyroBot with its passive AEGIS-DRAG fire blanket, pause 4WD motors, or open UNO Q AI Studio.
@@ -76,7 +71,7 @@ export function RobotControl() {
   const unoqBaseUrl = unoqUrl || getDefaultUnoQUrl();
   const [note, setNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [twinPreset, setTwinPreset] = useState<TwinCameraPreset>("hero");
-  const t: ExtendedTelemetry = robot.telemetry;
+  const t: Telemetry = robot.telemetry;
   const isSample = dataMode === "sample";
   const connected = robot.roverConnected;
 
@@ -512,7 +507,7 @@ export function RobotControl() {
             baseUrl={unoqBaseUrl}
             online={connected && !isSample}
             locked={!isSample && robot.manualStop}
-            onEstop={() => void run("Pyro is stopped", robot.estop)}
+            onEstop={isSample ? undefined : () => void run("Pyro is stopped", robot.estop)}
             onDrive={
               robot.relayConnected
                 ? (throttle, steer, speedLimit) => {

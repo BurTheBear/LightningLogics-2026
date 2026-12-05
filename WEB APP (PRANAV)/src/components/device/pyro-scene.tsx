@@ -26,10 +26,12 @@ const PAN_X = 1.8;
 export default function PyroScene({
   progress,
   view = "hero",
+  paused = false,
   className,
 }: {
   progress?: React.RefObject<number>;
   view?: PyroView;
+  paused?: boolean;
   className?: string;
 }) {
   const [hidden, setHidden] = useState(false);
@@ -40,6 +42,8 @@ export default function PyroScene({
     document.addEventListener("visibilitychange", sync);
     return () => document.removeEventListener("visibilitychange", sync);
   }, []);
+
+  const isPaused = paused || hidden;
 
   const camera =
     view === "hero"
@@ -52,13 +56,14 @@ export default function PyroScene({
   return (
     <Canvas
       className={className}
-      frameloop={hidden ? "never" : "always"}
+      frameloop="demand"
       dpr={[1, 1.5]}
       shadows
       camera={camera}
       gl={{ antialias: true, powerPreference: "default", toneMapping: THREE.ACESFilmicToneMapping, outputColorSpace: THREE.SRGBColorSpace }}
       onCreated={({ camera }) => camera.lookAt(...look)}
     >
+      <DemandTicker paused={isPaused} />
       <ambientLight intensity={0.25} />
       <directionalLight position={[-3, 6, 4]} intensity={2.2} castShadow shadow-mapSize={[1024, 1024]} />
       <directionalLight position={[4, 2, -4]} intensity={1.4} color="#b9d2ff" />
@@ -68,7 +73,7 @@ export default function PyroScene({
       <Robot progress={progress} view={view} />
       {view === "story" && <PanFire progress={progress} />}
 
-      <ContactShadows position={[0, -0.001, 0]} opacity={0.55} scale={view === "story" ? 14 : 7} blur={2.6} far={2} color="#000000" />
+      <ContactShadows frames={1} position={[0, -0.001, 0]} opacity={0.55} scale={view === "story" ? 14 : 7} blur={2.6} far={2} color="#000000" />
 
       {/* Studio lighting built locally (no HDR download) */}
       <Environment resolution={128}>
@@ -81,6 +86,20 @@ export default function PyroScene({
   );
 }
 
+/** Drives ~45 FPS demand rendering only while the stage is visible and the tab is active. */
+function DemandTicker({ paused }: { paused: boolean }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (paused) return;
+    invalidate();
+    const id = window.setInterval(() => {
+      invalidate();
+    }, 22);
+    return () => window.clearInterval(id);
+  }, [paused, invalidate]);
+  return null;
+}
+
 function Robot({
   progress,
   view,
@@ -91,7 +110,6 @@ function Robot({
   const group = useRef<THREE.Group>(null);
   const sled = useRef<THREE.Group>(null);
   const wheels = useRef<THREE.Group[]>([]);
-  const lastStepRef = useRef(0);
   // Shrink on narrow (portrait) screens so the robot never covers the copy
   const aspect = useThree((s) => s.viewport.aspect);
   const fit = view === "hero" ? Math.min(1, Math.max(0.55, aspect / 1.6)) : 1;
@@ -134,10 +152,7 @@ function Robot({
   ];
 
   useFrame((state, delta) => {
-    const now = performance.now();
-    if (lastStepRef.current > 0 && now - lastStepRef.current < 22) return;
-    lastStepRef.current = now;
-
+    const dt = Math.min(delta, 0.05);
     const t = state.clock.elapsedTime;
     const p = progress?.current ?? 0;
 
@@ -163,7 +178,7 @@ function Robot({
       group.current.position.y = Math.sin(t * 1.4) * 0.006;
     }
     // Wheels creep forward slowly so it reads as a vehicle
-    wheels.current.forEach((w) => w && (w.rotation.y -= delta * 0.6));
+    wheels.current.forEach((w) => w && (w.rotation.y -= dt * 0.6));
     if (sled.current) {
       sled.current.rotation.z = Math.sin(t * 2.2) * 0.01;
     }
@@ -248,7 +263,6 @@ function Robot({
 function PanFire({ progress }: { progress?: React.RefObject<number> }) {
   const flames = useRef<THREE.Group>(null);
   const light = useRef<THREE.PointLight>(null);
-  const lastStepRef = useRef(0);
 
   const flameMat = useMemo(
     () =>
@@ -269,10 +283,6 @@ function PanFire({ progress }: { progress?: React.RefObject<number> }) {
   }, [flameMat, coreMat]);
 
   useFrame((state) => {
-    const now = performance.now();
-    if (lastStepRef.current > 0 && now - lastStepRef.current < 22) return;
-    lastStepRef.current = now;
-
     const t = state.clock.elapsedTime;
     const p = progress?.current ?? 0;
     const fire = ss(0.02, 0.1, p) * (1 - ss(0.68, 0.76, p));
@@ -321,12 +331,14 @@ function PanFire({ progress }: { progress?: React.RefObject<number> }) {
 function FitStoryCamera({ look }: { look: [number, number, number] }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const invalidate = useThree((s) => s.invalidate);
   const [lx, ly, lz] = look;
   useEffect(() => {
     const aspect = size.width / size.height;
     const k = aspect < 1.4 ? Math.min(3, 1.1 / aspect) : 1;
     camera.position.set(lx + (k > 1 ? 0.3 : 0), 2.3 * Math.sqrt(k), 7.4 * k);
     camera.lookAt(lx, ly, lz);
-  }, [camera, size, lx, ly, lz]);
+    invalidate();
+  }, [camera, size, lx, ly, lz, invalidate]);
   return null;
 }

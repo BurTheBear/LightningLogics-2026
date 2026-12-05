@@ -1659,7 +1659,7 @@ function createPyroBotRover() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  32 cm Optimal Deploy Target Ring                                          */
+/*  1.0 ft (30.5 cm) Optimal Standoff Target Ring                             */
 /* -------------------------------------------------------------------------- */
 
 function createDeployTargetRing() {
@@ -2737,7 +2737,6 @@ export function initRobotTwin(container) {
   document.addEventListener("visibilitychange", onVisibilityChange);
 
   const lookTarget = new THREE.Vector3();
-  const deployRingCenter = new THREE.Vector3(0, 0, DEPLOY_RING_Z);
   const tmpColor = new THREE.Color();
   const ledTargetColor = new THREE.Color(COLORS.brand);
   const ledCurrentColor = new THREE.Color(COLORS.brand);

@@ -49,7 +49,7 @@ struct HomeView: View {
         case .none: return "Kitchen is clear"
         case .spotted: return "Fire in the kitchen"
         case .inRange: return "Blanket in range"
-        case .cleared: return "Fire cleared"
+        case .cleared: return store.fireReinspectNeeded ? "Inspect kitchen" : "Fire cleared"
         }
     }
 
@@ -58,7 +58,7 @@ struct HomeView: View {
         switch store.firePhase {
         case .inRange: return "Blanket in range"
         case .spotted: return "Fire now"
-        case .cleared: return "Confirm fire out"
+        case .cleared: return store.fireReinspectNeeded ? "Alert active" : "Confirm fire out"
         case .none:
             if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
             if store.link == .connecting { return "Connecting" }
@@ -194,15 +194,25 @@ struct HomeView: View {
             }
             .buttonStyle(.pyro(.brand))
         } else if store.link == .notPaired {
-            Button { showPairing = true } label: {
-                Label("Pair the robot", systemImage: "qrcode.viewfinder")
+            if store.role == .guest {
+                Button {} label: {
+                    Label("Ask staff to pair", systemImage: "lock.fill")
+                }
+                .buttonStyle(.pyro(.quiet))
+                .disabled(true)
+                .opacity(0.55)
+            } else {
+                Button { showPairing = true } label: {
+                    Label("Pair the robot", systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(.pyro(.primary))
             }
-            .buttonStyle(.pyro(.primary))
         } else if store.firePhase == .cleared {
             Button { tab = .control } label: {
-                Label("Confirm fire out", systemImage: "checkmark.shield.fill")
+                Label(store.fireReinspectNeeded ? "Inspect kitchen" : "Confirm fire out",
+                      systemImage: store.fireReinspectNeeded ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
             }
-            .buttonStyle(.pyro(.go))
+            .buttonStyle(.pyro(store.fireReinspectNeeded ? .accent : .go))
         } else if showLiveFire {
             Button { tab = .control } label: {
                 Label("Go to controls", systemImage: "flame.fill")
@@ -374,9 +384,31 @@ struct IncidentRow: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.pyroOrange)
                 }
+                if let contextTip {
+                    Text(contextTip)
+                        .font(.caption)
+                        .foregroundStyle(Color.ink3)
+                        .padding(.top, 2)
+                }
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var contextTip: String? {
+        guard showTip else { return nil }
+        switch incident.kind {
+        case .fire:
+            return incident.isDetection
+                ? "Inspect the area after the AEGIS-DRAG blanket pass and call 911 if flames spread."
+                : "Small contained fire logged. Confirm the area stays cool."
+        case .smoke:
+            return "PyroBot holds back on smoke alone — check vents, fryers, or appliances."
+        case .stop:
+            return "Motors paused for safety. Clear obstacles before resuming."
+        case .info:
+            return "Operational note recorded by PyroBot."
+        }
     }
 
     private var verifierSummary: String? {

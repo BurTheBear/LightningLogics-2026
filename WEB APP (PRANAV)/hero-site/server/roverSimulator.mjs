@@ -2,13 +2,84 @@
  * Live Simulated PyroBot 4WD Rover Client (`server/roverSimulator.mjs`)
  *
  * Connects over the real `/ws?role=rover` WebSocket protocol to `server/index.mjs`:
- * - Streams live 640x360 dynamic SVG camera frames (RGB / Thermal Ironbow-WhiteHot-Arctic / Detection)
- *   reacting to steering, standoff distance, fire state, blanket drape, and LED bar.
+ * - Streams live 320x180 binary PNG camera frames (RGB / Thermal Ironbow-WhiteHot-Arctic / Detection)
+ *   rendered with pure Node `zlib.deflateSync` (zero external dependencies) reacting to steering,
+ *   standoff distance, fire state, passive AEGIS-DRAG blanket drape, and LED bar.
  * - Simulates 4WD differential drive physics, HC-SR04 standoff, 2x 18650 battery, and thermal cooling.
  * - Runs a local telemetry-grounded On-Car AI responder for bidirectional chat relay testing.
  */
 
+import zlib from "node:zlib";
 import WebSocket from "ws";
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const typeBuf = Buffer.from(type, "ascii");
+  const lenBuf = Buffer.allocUnsafe(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.allocUnsafe(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, crcInput, crcBuf]);
+}
+
+function parseHexRgb(hex) {
+  const clean = String(hex || "#000000").replace(/^#/, "");
+  const num = Number.parseInt(clean.length === 6 ? clean : "000000", 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function encodeRgbPng(width, height, rgbBytes, textChunks = []) {
+  const ihdr = Buffer.allocUnsafe(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // color type: Truecolor RGB
+  ihdr[10] = 0; // compression: deflate
+  ihdr[11] = 0; // filter: standard
+  ihdr[12] = 0; // interlace: none
+
+  const stride = width * 3;
+  const raw = Buffer.allocUnsafe((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * (stride + 1);
+    raw[rowOff] = 0; // filter type 0 (None)
+    raw.set(rgbBytes.subarray(y * stride, (y + 1) * stride), rowOff + 1);
+  }
+  const idatData = zlib.deflateSync(raw, { level: 6 });
+
+  const chunks = [PNG_SIGNATURE, makePngChunk("IHDR", ihdr)];
+  for (const [key, value] of textChunks) {
+    const payload = Buffer.concat([
+      Buffer.from(String(key).slice(0, 79), "latin1"),
+      Buffer.from([0]),
+      Buffer.from(String(value), "latin1"),
+    ]);
+    chunks.push(makePngChunk("tEXt", payload));
+  }
+  chunks.push(makePngChunk("IDAT", idatData), makePngChunk("IEND", Buffer.alloc(0)));
+  return Buffer.concat(chunks);
+}
 
 function clamp(n, min, max, fallback = min) {
   const num = Number(n);
@@ -24,14 +95,6 @@ function mixDifferentialDrive(throttle, steer, speedLimit) {
     left: clamp((rawLeft / peak) * speedLimit, -1, 1, 0),
     right: clamp((rawRight / peak) * speedLimit, -1, 1, 0),
   };
-}
-
-function escapeXml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function easeGentleSCurve(t) {
@@ -154,25 +217,100 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     return alert;
   }
 
-  function renderLiveCameraSvg() {
-    const W = 640;
-    const H = 360;
-    const cx = Math.round(W * 0.52 - sim.xOffset * 2.8);
+  const FRAME_W = 320;
+  const FRAME_H = 180;
+  const frameRgb = new Uint8Array(FRAME_W * FRAME_H * 3);
+
+  function blendPixel(x, y, r, g, b, alpha = 1) {
+    if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H || alpha <= 0) return;
+    const idx = (y * FRAME_W + x) * 3;
+    if (alpha >= 0.999) {
+      frameRgb[idx] = r;
+      frameRgb[idx + 1] = g;
+      frameRgb[idx + 2] = b;
+      return;
+    }
+    const inv = 1 - alpha;
+    frameRgb[idx] = Math.round(frameRgb[idx] * inv + r * alpha);
+    frameRgb[idx + 1] = Math.round(frameRgb[idx + 1] * inv + g * alpha);
+    frameRgb[idx + 2] = Math.round(frameRgb[idx + 2] * inv + b * alpha);
+  }
+
+  function fillRect(x0, y0, w, h, rgb, alpha = 1) {
+    const startX = Math.max(0, Math.round(x0));
+    const endX = Math.min(FRAME_W - 1, Math.round(x0 + w - 1));
+    const startY = Math.max(0, Math.round(y0));
+    const endY = Math.min(FRAME_H - 1, Math.round(y0 + h - 1));
+    const [r, g, b] = rgb;
+    for (let y = startY; y <= endY; y++) {
+      for (let x = startX; x <= endX; x++) {
+        blendPixel(x, y, r, g, b, alpha);
+      }
+    }
+  }
+
+  function strokeRect(x0, y0, w, h, rgb, thickness = 1, dashed = false) {
+    const sx = Math.round(x0);
+    const sy = Math.round(y0);
+    const ex = Math.round(x0 + w);
+    const ey = Math.round(y0 + h);
+    const [r, g, b] = rgb;
+    for (let x = sx; x <= ex; x++) {
+      if (dashed && Math.floor((x - sx) / 5) % 2 === 1) continue;
+      for (let t = 0; t < thickness; t++) {
+        blendPixel(x, sy + t, r, g, b, 1);
+        blendPixel(x, ey - t, r, g, b, 1);
+      }
+    }
+    for (let y = sy; y <= ey; y++) {
+      if (dashed && Math.floor((y - sy) / 5) % 2 === 1) continue;
+      for (let t = 0; t < thickness; t++) {
+        blendPixel(sx + t, y, r, g, b, 1);
+        blendPixel(ex - t, y, r, g, b, 1);
+      }
+    }
+  }
+
+  function fillEllipse(cx, cy, rx, ry, rgb, alpha = 1, radialFalloff = false) {
+    if (rx <= 0 || ry <= 0) return;
+    const minX = Math.max(0, Math.floor(cx - rx));
+    const maxX = Math.min(FRAME_W - 1, Math.ceil(cx + rx));
+    const minY = Math.max(0, Math.floor(cy - ry));
+    const maxY = Math.min(FRAME_H - 1, Math.ceil(cy + ry));
+    const [r, g, b] = rgb;
+    for (let y = minY; y <= maxY; y++) {
+      const dy = (y - cy) / ry;
+      const dy2 = dy * dy;
+      if (dy2 > 1) continue;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = (x - cx) / rx;
+        const d2 = dx * dx + dy2;
+        if (d2 <= 1) {
+          const a = radialFalloff ? alpha * Math.max(0, 1 - Math.sqrt(d2)) : alpha;
+          blendPixel(x, y, r, g, b, a);
+        }
+      }
+    }
+  }
+
+  function renderLiveCameraPng() {
+    const cx = Math.round(FRAME_W * 0.52 - sim.xOffset * 1.4);
     const scale = clamp(42 / Math.max(20, sim.standoffCm), 0.55, 1.55);
-    const panRx = Math.round(78 * scale);
-    const panRy = Math.round(22 * scale);
-    const panY = Math.round(236 + (scale - 1) * 26);
-    const flicker = Math.sin(sim.phase * 5.2) * 7;
-    const flameH = Math.round((96 + flicker) * scale);
+    const panRx = Math.round(39 * scale);
+    const panRy = Math.round(11 * scale);
+    const panY = Math.round(118 + (scale - 1) * 13);
+    const flicker = Math.sin(sim.phase * 5.2) * 3.5;
+    const flameH = Math.round((48 + flicker) * scale);
     const isThermal = sim.visionMode === "thermal";
     const isDetection = sim.visionMode === "detection";
 
-    const paletteStops =
+    const paletteHexes =
       sim.palette === "white_hot"
         ? ["#07080a", "#3d424b", "#9ca4b0", "#f3f4f6", "#ffffff"]
         : sim.palette === "arctic"
           ? ["#050914", "#0f3159", "#1d7cb5", "#7fd4ff", "#fff5d6"]
           : ["#080517", "#3d0d5e", "#b3243b", "#ff6a1a", "#fff2a6"];
+    const pal = paletteHexes.map(parseHexRgb);
 
     const paletteLabel =
       sim.palette === "white_hot"
@@ -180,76 +318,151 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
         : sim.palette === "arctic"
           ? "ARCTIC"
           : "IRONBOW";
-    const modeHudLabel = isThermal
-      ? `THERMAL (${paletteLabel})`
-      : sim.visionMode.toUpperCase();
+    const modeHudLabel = isThermal ? `THERMAL (${paletteLabel})` : sim.visionMode.toUpperCase();
 
-    const bgTop = isThermal ? paletteStops[0] : sim.ledBarOn ? "#0d1118" : "#05070a";
-    const bgBot = isThermal ? paletteStops[1] : sim.ledBarOn ? "#1b2029" : "#0d1015";
-    const counterFill = isThermal ? paletteStops[1] : "#1d222c";
-    const panFill = isThermal ? paletteStops[2] : "#353c48";
-    const panRim = isThermal ? paletteStops[3] : "#737d8c";
+    const bgTop = isThermal ? pal[0] : parseHexRgb(sim.ledBarOn ? "#0d1118" : "#05070a");
+    const bgBot = isThermal ? pal[1] : parseHexRgb(sim.ledBarOn ? "#1b2029" : "#0d1015");
+    const counterRgb = isThermal ? pal[1] : parseHexRgb("#1d222c");
+    const panRgb = isThermal ? pal[2] : parseHexRgb("#353c48");
+    const panRimRgb = isThermal ? pal[3] : parseHexRgb("#737d8c");
 
-    const boxX = Math.round(cx - panRx * 0.92);
-    const boxY = Math.round(panY - flameH - 18);
-    const boxW = Math.round(panRx * 1.84);
-    const boxH = Math.round(flameH + panRy + 26);
+    // 1. Background wall gradient + countertop lower deck
+    const counterY = 104;
+    for (let y = 0; y < FRAME_H; y++) {
+      let r;
+      let g;
+      let b;
+      if (y < counterY) {
+        const t = y / counterY;
+        r = Math.round(bgTop[0] + (bgBot[0] - bgTop[0]) * t);
+        g = Math.round(bgTop[1] + (bgBot[1] - bgTop[1]) * t);
+        b = Math.round(bgTop[2] + (bgBot[2] - bgTop[2]) * t);
+        if (y === 34 || y === 56 || y === 78 || y === 100) {
+          r = Math.min(255, r + 10);
+          g = Math.min(255, g + 10);
+          b = Math.min(255, b + 12);
+        }
+      } else if (y === counterY) {
+        r = Math.min(255, counterRgb[0] + 28);
+        g = Math.min(255, counterRgb[1] + 28);
+        b = Math.min(255, counterRgb[2] + 30);
+      } else {
+        r = counterRgb[0];
+        g = counterRgb[1];
+        b = counterRgb[2];
+      }
+      const rowStart = y * FRAME_W * 3;
+      for (let x = 0; x < FRAME_W; x++) {
+        const off = rowStart + x * 3;
+        frameRgb[off] = r;
+        frameRgb[off + 1] = g;
+        frameRgb[off + 2] = b;
+      }
+    }
 
-    const flameMarkup = sim.fireActive
-      ? `
-        <ellipse cx="${cx}" cy="${panY - 4}" rx="${Math.round(panRx * 1.45)}" ry="${Math.round(panRy * 1.9)}" fill="url(#heatGlow)" opacity="0.82"/>
-        <path d="M${cx - Math.round(38 * scale)},${panY} Q${cx - Math.round(52 * scale)},${panY - Math.round(flameH * 0.55)} ${cx - Math.round(6 * scale)},${panY - flameH} Q${cx + Math.round(14 * scale)},${panY - Math.round(flameH * 0.65)} ${cx + Math.round(42 * scale)},${panY} Z" fill="url(#flameOuter)"/>
-        <path d="M${cx - Math.round(20 * scale)},${panY - 2} Q${cx - Math.round(18 * scale)},${panY - Math.round(flameH * 0.48)} ${cx + Math.round(2 * scale)},${panY - Math.round(flameH * 0.72)} Q${cx + Math.round(22 * scale)},${panY - Math.round(flameH * 0.42)} ${cx + Math.round(22 * scale)},${panY - 2} Z" fill="url(#flameCore)"/>
-      `
-      : !sim.blanketLoaded
-        ? `
-          <ellipse cx="${cx}" cy="${panY - 2}" rx="${Math.round(panRx * 1.28)}" ry="${Math.round(panRy * 1.35)}" fill="${isThermal ? paletteStops[2] : "#d8d3c8"}" stroke="${isThermal ? paletteStops[3] : "#f0ece2"}" stroke-width="2"/>
-          <path d="M${cx - Math.round(panRx * 0.85)},${panY - 4} Q${cx},${panY - Math.round(panRy * 1.1)} ${cx + Math.round(panRx * 0.85)},${panY - 4}" fill="none" stroke="${isThermal ? paletteStops[4] : "#8f8a80"}" stroke-width="1.5" stroke-dasharray="6 4"/>
-          <text x="${cx}" y="${panY + 4}" text-anchor="middle" fill="${isThermal ? "#ffffff" : "#22252b"}" font-family="monospace" font-size="11" font-weight="700">14×14″ FIBERGLASS SEAL</text>
-        `
-        : "";
+    // 2. Burner base, skillet rim & body, and skillet handle
+    fillEllipse(cx, panY + 7, Math.round(panRx * 1.18), Math.round(panRy * 1.25), [7, 8, 11], 1);
+    fillEllipse(cx, panY + 2, panRx + 1, panRy + 1, panRimRgb, 1);
+    fillEllipse(cx, panY + 2, Math.max(2, panRx - 2), Math.max(2, panRy - 2), panRgb, 1);
+    const handleLen = Math.round(34 * scale);
+    for (let i = 0; i < handleLen; i++) {
+      const hx = cx + panRx - 2 + i;
+      const hy = Math.round(panY + 1 - (i / Math.max(1, handleLen)) * 7 * scale);
+      fillRect(hx, hy - 1, 2, 3, panRimRgb, 1);
+    }
 
-    const detectionMarkup =
-      isDetection && sim.fireActive
-        ? `
-          <rect x="${boxX}" y="${boxY}" width="${boxW}" height="${boxH}" rx="4" fill="none" stroke="#FF6A1A" stroke-width="2" stroke-dasharray="10 6"/>
-          <rect x="${boxX}" y="${Math.max(12, boxY - 22)}" width="166" height="20" rx="4" fill="#FF6A1A"/>
-          <text x="${boxX + 8}" y="${Math.max(26, boxY - 8)}" fill="#050608" font-family="monospace" font-size="11" font-weight="700">PAN FIRE ${sim.confidence.toFixed(1)}% · ${Math.round(sim.peakTempC)}°C</text>
-        `
-        : isThermal
-          ? `
-            <circle cx="${cx}" cy="${panY - Math.round(flameH * 0.35)}" r="10" fill="none" stroke="#ffffff" stroke-width="1.5"/>
-            <line x1="${cx - 16}" y1="${panY - Math.round(flameH * 0.35)}" x2="${cx + 16}" y2="${panY - Math.round(flameH * 0.35)}" stroke="#ffffff" stroke-width="1.2"/>
-            <line x1="${cx}" y1="${panY - Math.round(flameH * 0.35) - 16}" x2="${cx}" y2="${panY - Math.round(flameH * 0.35) + 16}" stroke="#ffffff" stroke-width="1.2"/>
-            <rect x="${cx + 18}" y="${panY - Math.round(flameH * 0.35) - 12}" width="92" height="22" rx="4" fill="rgba(5,6,8,0.82)" stroke="rgba(255,255,255,0.28)"/>
-            <text x="${cx + 25}" y="${panY - Math.round(flameH * 0.35) + 3}" fill="#ffffff" font-family="monospace" font-size="11" font-weight="700">MAX ${Math.round(sim.peakTempC)}°C</text>
-            <rect x="${W - 28}" y="58" width="12" height="192" rx="4" fill="url(#thermalScale)" stroke="rgba(255,255,255,0.25)"/>
-            <text x="${W - 34}" y="68" text-anchor="end" fill="#e5e7eb" font-family="monospace" font-size="10">${Math.round(sim.peakTempC)}°C</text>
-            <text x="${W - 34}" y="248" text-anchor="end" fill="#9ca3af" font-family="monospace" font-size="10">${Math.round(sim.ambientTempC)}°C</text>
-          `
-          : "";
+    // 3. Active flame OR passive AEGIS-DRAG fiberglass blanket
+    if (sim.fireActive) {
+      const glowRgb = isThermal ? pal[3] : [255, 118, 28];
+      const outerRgb = isThermal ? pal[3] : [255, 92, 16];
+      const coreRgb = isThermal ? pal[4] : [255, 224, 128];
+      fillEllipse(cx, panY - 4, Math.round(panRx * 1.35), Math.round(panRy * 1.9), glowRgb, 0.72, true);
+      for (let dy = 0; dy < flameH; dy++) {
+        const u = dy / Math.max(1, flameH);
+        const halfW = Math.max(1, Math.round((1 - u * u) * 20 * scale));
+        const sway = Math.round(Math.sin(sim.phase * 5.2 + u * 3.1) * 2.5 * u);
+        fillRect(cx - halfW + sway, panY - dy, halfW * 2, 1, outerRgb, 0.92);
+        if (u < 0.72) {
+          const coreW = Math.max(1, Math.round((1 - (u / 0.72) ** 2) * 10 * scale));
+          fillRect(cx - coreW + sway, panY - dy, coreW * 2, 1, coreRgb, 0.95);
+        }
+      }
+    } else if (!sim.blanketLoaded) {
+      fillEllipse(
+        cx,
+        panY - 1,
+        Math.round(panRx * 1.28),
+        Math.round(panRy * 1.35),
+        isThermal ? pal[2] : [216, 211, 200],
+        0.96,
+      );
+      fillEllipse(
+        cx,
+        panY - 1,
+        Math.round(panRx * 1.15),
+        Math.round(panRy * 1.1),
+        isThermal ? pal[3] : [235, 230, 220],
+        0.45,
+      );
+    }
 
-    const passiveDragMarkup =
-      sim.deployProgress > 0.01 && sim.blanketLoaded
-        ? (() => {
-            const p = clamp(sim.deployProgress, 0, 1);
-            const dragY = Math.round(panY + 46 * (1 - p) - 2);
-            const blanketW = Math.round(panRx * (0.85 + 0.43 * p));
-            const blanketH = Math.round(panRy * (0.85 + 0.5 * p));
-            return `
-              <ellipse cx="${cx}" cy="${dragY}" rx="${blanketW}" ry="${blanketH}" fill="${isThermal ? paletteStops[2] : "#d8d3c8"}" stroke="${isThermal ? paletteStops[3] : "#f0ece2"}" stroke-width="2" opacity="0.92"/>
-              <text x="${cx}" y="${dragY + 4}" text-anchor="middle" fill="${isThermal ? "#ffffff" : "#22252b"}" font-family="monospace" font-size="10" font-weight="700">AEGIS-DRAG PASSIVE BLANKET</text>
-            `;
-          })()
-        : "";
+    // Passive AEGIS-DRAG glide overlay during active smother pass
+    if (sim.deployProgress > 0.01 && sim.blanketLoaded) {
+      const p = clamp(sim.deployProgress, 0, 1);
+      const dragY = Math.round(panY + 23 * (1 - p) - 1);
+      const blanketW = Math.round(panRx * (0.85 + 0.43 * p));
+      const blanketH = Math.round(panRy * (0.85 + 0.5 * p));
+      fillEllipse(
+        cx,
+        dragY,
+        blanketW,
+        blanketH,
+        isThermal ? pal[2] : [216, 211, 200],
+        0.92,
+      );
+    }
 
-    const statusBadgeColor = sim.manualStop
-      ? "#dc2626"
-      : sim.deploying
-        ? "#f59e0b"
-        : sim.fireActive
-          ? "#FF6A1A"
-          : "#22c55e";
+    // 4. Detection bounding box OR Thermal crosshair + right-edge FLIR scale bar
+    if (isDetection && sim.fireActive) {
+      const boxX = Math.round(cx - panRx * 0.92);
+      const boxY = Math.round(panY - flameH - 9);
+      const boxW = Math.round(panRx * 1.84);
+      const boxH = Math.round(flameH + panRy + 13);
+      strokeRect(boxX, boxY, boxW, boxH, [255, 106, 26], 2, true);
+      fillRect(boxX, Math.max(6, boxY - 11), Math.min(92, boxW), 10, [255, 106, 26], 1);
+    } else if (isThermal) {
+      const targetY = Math.round(panY - flameH * 0.35);
+      fillRect(cx - 8, targetY, 17, 1, [255, 255, 255], 0.9);
+      fillRect(cx, targetY - 8, 1, 17, [255, 255, 255], 0.9);
+      const barX = FRAME_W - 16;
+      const barTop = 28;
+      const barH = 96;
+      for (let i = 0; i < barH; i++) {
+        const norm = 1 - i / Math.max(1, barH - 1);
+        const scaled = norm * (pal.length - 1);
+        const lo = Math.min(pal.length - 1, Math.floor(scaled));
+        const hi = Math.min(pal.length - 1, lo + 1);
+        const f = scaled - lo;
+        const rgb = [
+          Math.round(pal[lo][0] + (pal[hi][0] - pal[lo][0]) * f),
+          Math.round(pal[lo][1] + (pal[hi][1] - pal[lo][1]) * f),
+          Math.round(pal[lo][2] + (pal[hi][2] - pal[lo][2]) * f),
+        ];
+        fillRect(barX, barTop + i, 8, 1, rgb, 1);
+      }
+      strokeRect(barX, barTop, 8, barH, [220, 224, 232], 1, false);
+    }
+
+    // 5. Status pill (top-left) + mode pill (top-right)
+    const statusBadgeRgb = parseHexRgb(
+      sim.manualStop
+        ? "#dc2626"
+        : sim.deploying
+          ? "#f59e0b"
+          : sim.fireActive
+            ? "#FF6A1A"
+            : "#22c55e",
+    );
     const statusText = sim.manualStop
       ? "E-STOP LATCHED"
       : sim.deploying
@@ -260,56 +473,26 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
             ? "SMOTHERED"
             : "ALL CLEAR";
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-      <defs>
-        <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="${bgTop}"/>
-          <stop offset="100%" stop-color="${bgBot}"/>
-        </linearGradient>
-        <linearGradient id="thermalScale" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%" stop-color="${paletteStops[0]}"/>
-          <stop offset="25%" stop-color="${paletteStops[1]}"/>
-          <stop offset="50%" stop-color="${paletteStops[2]}"/>
-          <stop offset="75%" stop-color="${paletteStops[3]}"/>
-          <stop offset="100%" stop-color="${paletteStops[4]}"/>
-        </linearGradient>
-        <radialGradient id="heatGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="${isThermal ? paletteStops[4] : "#ff8c2b"}" stop-opacity="0.95"/>
-          <stop offset="55%" stop-color="${isThermal ? paletteStops[3] : "#ff6a1a"}" stop-opacity="0.45"/>
-          <stop offset="100%" stop-color="${isThermal ? paletteStops[1] : "#ff6a1a"}" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="flameOuter" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%" stop-color="${isThermal ? paletteStops[3] : "#ff4d00"}"/>
-          <stop offset="100%" stop-color="${isThermal ? paletteStops[4] : "#ff9b26"}"/>
-        </linearGradient>
-        <linearGradient id="flameCore" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%" stop-color="${isThermal ? paletteStops[4] : "#ffd166"}"/>
-          <stop offset="100%" stop-color="#ffffff"/>
-        </linearGradient>
-      </defs>
-      <rect width="${W}" height="${H}" fill="url(#wall)"/>
-      <g stroke="rgba(255,255,255,0.06)" stroke-width="1">
-        <line x1="0" y1="68" x2="${W}" y2="68"/>
-        <line x1="0" y1="112" x2="${W}" y2="112"/>
-        <line x1="0" y1="156" x2="${W}" y2="156"/>
-        <line x1="0" y1="200" x2="${W}" y2="200"/>
-      </g>
-      <polygon points="0,208 ${W},208 ${W},${H} 0,${H}" fill="${counterFill}"/>
-      <line x1="0" y1="208" x2="${W}" y2="208" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>
-      <ellipse cx="${cx}" cy="${panY + 14}" rx="${Math.round(panRx * 1.18)}" ry="${Math.round(panRy * 1.25)}" fill="#07080b" stroke="${sim.fireActive ? "#FF6A1A" : "rgba(255,255,255,0.14)"}" stroke-width="1.5"/>
-      <ellipse cx="${cx}" cy="${panY + 4}" rx="${panRx}" ry="${panRy}" fill="${panFill}" stroke="${panRim}" stroke-width="2"/>
-      <line x1="${cx + panRx - 4}" y1="${panY + 2}" x2="${cx + panRx + Math.round(68 * scale)}" y2="${panY - Math.round(14 * scale)}" stroke="${panRim}" stroke-width="${Math.max(4, Math.round(6 * scale))}" stroke-linecap="round"/>
-      ${flameMarkup}
-      ${passiveDragMarkup}
-      ${detectionMarkup}
-      <rect x="14" y="14" width="218" height="26" rx="5" fill="rgba(5,6,8,0.78)" stroke="rgba(255,255,255,0.12)"/>
-      <circle cx="28" cy="27" r="4.5" fill="${statusBadgeColor}"/>
-      <text x="40" y="31" fill="#F3F4F6" font-family="monospace" font-size="11" font-weight="700">UNO Q CSI · ${escapeXml(statusText)}</text>
-      <rect x="${W - 252}" y="14" width="238" height="26" rx="5" fill="rgba(5,6,8,0.78)" stroke="rgba(255,255,255,0.12)"/>
-      <text x="${W - 242}" y="31" fill="#9AA3AE" font-family="monospace" font-size="11">${escapeXml(modeHudLabel)} · ${Math.round(sim.standoffCm)}cm · ${sim.inferenceMs.toFixed(1)}ms</text>
-    </svg>`;
+    fillRect(7, 7, 108, 13, [5, 6, 8], 0.8);
+    fillEllipse(14, 13, 3, 3, statusBadgeRgb, 1);
+    fillRect(FRAME_W - 124, 7, 117, 13, [5, 6, 8], 0.8);
+    fillRect(FRAME_W - 118, 12, 24, 3, isThermal ? pal[3] : isDetection ? [255, 106, 26] : [154, 163, 174], 0.9);
 
-    return Buffer.from(svg, "utf8").toString("base64");
+    const hudMeta = JSON.stringify({
+      hud: `UNO Q CSI · ${statusText}`,
+      mode: modeHudLabel,
+      visionMode: sim.visionMode,
+      palette: sim.palette,
+      paletteStops: paletteHexes,
+      fireActive: sim.fireActive,
+      confidence: sim.confidence,
+      peakTempC: Math.round(sim.peakTempC),
+      standoffCm: Math.round(sim.standoffCm),
+      passiveDragReady: sim.passiveDragReady,
+    });
+
+    const pngBuf = encodeRgbPng(FRAME_W, FRAME_H, frameRgb, [["PyroMeta", hudMeta]]);
+    return pngBuf.toString("base64");
   }
 
   function answerOnCarAi(text) {
@@ -411,10 +594,10 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     if (!running || !ws || ws.readyState !== WebSocket.OPEN) return;
     sendJson({
       type: "camera_frame",
-      mime: "image/jpeg",
-      width: 640,
-      height: 360,
-      data: renderLiveCameraSvg(),
+      mime: "image/png",
+      width: FRAME_W,
+      height: FRAME_H,
+      data: renderLiveCameraPng(),
     });
   }
 
@@ -684,7 +867,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       emitCameraFrame();
       return;
     }
-    if (cmd === "reload_blanket" || cmd === "reset_drag") {
+    if (cmd === "reload_blanket" || cmd === "reset_drag" || cmd === "reset_passive_drag") {
       if (deployTimer) {
         clearInterval(deployTimer);
         deployTimer = null;

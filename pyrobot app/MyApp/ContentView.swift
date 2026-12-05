@@ -31,23 +31,26 @@ struct ContentView: View {
         }
         // Selected tab icon is flame red; screens keep the blue tint.
         .tint(Color.ember)
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .overlay(alignment: .top) {
-            VStack(spacing: 8) {
-                if !showSettings, let toast = store.toast {
-                    ToastView(toast: toast)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .onTapGesture { store.toast = nil }
-                        .id(toast.id)
-                }
-                // Fire mode: pinned on Events and chat. Home and Control show the full fire card instead.
-                if !store.isSampleMode, store.firePhase != .none, tab == .events || tab == .pyro {
-                    FireModeBanner { tab = .control }
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+        .minimizeTabBarOnScroll()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // Fire mode: pinned on Events and chat so navigation bars shift cleanly below it.
+            if !store.isSampleMode, store.firePhase != .none, tab == .events || tab == .pyro {
+                FireModeBanner { tab = .control }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
+        }
+        .overlay(alignment: .top) {
+            if !showSettings, let toast = store.toast {
+                ToastView(toast: toast)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { store.toast = nil }
+                    .id(toast.id)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
         }
         .animation(.spring(duration: 0.35, bounce: 0.2), value: store.toast)
         .animation(.spring(duration: 0.45, bounce: 0.25), value: store.firePhase)
@@ -78,9 +81,16 @@ struct ContentView: View {
         .onOpenURL { url in
             // pyrobot://pair?host=192.168.1.20:8787&code=A1B2C3 (from the `npm run pair` QR code)
             if let pairing = Pairing(url: url) {
+                guard store.role != .guest else {
+                    store.show(Toast(title: "Staff access required",
+                                     detail: "Guests can't pair the robot from a link. Ask a chef or supervisor."),
+                               critical: true)
+                    return
+                }
                 showPairing = false
-                store.pair(pairing)
-                tab = .control
+                if store.pair(pairing) {
+                    tab = .control
+                }
             }
         }
         .sensoryFeedback(.selection, trigger: tab)
@@ -105,6 +115,15 @@ extension View {
     func inlineTitle() -> some View {
         #if os(iOS)
         self.navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func minimizeTabBarOnScroll() -> some View {
+        #if os(iOS)
+        self.tabBarMinimizeBehavior(.onScrollDown)
         #else
         self
         #endif

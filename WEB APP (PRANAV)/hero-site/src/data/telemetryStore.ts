@@ -113,9 +113,9 @@ export const COMPLIANCE_EXPORT_SYSTEM_INFO: ComplianceExportSystemInfo =
     controller: "Qualcomm Arduino UNO Q",
     chassis: "Freenove 4WD",
     suppression:
-      "Single straight 180° pivoting arm with pre-spread 14×14″ dry fiberglass fire blanket",
+      "AEGIS-DRAG 100% passive floor-dragging 14×14″ dry fiberglass fire blanket (0 arm motors)",
     safetyModel:
-      "Autonomous >80% local vision deployment with instant hardware NC E-Stop and app E-Stop override",
+      "Autonomous >50% local vision lock (1.0\u00A0ft / 30.5\u00A0cm stop) with instant hardware NC E-Stop and app E-Stop override",
     scopeNotice:
       "Small, contained kitchen fires only. Zero water, no spill cleanup. Prototype demonstration — not a UL-listed extinguisher, hood suppression system, or evacuation substitute.",
   });
@@ -146,8 +146,8 @@ export const TELEMETRY_DEFAULTS = {
   smotheredPeakTempC: 68,
   fireConfidencePct: 96.4,
   clearConfidencePct: 0,
-  autoDeployThresholdPct: 80,
-  autoDeployArmAngleDeg: 180,
+  autoDeployThresholdPct: 50,
+  autoDeployArmAngleDeg: 0,
   standoffCm: 42,
   standoffSafeMinCm: 35,
   standoffSafeMaxCm: 60,
@@ -161,7 +161,7 @@ export const TELEMETRY_DEFAULTS = {
 
 export interface AutonomousDeploymentInput {
   zone: string;
-  /** Confidence as fractional [0, 1] (e.g. 0.88) or percentage (1, 100] (e.g. 88). Must be strictly > 80%. */
+  /** Confidence as fractional [0, 1] (e.g. 0.88) or percentage (1, 100] (e.g. 88). Must be strictly > 50%. */
   confidence: number;
   peakTempC?: number;
   inferenceMs?: number;
@@ -453,7 +453,7 @@ export function normalizeConfidencePct(
 
 /**
  * Returns true when confidence strictly exceeds the autonomous deployment
- * threshold (>80% by default; supports both fractional >0.8 and percentage >80).
+ * threshold (>50% by default; supports both fractional >0.5 and percentage >50).
  */
 export function isAutonomousDeployConfidence(
   confidence: number | null | undefined,
@@ -464,8 +464,8 @@ export function isAutonomousDeployConfidence(
 }
 
 /**
- * Returns true when a recorded compliance event represents an autonomous (>80%)
- * straight-arm blanket deployment rather than an operator-confirmed action.
+ * Returns true when a recorded compliance event represents an autonomous (>50%)
+ * AEGIS-DRAG passive floor-dragging blanket deployment rather than an operator-confirmed action.
  */
 export function isAutonomousDeploymentEvent(event: ComplianceEvent): boolean {
   if (event.type !== "blanket_deployed") {
@@ -782,17 +782,17 @@ const DEFAULT_EVENT_DETAILS: Record<ComplianceEventType, string> = {
   false_alarm_rejected: "False alarm rejected by vision and thermal check",
   human_confirm: "Operator confirmed active fire event",
   blanket_deployed:
-    "Straight 180° arm swung pre-spread 14×14″ dry fiberglass fire blanket over target zone",
+    "AEGIS-DRAG passive floor-dragging 14×14″ dry fiberglass fire blanket sealed target zone (0 arm motors)",
   manual_estop: "Manual emergency stop engaged",
   system_reset: "System returned to standby",
   zone_change: "Active kitchen zone changed",
 };
 
 const AUTONOMOUS_DETECTION_DEFAULT_DETAIL =
-  "Pan fire confidence >80% on local Qualcomm Arduino UNO Q — autonomous 180° arm deploy armed";
+  "Pan fire confidence >50% on local Qualcomm Arduino UNO Q — autonomous AEGIS-DRAG pass armed";
 
 const AUTONOMOUS_DEPLOY_DEFAULT_DETAIL =
-  "Autonomous >80% 180° straight-arm swing with pre-spread 14×14″ dry fiberglass fire blanket";
+  "Autonomous >50% AEGIS-DRAG passive floor-dragging 14×14″ dry fiberglass fire blanket pass (0 arm motors)";
 
 function resolveDefaultEventDetail(input: {
   type: ComplianceEventType;
@@ -1529,9 +1529,9 @@ export class TelemetryStore {
   }
 
   /**
-   * Logs an autonomous >80% local-vision fire-blanket deployment without requiring
-   * human confirmation. Enforces strict >80% confidence (supporting fractional >0.8
-   * or percentage >80) and refuses deployment while hardwired/app E-Stop is latched.
+   * Logs an autonomous >50% local-vision AEGIS-DRAG fire-blanket deployment without requiring
+   * human confirmation. Enforces strict >50% confidence (supporting fractional >0.5
+   * or percentage >50) and refuses deployment while hardwired/app E-Stop is latched.
    */
   recordAutonomousDeployment(
     input: AutonomousDeploymentInput,

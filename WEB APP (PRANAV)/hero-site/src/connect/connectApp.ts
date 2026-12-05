@@ -101,6 +101,7 @@ const FALLBACK_HTTP_BASE = "http://127.0.0.1:8787";
 const PAIRING_STORAGE_KEY = "pyro.pairingCode";
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 10_000;
+const MAX_RECONNECT_ATTEMPTS = 8;
 const ESTOP_ACK_TIMEOUT_MS = 1500;
 const PING_INTERVAL_MS = 15_000;
 const MAX_ALERTS = 25;
@@ -538,9 +539,11 @@ function initConnectConsole(): void {
   let ws: WebSocket | null = null;
   let wsConnected = false;
   let wsConnecting = false;
+  let wsEverConnected = false;
   let manualDisconnect = false;
   let authBlocked = false;
   let reconnectAttempt = 0;
+  let reconnectPausedForHidden = false;
   let reconnectTimer: number | null = null;
   let pingTimer: number | null = null;
 
@@ -1745,11 +1748,24 @@ function initConnectConsole(): void {
   // -------------------------------------------------------------------------
   function scheduleReconnect(): void {
     if (manualDisconnect || authBlocked) return;
+    if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+      clearReconnectTimer();
+      return;
+    }
+    if (document.hidden) {
+      reconnectPausedForHidden = true;
+      clearReconnectTimer();
+      return;
+    }
     clearReconnectTimer();
     const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, reconnectAttempt));
-    reconnectAttempt = Math.min(reconnectAttempt + 1, 6);
+    reconnectAttempt += 1;
     reconnectTimer = window.setTimeout(() => {
       reconnectTimer = null;
+      if (document.hidden) {
+        reconnectPausedForHidden = true;
+        return;
+      }
       void connectWebSocket();
     }, delay);
   }
@@ -1835,8 +1851,10 @@ function initConnectConsole(): void {
       if (ws !== socket) return;
       wsConnected = true;
       wsConnecting = false;
+      wsEverConnected = true;
       authBlocked = false;
       reconnectAttempt = 0;
+      reconnectPausedForHidden = false;
       lastPublicStateJson = null;
       lastPublicStateAt = 0;
       syncConnectionUI();
@@ -2041,6 +2059,8 @@ function initConnectConsole(): void {
       }
 
       if (!wsConnected && !wsConnecting) {
+        reconnectAttempt = 0;
+        reconnectPausedForHidden = false;
         void connectWebSocket();
       }
 
@@ -2088,6 +2108,8 @@ function initConnectConsole(): void {
       disconnectWebSocket(true);
     } else {
       authBlocked = false;
+      reconnectAttempt = 0;
+      reconnectPausedForHidden = false;
       void connectWebSocket();
     }
   });
@@ -2173,14 +2195,35 @@ function initConnectConsole(): void {
     { capture: true },
   );
 
-  // Pause WebGL sim camera when tab is hidden
+  // Pause WebGL sim camera & WS reconnect timers when tab is hidden
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopSimHudLoop();
       simCamera?.setActive(false);
-    } else if (simCameraActive && simCamera && roverConnected && isSimulatorRover) {
-      simCamera.setActive(true);
-      startSimHudLoop();
+      if (reconnectTimer !== null) {
+        clearReconnectTimer();
+        reconnectPausedForHidden = true;
+      }
+    } else {
+      if (simCameraActive && simCamera && roverConnected && isSimulatorRover) {
+        simCamera.setActive(true);
+        startSimHudLoop();
+      }
+      if (
+        !wsConnected &&
+        !wsConnecting &&
+        !manualDisconnect &&
+        !authBlocked &&
+        (wsEverConnected || reconnectPausedForHidden)
+      ) {
+        reconnectPausedForHidden = false;
+        if (wsEverConnected) {
+          reconnectAttempt = 0;
+        }
+        if (reconnectAttempt < MAX_RECONNECT_ATTEMPTS) {
+          void connectWebSocket();
+        }
+      }
     }
   });
 

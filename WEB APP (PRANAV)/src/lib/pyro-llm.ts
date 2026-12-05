@@ -96,7 +96,7 @@ export async function answerPyro(
 const LANGUAGE_RULE = {
   en: "Answer in the same language the person writes in (English or Spanish).",
   es: "Responde SIEMPRE en español sencillo, aunque los datos de abajo estén en inglés. " +
-    "Usa estas palabras: manta contra incendios (fire blanket), parrilla (grill), freidoras (fryers), Confirmar (Confirm).",
+    "Usa estas palabras: manta contra incendios pasiva AEGIS-DRAG (AEGIS-DRAG passive fire blanket), parrilla (grill), freidoras (fryers), paro de emergencia (E-STOP).",
 };
 
 async function askModel(

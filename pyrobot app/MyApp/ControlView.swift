@@ -57,7 +57,7 @@ struct ControlView: View {
         switch store.firePhase {
         case .inRange: return "Blanket in range"
         case .spotted: return "Fire ahead"
-        case .cleared: return "Fire cleared"
+        case .cleared: return store.fireReinspectNeeded ? "Inspect kitchen" : "Fire cleared"
         case .none: return "Pyro is watching"
         }
     }
@@ -68,7 +68,7 @@ struct ControlView: View {
             switch store.firePhase {
             case .inRange: return "Live · Blanket in range"
             case .spotted: return "Live · Fire now"
-            case .cleared: return "Live · Confirm out"
+            case .cleared: return store.fireReinspectNeeded ? "Live · Inspect kitchen" : "Live · Confirm out"
             case .none: return "Live camera"
             }
         }
@@ -119,43 +119,46 @@ struct ControlView: View {
                         .accessibilityLabel("Live camera from Pyro")
                 }
             } else {
-                ZStack(alignment: .bottom) {
+                ZStack {
                     FlameBackdrop(heat: (!store.isSampleMode && store.fireActive) ? 1 : 0.3)
-                    if store.isSampleMode {
-                        Label("Sample preview", systemImage: "sparkles")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.ink2)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .glassEffect(.regular, in: .capsule)
-                            .frame(maxHeight: .infinity)
-                    } else if cameraLoading {
-                        // Skeleton of the camera picture while the first frame is on its way.
-                        RoundedRectangle(cornerRadius: 26)
-                            .fill(Color.white.opacity(0.06))
-                            .frame(height: 196)
-                            .padding(.horizontal, 20)
-                            .shimmer()
-                            .overlay {
-                                Label("Loading camera", systemImage: "video.fill")
+                    VStack(spacing: 20) {
+                        Spacer(minLength: topInset + 58)
+                        Group {
+                            if store.isSampleMode {
+                                Label("Sample preview", systemImage: "sparkles")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(Color.ink2)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .glassEffect(.regular, in: .capsule)
+                            } else if cameraLoading {
+                                // Skeleton of the camera picture while the first frame is on its way.
+                                RoundedRectangle(cornerRadius: 26)
+                                    .fill(Color.white.opacity(0.06))
+                                    .frame(height: 180)
+                                    .padding(.horizontal, 20)
+                                    .shimmer()
+                                    .overlay {
+                                        Label("Loading camera", systemImage: "video.fill")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(Color.ink2)
+                                    }
+                                    .transition(.opacity)
+                            } else {
+                                Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Color.ink2)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .glassEffect(.regular, in: .capsule)
                             }
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .padding(.top, topInset + 58)
-                            .transition(.opacity)
-                    } else {
-                        Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.ink2)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .glassEffect(.regular, in: .capsule)
-                            .frame(maxHeight: .infinity)
+                        }
+                        Spacer(minLength: 12)
+                        heroText
                     }
-                    heroText
+                    .padding(.bottom, 8)
                 }
-                .frame(height: 540)
+                .frame(minHeight: 540)
             }
         }
         .animation(.easeOut(duration: 0.3), value: title)
@@ -185,10 +188,22 @@ struct ControlView: View {
             }
             .buttonStyle(.pyro(.brand))
         } else if !store.canControl {
-            Button { showPairing = true } label: {
-                Label("Pair the robot", systemImage: "qrcode.viewfinder")
+            if store.role == .guest {
+                Button {} label: {
+                    Label("Ask staff to pair", systemImage: "lock.fill")
+                }
+                .buttonStyle(.pyro(.quiet))
+                .disabled(true)
+                .opacity(0.55)
+                Text("Ask a chef or supervisor to pair Pyro.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.ink2)
+            } else {
+                Button { showPairing = true } label: {
+                    Label("Pair the robot", systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(.pyro(.primary))
             }
-            .buttonStyle(.pyro(.primary))
         } else if store.manualStop {
             Button {
                 store.clearStop()
@@ -867,14 +882,16 @@ struct DetectionBoxes: View {
     var body: some View {
         GeometryReader { geo in
             let all = store.fireDetections + store.obstacleDetections
-            if let frame = store.detectionFrameSize, !all.isEmpty {
+            if let frame = store.detectionFrameSize, frame.width > 0, frame.height > 0, !all.isEmpty {
                 let scale = min(geo.size.width / frame.width, geo.size.height / frame.height)
                 let dx = (geo.size.width - frame.width * scale) / 2
                 let dy = (geo.size.height - frame.height * scale) / 2
                 ForEach(Array(all.enumerated()), id: \.offset) { _, d in
-                    if let b = d.bbox {
+                    if let b = d.bbox, b.count == 4 {
+                        let width = max(0, (b[2] - b[0]) * scale)
+                        let height = max(0, (b[3] - b[1]) * scale)
                         let rect = CGRect(x: b[0] * scale + dx, y: b[1] * scale + dy,
-                                          width: (b[2] - b[0]) * scale, height: (b[3] - b[1]) * scale)
+                                          width: width, height: height)
                         let color = Self.color(for: d.label)
                         RoundedRectangle(cornerRadius: 6)
                             .stroke(color, lineWidth: 3)
@@ -895,6 +912,7 @@ struct DetectionBoxes: View {
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.15), value: store.fireDetections)
+        .animation(.easeOut(duration: 0.15), value: store.obstacleDetections)
     }
 
     static func color(for label: String) -> Color {

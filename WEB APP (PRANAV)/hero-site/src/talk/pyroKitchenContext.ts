@@ -38,6 +38,7 @@ export interface LivePyroSnapshot {
   standoffCm?: number | null;
   batteryPct?: number | null;
   blanketLoaded?: boolean | null;
+  passiveDragReady?: boolean | null;
   inferenceMs?: number | null;
 }
 
@@ -146,12 +147,12 @@ function parseStatePayload(payload: Record<string, unknown>): LivePyroSnapshot |
     status = "estopped";
   }
 
-  // Only read fallback actuator angle when a rover is actually connected,
-  // avoiding a fabricated 0° reading while disconnected.
+  // AEGIS-DRAG uses a 100% passive floor-dragging fire blanket (0 arm motors);
+  // keep armAngleDeg nullable for backward-compatible snapshot shape without fabricating angles.
   const armAngleDeg =
     normalizeArmAngle(telemetry?.armAngleDeg) ??
     normalizeArmAngle(payload.armAngleDeg) ??
-    (roverConnected ? normalizeArmAngle(actuators?.armAngleDeg) : null);
+    null;
 
   const recentAlerts = Array.isArray(payload.alerts)
     ? normalizeAlerts(payload.alerts, true)
@@ -167,6 +168,12 @@ function parseStatePayload(payload: Record<string, unknown>): LivePyroSnapshot |
     armAngleDeg,
     recentAlerts,
   };
+
+  if (typeof telemetry?.passiveDragReady === "boolean") {
+    snapshot.passiveDragReady = telemetry.passiveDragReady;
+  } else if (typeof actuators?.passiveDragReady === "boolean") {
+    snapshot.passiveDragReady = actuators.passiveDragReady;
+  }
 
   if (simulationRunning !== undefined) {
     snapshot.simulationRunning = simulationRunning;
@@ -208,18 +215,97 @@ function parseStatePayload(payload: Record<string, unknown>): LivePyroSnapshot |
 
 const OFFLINE_COOLDOWN_MS = 15_000;
 let offlineUntilMs = 0;
+let cachedPairingCode = "";
+let pairingDiscoveryAttempted = false;
 
 export function resetPyroSnapshotCooldown(): void {
   offlineUntilMs = 0;
+  pairingDiscoveryAttempted = false;
+  cachedPairingCode = "";
+}
+
+function isLoopbackHost(): boolean {
+  try {
+    const host = (globalThis.location?.hostname ?? "").toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
 }
 
 function getStoredPairingCode(): string {
   try {
-    return typeof globalThis.sessionStorage?.getItem === "function"
-      ? (globalThis.sessionStorage.getItem("pyro.pairingCode") ?? "").trim()
-      : "";
+    const fromStorage =
+      typeof globalThis.sessionStorage?.getItem === "function"
+        ? (globalThis.sessionStorage.getItem("pyro.pairingCode") ?? "").trim()
+        : "";
+    if (fromStorage) {
+      cachedPairingCode = fromStorage;
+      return fromStorage;
+    }
   } catch {
-    return "";
+    // ignore storage access restrictions
+  }
+  return cachedPairingCode;
+}
+
+function storePairingCode(code: string): void {
+  const cleaned = code.trim();
+  if (!cleaned) return;
+  cachedPairingCode = cleaned;
+  try {
+    if (typeof globalThis.sessionStorage?.setItem === "function") {
+      globalThis.sessionStorage.setItem("pyro.pairingCode", cleaned);
+    }
+  } catch {
+    // ignore storage access restrictions
+  }
+}
+
+async function discoverLoopbackPairingCode(timeoutMs: number): Promise<string> {
+  if (
+    pairingDiscoveryAttempted ||
+    !isLoopbackHost() ||
+    timeoutMs <= 80 ||
+    typeof globalThis.fetch !== "function"
+  ) {
+    return getStoredPairingCode();
+  }
+  pairingDiscoveryAttempted = true;
+
+  const controller =
+    typeof globalThis.AbortController === "function" ? new globalThis.AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  try {
+    if (controller) {
+      timer = globalThis.setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {
+          // ignore abort race
+        }
+      }, timeoutMs);
+    }
+    const res = await globalThis.fetch("/api/pairing", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res || !res.ok) return getStoredPairingCode();
+    const parsed: unknown = await res.json();
+    if (isRecord(parsed) && typeof parsed.pairingCode === "string" && parsed.pairingCode.trim()) {
+      storePairingCode(parsed.pairingCode);
+      return parsed.pairingCode.trim();
+    }
+    return getStoredPairingCode();
+  } catch {
+    return getStoredPairingCode();
+  } finally {
+    if (timer !== null) {
+      globalThis.clearTimeout(timer);
+    }
   }
 }
 
@@ -287,10 +373,11 @@ async function probeEndpoint(url: string, timeoutMs: number): Promise<ProbeOutco
 }
 
 /**
- * Silently probes the local Pyro backend (`GET /api/state`, falling back to
- * `GET /api/health` only if `/api/state` returns 404/405) within a 1200ms
- * budget, backed by a 15-second offline cooldown so offline chats never spam
- * repeated errors on every send.
+ * Silently probes the local Pyro backend (`GET /api/state`, auto-discovering
+ * `/api/pairing` once on loopback hosts when no pairing code is stored, and
+ * falling back to `GET /api/health` on 401/404/405) within a 1200ms budget,
+ * backed by a 15-second offline cooldown so offline chats never spam repeated
+ * errors on every send.
  */
 export async function fetchLivePyroSnapshot(): Promise<LivePyroSnapshot> {
   try {
@@ -309,15 +396,36 @@ export async function fetchLivePyroSnapshot(): Promise<LivePyroSnapshot> {
     }
 
     const deadline = Date.now() + FETCH_TIMEOUT_MS;
-    const stateProbe = await probeEndpoint("/api/state", FETCH_TIMEOUT_MS);
+    if (!getStoredPairingCode() && isLoopbackHost() && !pairingDiscoveryAttempted) {
+      await discoverLoopbackPairingCode(Math.min(450, deadline - Date.now()));
+    }
+
+    let stateProbe = await probeEndpoint("/api/state", Math.max(80, deadline - Date.now()));
     if (stateProbe.snapshot) {
       offlineUntilMs = 0;
       return stateProbe.snapshot;
     }
 
-    // Only attempt /api/health if a server answered 404/405 to /api/state;
-    // skip it on network failures, timeouts, or 5xx proxy errors to stay fast and quiet.
-    if (stateProbe.statusCode === 404 || stateProbe.statusCode === 405) {
+    // If /api/state rejected a stale/missing code with 401 on loopback, retry once after /api/pairing
+    if (stateProbe.statusCode === 401 && isLoopbackHost() && !pairingDiscoveryAttempted) {
+      const remainingBeforePair = deadline - Date.now();
+      const discovered = await discoverLoopbackPairingCode(Math.min(350, remainingBeforePair));
+      const remainingAfterPair = deadline - Date.now();
+      if (discovered && remainingAfterPair > 80) {
+        stateProbe = await probeEndpoint("/api/state", remainingAfterPair);
+        if (stateProbe.snapshot) {
+          offlineUntilMs = 0;
+          return stateProbe.snapshot;
+        }
+      }
+    }
+
+    // Fall back to /api/health on 401/404/405; skip on network failures, timeouts, or 5xx errors
+    if (
+      stateProbe.statusCode === 401 ||
+      stateProbe.statusCode === 404 ||
+      stateProbe.statusCode === 405
+    ) {
       const remainingMs = deadline - Date.now();
       if (remainingMs > 80) {
         const healthProbe = await probeEndpoint("/api/health", remainingMs);
@@ -336,11 +444,14 @@ export async function fetchLivePyroSnapshot(): Promise<LivePyroSnapshot> {
   }
 }
 
-function describeArmAngle(angleDeg: number | null): string {
-  if (angleDeg === null) return "not reported";
-  if (angleDeg <= 5) return `${angleDeg}° (stowed)`;
-  if (angleDeg >= 175) return `${angleDeg}° (deployed)`;
-  return `${angleDeg}° (mid-swing)`;
+function describePassiveDragState(live: LivePyroSnapshot): string {
+  if (live.passiveDragReady === false || live.blanketLoaded === false) {
+    return "AEGIS-DRAG passive floor-dragging fire blanket deployed/smothered (0 arm motors)";
+  }
+  if (live.passiveDragReady === true || live.blanketLoaded === true) {
+    return "AEGIS-DRAG passive floor-dragging fire blanket ready (0 arm motors, >50% fire lock, 1.0 ft / 30.5 cm standoff)";
+  }
+  return "AEGIS-DRAG passive floor-dragging fire blanket (0 arm motors, >50% fire lock, 1.0 ft / 30.5 cm standoff)";
 }
 
 function formatRecentAlerts(alerts: LivePyroSnapshot["recentAlerts"]): string {
@@ -367,9 +478,9 @@ export function buildKitchenContextBriefing(live: LivePyroSnapshot | null): stri
     return [
       "KITCHEN & PYRO CONTEXT (Prototype Demo Mode — no live backend or rover connected)",
       "Connection: Offline. No live PyroBot backend or rover is connected right now.",
-      "Live sensors: Unavailable. Do NOT invent, guess, or report live temperatures, battery levels, fire confidence, standoff distances, arm angles, or active alerts.",
+      "Live sensors: Unavailable. Do NOT invent, guess, or report live temperatures, battery levels, fire confidence, standoff distances, or active alerts.",
       "If asked for live kitchen status or current sensor readings, state clearly that Pyro is currently in prototype demo mode with no live rover connected, and suggest opening Connect Your Pyro to pair a UNO Q rover or start the built-in simulated rover.",
-      "Prototype facts only: PyroBot P1 is a 4WD kitchen-safety rover prototype (Qualcomm Arduino UNO Q on-board AI camera, front standoff sensor, single straight 180° servo arm with a 14x14 in fire blanket, hardware Emergency Stop button) built for small single-pan fires only. It never replaces extinguishers, sprinklers, or hood suppression systems.",
+      "Prototype facts only: PyroBot P1 is a 4WD kitchen-safety rover prototype (Qualcomm Arduino UNO Q on-board YOLO26n AI camera, fixed front HC-SR04 standoff sensor, AEGIS-DRAG passive floor-dragging 14×14 in fiberglass fire blanket with 0 arm motors, >50% fire lock, 1.0 ft / 30.5 cm standoff, hardware Emergency Stop button) built for small single-pan fires only. It never replaces extinguishers, sprinklers, or hood suppression systems.",
     ].join("\n");
   }
 
@@ -380,7 +491,7 @@ export function buildKitchenContextBriefing(live: LivePyroSnapshot | null): stri
       "KITCHEN & PYRO CONTEXT (Live backend online — no rover connected yet)",
       "Connection: Local Pyro backend is reachable, but no physical UNO Q rover or simulated rover is currently connected.",
       `Status: ${cleanText(live.status, 64) || "waiting_for_rover"}${live.manualStop ? " (manual E-stop active)" : ""}.`,
-      `Fire detected: ${live.fireDetected ? "yes" : "no"}. Arm angle: ${describeArmAngle(live.armAngleDeg)}.`,
+      `Fire detected: ${live.fireDetected ? "yes" : "no"}. Suppression: ${describePassiveDragState(live)}.`,
       "Live sensors: Unavailable until a rover connects. Strictly do NOT invent temperatures, battery levels, standoff distances, or confidence percentages. Point the user to Connect Your Pyro to pair a rover or start the simulated rover.",
       alertsBlock,
     ];
@@ -425,13 +536,13 @@ export function buildKitchenContextBriefing(live: LivePyroSnapshot | null): stri
   const lines = [
     `KITCHEN & PYRO CONTEXT (LIVE telemetry from ${roverKind} — use ONLY these exact facts; never invent missing sensor readings)`,
     `Connection: Backend online, rover connected. Status: ${statusText}${stopSuffix}.`,
-    `Fire detected: ${live.fireDetected ? "yes" : "no"}${fireConfidenceSuffix}. Arm angle: ${describeArmAngle(live.armAngleDeg)}.`,
+    `Fire detected: ${live.fireDetected ? "yes" : "no"}${fireConfidenceSuffix}. Suppression: ${describePassiveDragState(live)}.`,
   ];
 
   if (liveMetrics.length > 0) {
     lines.push(`Reported telemetry: ${liveMetrics.join(", ")}.`);
   } else {
-    lines.push("Reported telemetry: Only status, fire flag, and arm angle above were reported; do not invent other sensor readings.");
+    lines.push("Reported telemetry: Only status, fire flag, and AEGIS-DRAG passive blanket state above were reported; do not invent other sensor readings.");
   }
 
   lines.push(alertsBlock);

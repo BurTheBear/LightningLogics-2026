@@ -149,6 +149,7 @@ export function UnoQStudio() {
   const isGuest = user.role === "Guest";
   const [urlInput, setUrlInput] = useState(() => getDefaultUnoQUrl());
   const [baseUrl, setBaseUrl] = useState(() => getDefaultUnoQUrl());
+  const [urlReady, setUrlReady] = useState(false);
   const [status, setStatus] = useState<UnoQStatus | null>(null);
   const [online, setOnline] = useState(false);
   const [hudMode, setHudMode] = useState<"optical" | "raw">("optical");
@@ -177,17 +178,25 @@ export function UnoQStudio() {
 
   // Sync with saved/?unoq= URL and any discovery completed by RobotProvider without duplicate mount discovery
   useEffect(() => {
+    let cancelled = false;
     syncUnoQDefaultTunnelOnce();
     const syncSaved = () => {
+      if (cancelled) return;
       const saved = getSavedUnoQUrl();
       if (saved && saved !== baseUrlRef.current) {
+        baseUrlRef.current = saved;
         setUrlInput(saved);
         setBaseUrl(saved);
         setStreamNonce((n) => n + 1);
       }
+      setUrlReady(true);
     };
     queueMicrotask(syncSaved);
-    return subscribeUnoQUrl(syncSaved);
+    const unsub = subscribeUnoQUrl(syncSaved);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, []);
 
   // Smooth Lenis scroll + GSAP entrance animations
@@ -209,6 +218,7 @@ export function UnoQStudio() {
     }, wrapper);
 
     let lenis: Lenis | null = null;
+    let ro: ResizeObserver | null = null;
     let rafId = 0;
     let hidden = document.hidden;
     let lastTickMs = 0;
@@ -233,12 +243,18 @@ export function UnoQStudio() {
     };
 
     try {
+      const content = wrapper.firstElementChild as HTMLElement | undefined;
       lenis = new Lenis({
         wrapper,
-        content: wrapper.firstElementChild as HTMLElement | undefined,
+        content,
         smoothWheel: true,
         lerp: 0.12,
       });
+      if (typeof ResizeObserver !== "undefined") {
+        ro = new ResizeObserver(() => lenis?.resize());
+        ro.observe(wrapper);
+        if (content) ro.observe(content);
+      }
       document.addEventListener("visibilitychange", onVisibility);
       if (!hidden) {
         rafId = window.requestAnimationFrame(tick);
@@ -270,6 +286,7 @@ export function UnoQStudio() {
 
     return () => {
       ctx.revert();
+      ro?.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       wrapper.removeEventListener("pointermove", onPointerMove);
       if (rafId) window.cancelAnimationFrame(rafId);
@@ -299,7 +316,7 @@ export function UnoQStudio() {
       window.clearTimeout(tid);
       if (!mountedRef.current || baseUrlRef.current !== targetUrl) return;
       const now = Date.now();
-      if (now - lastDiscoverAtRef.current >= 6000) {
+      if (now - lastDiscoverAtRef.current >= 15_000) {
         lastDiscoverAtRef.current = now;
         const found = await discoverUnoQUrl(3500);
         if (mountedRef.current && found && found !== baseUrlRef.current) {
@@ -316,10 +333,11 @@ export function UnoQStudio() {
   }, [baseUrl]);
 
   useEffect(() => {
+    if (!urlReady) return;
     let active = true;
     let inFlight = false;
     const tick = async () => {
-      if (!active || inFlight) return;
+      if (!active || inFlight || (typeof document !== "undefined" && document.hidden)) return;
       inFlight = true;
       try {
         await fetchStatus();
@@ -327,13 +345,18 @@ export function UnoQStudio() {
         inFlight = false;
       }
     };
+    const onVisibility = () => {
+      if (!document.hidden) void tick();
+    };
     void tick();
     const id = window.setInterval(() => void tick(), 450);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [fetchStatus]);
+  }, [fetchStatus, urlReady]);
 
   // Crisp HiDPI optical detection overlay over the live UNO Q RGB webcam stream (updates on resize too)
   useEffect(() => {
@@ -1106,24 +1129,47 @@ export function UnoQStudio() {
               </div>
 
               <div className="flex flex-col gap-2 text-[13px] text-ink">
-                <label className="flex cursor-pointer items-center gap-2">
+                <label
+                  title={!isSupervisor ? "Supervisor access required (switch to Dana) to change robot settings" : undefined}
+                  className={cn(
+                    "flex items-center gap-2",
+                    isSupervisor ? "cursor-pointer" : "cursor-not-allowed opacity-70",
+                  )}
+                >
                   <input
                     type="checkbox"
                     checked={Boolean(cfg?.motors_armed)}
-                    disabled={!online || busyAction}
-                    onChange={(e) => postApi("/api/config", { motors_armed: e.target.checked })}
+                    disabled={!online || busyAction || !isSupervisor}
+                    onChange={(e) => {
+                      if (!isSupervisor) return;
+                      void postApi("/api/config", { motors_armed: e.target.checked });
+                    }}
                   />
                   <span>Send autonomous drive commands to STM32 4WD motors (&ge;50% fire lock)</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2">
+                <label
+                  title={!isSupervisor ? "Supervisor access required (switch to Dana) to change robot settings" : undefined}
+                  className={cn(
+                    "flex items-center gap-2",
+                    isSupervisor ? "cursor-pointer" : "cursor-not-allowed opacity-70",
+                  )}
+                >
                   <input
                     type="checkbox"
                     checked={Boolean(cfg?.auto_patrol)}
-                    disabled={!online || busyAction}
-                    onChange={(e) => postApi("/api/config", { auto_patrol: e.target.checked })}
+                    disabled={!online || busyAction || !isSupervisor}
+                    onChange={(e) => {
+                      if (!isSupervisor) return;
+                      void postApi("/api/config", { auto_patrol: e.target.checked });
+                    }}
                   />
                   <span>AI Autonomous Patrol &amp; Obstacle Avoidance (&le;50% speed)</span>
                 </label>
+                {!isSupervisor && (
+                  <p className="text-[11.5px] text-ink-3">
+                    Supervisor access required (switch to Dana) to change autonomous drive or patrol settings.
+                  </p>
+                )}
               </div>
 
               <div className="apple-metric-tile !border-ember/30 bg-ember-soft/45 px-3.5 py-2.5">

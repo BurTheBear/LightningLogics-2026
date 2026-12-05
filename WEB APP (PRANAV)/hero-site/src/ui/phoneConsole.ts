@@ -3124,12 +3124,12 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       } else if (pushAlertSub && !cmdConfidence) {
         const activePhase = getEffectiveChoreographyPhase();
         if (activePhase === "fire") {
-          pushAlertSub.textContent = `Fire confidence ${getDisplayFireConfidencePct()}%, >80% threshold reached — scroll to swing 180° arm down`;
+          pushAlertSub.textContent = `Fire confidence ${getDisplayFireConfidencePct()}%, >50% threshold reached — AEGIS-DRAG passive blanket ready`;
         } else if (activePhase !== "approach") {
           pushAlertSub.textContent =
             nextAbove && simState.blanketLoaded
-              ? `Fire confidence ${Math.round(clamped)}%, >80% threshold reached — scroll to swing 180° arm down`
-              : `${clamped.toFixed(1)}% confidence — threshold >80% for 180° arm deployment`;
+              ? `Fire confidence ${Math.round(clamped)}%, >50% threshold reached — AEGIS-DRAG passive blanket ready`
+              : `${clamped.toFixed(1)}% confidence — threshold >50% for AEGIS-DRAG passive blanket`;
         }
       }
     }
@@ -5891,7 +5891,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         renderPanTempPill(scrubTemp, livePanTempExtinguished);
         if (extinguishedCheckStatus && isMinimalDemoMode) {
           extinguishedCheckStatus.textContent =
-            `180° straight arm deploying (${Math.round(clampedProgress * 100)}%) — unlocks once blanket is draped.`;
+            `AEGIS-DRAG passive blanket gliding (${Math.round(clampedProgress * 100)}%) — unlocks once blanket is draped.`;
         }
         if (cmdConfidence) {
           cmdConfidence.textContent = `${liveConf.toFixed(1)}%`;

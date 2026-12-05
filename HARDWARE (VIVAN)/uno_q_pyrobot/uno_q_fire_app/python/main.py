@@ -283,10 +283,11 @@ class OnnxYoloDetector:
             net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
             net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
             self.cv_net = net
-            # Infer standard input sizes from filename when using OpenCV DNN fallback
+            # Infer standard input sizes and class maps from filename when using OpenCV DNN fallback
             low_name = self.name.lower()
             if "yolo26" in low_name or "spotter" in low_name:
                 self.imgsz = 416
+                self.names = {0: "smoke", 1: "fire"}
             elif "yolo11s_fire" in low_name:
                 self.imgsz = 512
             else:
@@ -384,12 +385,19 @@ class OnnxYoloDetector:
 
         boxes_xywh = arr[:, :4]
         cls_scores = arr[:, 4:]
-        cls_ids = np.argmax(cls_scores, axis=1)
+        # Guard argmax against NaN/Inf class scores so invalid channels never mask valid detections
+        safe_scores = np.where(np.isfinite(cls_scores), cls_scores, -np.inf)
+        cls_ids = np.argmax(safe_scores, axis=1)
         confs = cls_scores[np.arange(len(cls_ids)), cls_ids]
 
-        mask = confs >= float(conf_th)
+        mask = (
+            np.isfinite(confs)
+            & (confs >= float(conf_th))
+            & (confs <= 1.0)
+            & np.all(np.isfinite(boxes_xywh), axis=1)
+        )
         if not np.any(mask):
-            return [], (time.perf_counter() - t0) * 1000.0
+            return [], round((time.perf_counter() - t0) * 1000.0, 1)
 
         boxes_xywh = boxes_xywh[mask]
         cls_ids = cls_ids[mask]
@@ -405,13 +413,27 @@ class OnnxYoloDetector:
         x2 = np.clip(cx + bw / 2.0, 0, orig_w - 1)
         y2 = np.clip(cy + bh / 2.0, 0, orig_h - 1)
 
-        boxes_xyxy = np.stack([x1, y1, x2, y2], axis=1)
-        keep = _numpy_nms(boxes_xyxy, confs, iou_th)
+        valid_box = (x2 > x1) & (y2 > y1)
+        if not np.any(valid_box):
+            return [], round((time.perf_counter() - t0) * 1000.0, 1)
+        x1, y1, x2, y2 = x1[valid_box], y1[valid_box], x2[valid_box], y2[valid_box]
+        cls_ids = cls_ids[valid_box]
+        confs = confs[valid_box]
+
+        # Per-class NMS via class coordinate offset so overlapping fire/smoke/person never suppress each other
+        class_offset = cls_ids.astype(np.float64) * float(max(4096, orig_w + 1, orig_h + 1))
+        boxes_xyxy_nms = np.stack(
+            [x1 + class_offset, y1 + class_offset, x2 + class_offset, y2 + class_offset],
+            axis=1,
+        )
+        keep = _numpy_nms(boxes_xyxy_nms, confs, iou_th)
 
         detections: list[dict[str, Any]] = []
         for idx in keep:
             cid = int(cls_ids[idx])
             bx1, by1, bx2, by2 = float(x1[idx]), float(y1[idx]), float(x2[idx]), float(y2[idx])
+            if bx2 <= bx1 or by2 <= by1:
+                continue
             detections.append(
                 {
                     "class_id": cid,
@@ -531,11 +553,11 @@ class Stm32BridgeDriver:
                 self.last_error = str(exc)
                 return None
 
-    def set_drive(self, left_pct: int, right_pct: int) -> bool:
+    def set_drive(self, left_pct: int, right_pct: int, force: bool = False) -> bool:
         with self._lock:
             now = time.monotonic()
             is_stop = (left_pct == 0 and right_pct == 0)
-            if not is_stop and (now - self._last_drive_ts < 0.03):
+            if not force and not is_stop and (now - self._last_drive_ts < 0.03):
                 return self.connected
             self._last_drive_ts = now
             try:
@@ -1142,6 +1164,10 @@ class PyroBotVisionRuntime:
         self._manual_drive_until = 0.0
         self._manual_drive_lr = (0, 0)
         self._active_primary_dev: str | None = None
+        self._probing_primary_dev: str | None = None
+        self._primary_cam_ready = threading.Event()
+        self._estop_op_lock = threading.Lock()
+        self._battery_poll_thread: threading.Thread | None = None
 
         self.conf_threshold = DEFAULT_CONFIDENCE
         self.obstacle_threshold = DEFAULT_OBSTACLE_CONF
@@ -1254,12 +1280,15 @@ class PyroBotVisionRuntime:
                 self._battery_poll_loop,
             ):
                 t = threading.Thread(target=target, daemon=True)
+                if target == self._battery_poll_loop:
+                    self._battery_poll_thread = t
                 t.start()
                 self._bg_threads.append(t)
 
     def stop(self) -> None:
         """Cleanly stop background worker threads (used during shutdown & unit test teardown)."""
         self._stop_event.set()
+        self._primary_cam_ready.set()
         self._pending_event.set()
         self._obs_event.set()
         with self._frame_cond:
@@ -1475,17 +1504,17 @@ class PyroBotVisionRuntime:
             self._stop_event.wait(self._cpu_pacer.pacing_delay(work_s, base_obs_wait, max_sleep_s=8.0))
 
     def _battery_poll_loop(self) -> None:
-        """Low-priority background battery monitor (every 6s) so 20 Hz motor heartbeats never stall."""
+        """Low-priority background battery monitor (every 4.5s) so 20 Hz motor heartbeats never stall."""
         try:
             os.nice(15)
         except Exception:
             pass
         while not self._stop_event.is_set():
             try:
-                self.read_battery_status(force=False)
+                self.read_battery_status(force=True)
             except Exception:
                 pass
-            self._stop_event.wait(6.0)
+            self._stop_event.wait(4.5)
 
     def _motor_control_loop(self) -> None:
         """
@@ -1896,7 +1925,12 @@ class PyroBotVisionRuntime:
                 "timestamp": nav["timestamp"],
             }
 
-        annotated = self._annotate_frame(bgr, fire_dets, obs_dets, nav) if self._annotated_clients > 0 else b""
+        fire_model_name = unified_det.name if unified_det is not None else "no-model"
+        annotated = (
+            self._annotate_frame(bgr, fire_dets, obs_dets, nav, fire_model_name=fire_model_name)
+            if self._annotated_clients > 0
+            else b""
+        )
 
         # Commit detections, navigation, and motor target ONLY if fire_detector was not swapped/unloaded mid-frame
         do_trigger_estop = False
@@ -1935,7 +1969,12 @@ class PyroBotVisionRuntime:
                     self.latest_annotated_jpg = annotated
 
         if do_trigger_estop:
-            self.stm32.trigger_estop()
+            # Serialize against concurrent api_clear_estop() so stale AI frames can NEVER re-latch STM32 E-STOP
+            with self._estop_op_lock:
+                with self._lock:
+                    still_trigger = self.manual_stop and (self._estop_clear_seq == clear_seq)
+                if still_trigger:
+                    self.stm32.trigger_estop()
         else:
             if do_set_alert is not None:
                 self.stm32.set_alert(do_set_alert)
@@ -1970,6 +2009,8 @@ class PyroBotVisionRuntime:
             if force or (now - self._models_cache_ts) >= 2.0 or self._models_cache_ts == 0.0:
                 scanned: list[tuple[str, str, float]] = []
                 for p in sorted(MODELS_DIR.glob("*.onnx")):
+                    if p.name.startswith("."):
+                        continue
                     low = p.name.lower()
                     if "policy" in low or "nav" in low:
                         role = "policy"
@@ -2058,8 +2099,10 @@ class PyroBotVisionRuntime:
     def load_fire_model(self, filename: str) -> dict[str, Any]:
         safe_name = Path(filename).name
         target = MODELS_DIR / safe_name
+        low = safe_name.lower()
+        default_names = {0: "smoke", 1: "fire"} if ("yolo26" in low or "spotter" in low) else UNIFIED_DEFAULT_NAMES
         # Keep CPU <= 70% cap (2 threads on 4-core UNO Q) so 60 FPS capture & instant STOP stay rock-solid
-        det = OnnxYoloDetector(target, UNIFIED_DEFAULT_NAMES, threads=CPU_THREAD_CAP)
+        det = OnnxYoloDetector(target, default_names, threads=CPU_THREAD_CAP)
         with self._lock:
             self.fire_detector = det
             self.model_error = None
@@ -2447,6 +2490,7 @@ class PyroBotVisionRuntime:
         fire_dets: list[dict[str, Any]],
         obs_dets: list[dict[str, Any]],
         nav: dict[str, Any],
+        fire_model_name: str | None = None,
     ) -> bytes:
         vis = bgr.copy()
         h, w = vis.shape[:2]
@@ -2503,7 +2547,11 @@ class PyroBotVisionRuntime:
         line1 = f"PYROBOT MOVE: {nav['action']}  |  L:{nav['motor_left_pct']:+d}% R:{nav['motor_right_pct']:+d}%"
         if nav.get("standoff_cm") is not None:
             line1 += f"  |  ~{nav['standoff_cm']:.0f} cm"
-        model_label = self.fire_detector.name if self.fire_detector else "no-model"
+        if fire_model_name is not None:
+            model_label = fire_model_name
+        else:
+            with self._lock:
+                model_label = self.fire_detector.name if self.fire_detector else "no-model"
         line2 = f"Model: {model_label} ({self.last_fire_ms:.0f}ms) | {self.fps:.1f} FPS | {self.camera_source}"
         cv2.putText(vis, line1[:82], (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, banner_color, 2, cv2.LINE_AA)
         cv2.putText(vis, line2[:90], (10, 43), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (215, 225, 235), 1, cv2.LINE_AA)
@@ -2536,7 +2584,7 @@ class PyroBotVisionRuntime:
         """Read real battery charge from STM32 A0 Freenove 2S divider or Linux /sys/class/power_supply."""
         now = time.monotonic()
         with self._lock:
-            if not force and (now - self._battery_last_ts) < 5.0 and self._battery_last_ts > 0:
+            if not force and (now - self._battery_last_ts) < 12.0 and self._battery_last_ts > 0:
                 return dict(self._battery_cache)
             self._battery_last_ts = now
 
@@ -2624,7 +2672,13 @@ class PyroBotVisionRuntime:
         return dict(info)
 
     def status_snapshot(self) -> dict[str, Any]:
-        battery_info = self.read_battery_status(force=False)
+        # Read cached battery telemetry without blocking on STM32 ADC RPC while background polling runs
+        poll_thread = self._battery_poll_thread
+        if poll_thread is not None and poll_thread.is_alive():
+            with self._lock:
+                battery_info = dict(self._battery_cache)
+        else:
+            battery_info = self.read_battery_status(force=False)
         # Never run disk glob/stat inside self._lock (2 s TTL cached outside lock)
         available_models = self.list_available_models(force=False)
         with self._lock:
@@ -2699,7 +2753,7 @@ class PyroBotVisionRuntime:
             }
 
 
-def _find_direct_usb_camera() -> str | None:
+def _find_direct_usb_camera(runtime: PyroBotVisionRuntime | None = None) -> str | None:
     """Detect a real USB UVC webcam plugged directly into the UNO Q (skip Qualcomm codec nodes)."""
     for dev in _sorted_video_devices():
         name_file = Path("/sys/class/video4linux") / Path(dev).name / "name"
@@ -2709,12 +2763,18 @@ def _find_direct_usb_camera() -> str | None:
             dev_name = ""
         if "venus" in dev_name or "codec" in dev_name or "m2m" in dev_name:
             continue
+        if runtime is not None:
+            with runtime._lock:
+                runtime._probing_primary_dev = dev
         cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
         if cap.isOpened():
             ok, frame = cap.read()
             cap.release()
             if ok and frame is not None:
                 return dev
+    if runtime is not None:
+        with runtime._lock:
+            runtime._probing_primary_dev = None
     return None
 
 
@@ -2758,77 +2818,109 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
         cam_label = "uno_q_usb"
         try:
             while not runtime._stop_event.is_set():
-                # Pause direct V4L2 polling only if an optional PC bench bridge is actively pushing frames
-                if time.monotonic() - runtime.last_frame_ts < 2.5 and runtime.camera_source.startswith("usb_bridge"):
-                    if cap is not None:
+                try:
+                    # Pause direct V4L2 polling only if an optional PC bench bridge is actively pushing frames
+                    if time.monotonic() - runtime.last_frame_ts < 2.5 and runtime.camera_source.startswith("usb_bridge"):
+                        if cap is not None:
+                            cap.release()
+                            cap = None
+                            active_dev = None
+                            with runtime._lock:
+                                runtime._active_primary_dev = None
+                                runtime._probing_primary_dev = None
+                        runtime._primary_cam_ready.set()
+                        runtime._stop_event.wait(0.5)
+                        continue
+
+                    if cap is None:
+                        dev = _find_direct_usb_camera(runtime)
+                        if dev:
+                            with runtime._lock:
+                                runtime._probing_primary_dev = dev
+                            cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
+                            if not cap.isOpened():
+                                cap.release()
+                                cap = None
+                                with runtime._lock:
+                                    runtime._probing_primary_dev = None
+                                runtime._primary_cam_ready.set()
+                                runtime._stop_event.wait(1.0)
+                                continue
+                            mjpg_fourcc = cv2.VideoWriter_fourcc(*"MJPG")
+                            # Native hardware MJPG 1280x720 @ 60.000 FPS (Logitech C925e max FPS + crisp HD 720p!)
+                            cap.set(cv2.CAP_PROP_FOURCC, mjpg_fourcc)
+                            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                            cap.set(cv2.CAP_PROP_FPS, 60)
+                            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                            # ONLY disable RGB conversion after verifying V4L2 negotiated MJPG FOURCC!
+                            actual_fourcc = int(cap.get(cv2.CAP_PROP_FOURCC) or 0)
+                            if actual_fourcc == int(mjpg_fourcc):
+                                cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
+                            else:
+                                cap.set(cv2.CAP_PROP_CONVERT_RGB, 1)
+                            # Apply pure-Python V4L2 controls AFTER opening so OpenCV never overrides dyn_fps=0!
+                            _apply_v4l2_max_fps_quality(dev)
+                            active_dev = dev
+                            name_file = Path("/sys/class/video4linux") / Path(dev).name / "name"
+                            try:
+                                hw_name = name_file.read_text(encoding="utf-8", errors="ignore").strip()
+                            except Exception:
+                                hw_name = Path(dev).name
+                            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1280)
+                            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
+                            with runtime._lock:
+                                runtime.frame_size = [w, h]
+                                runtime._active_primary_dev = active_dev
+                                runtime._probing_primary_dev = None
+                            runtime._primary_cam_ready.set()
+                            cam_label = f"uno_q_usb:{hw_name} ({w}x{h})"
+                        else:
+                            runtime._primary_cam_ready.set()
+                            runtime._stop_event.wait(1.0)
+                            continue
+
+                    ok, frame = cap.read()
+                    if not ok or frame is None:
                         cap.release()
                         cap = None
                         active_dev = None
                         with runtime._lock:
                             runtime._active_primary_dev = None
-                    runtime._stop_event.wait(0.5)
-                    continue
-
-                if cap is None:
-                    dev = _find_direct_usb_camera()
-                    if dev:
-                        cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
-                        if not cap.isOpened():
-                            cap.release()
-                            cap = None
-                            runtime._stop_event.wait(1.0)
-                            continue
-                        # Native hardware MJPG 1280x720 @ 60.000 FPS (Logitech C925e max FPS + crisp HD 720p!)
-                        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-                        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-                        cap.set(cv2.CAP_PROP_FPS, 60)
-                        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-                        # Request raw hardware-compressed MJPG bytes (zero ARM64 CPU re-encode lag!)
-                        cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
-                        # Apply pure-Python V4L2 controls AFTER opening so OpenCV never overrides dyn_fps=0!
-                        _apply_v4l2_max_fps_quality(dev)
-                        active_dev = dev
-                        name_file = Path("/sys/class/video4linux") / Path(dev).name / "name"
-                        try:
-                            hw_name = name_file.read_text(encoding="utf-8", errors="ignore").strip()
-                        except Exception:
-                            hw_name = Path(dev).name
-                        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1280)
-                        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
-                        with runtime._lock:
-                            runtime.frame_size = [w, h]
-                            runtime._active_primary_dev = active_dev
-                        cam_label = f"uno_q_usb:{hw_name} ({w}x{h})"
-                    else:
-                        runtime._stop_event.wait(1.0)
+                            runtime._probing_primary_dev = None
+                        runtime._stop_event.wait(0.5)
                         continue
 
-                ok, frame = cap.read()
-                if not ok or frame is None:
-                    cap.release()
-                    cap = None
+                    # If V4L2 delivers raw MJPG bytes directly, pass through with zero CPU re-encoding
+                    if frame.ndim == 2 and frame.shape[0] == 1 and frame.dtype == np.uint8:
+                        raw_bytes = frame.tobytes()
+                        if len(raw_bytes) > 2 and raw_bytes[0] == 0xFF and raw_bytes[1] == 0xD8:
+                            runtime.ingest_live_jpg(raw_bytes, source=cam_label)
+                            continue
+
+                    ok_enc, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+                    if ok_enc:
+                        runtime.ingest_live_jpg(jpg.tobytes(), source=cam_label)
+                except Exception:
+                    if cap is not None:
+                        try:
+                            cap.release()
+                        except Exception:
+                            pass
+                        cap = None
                     active_dev = None
                     with runtime._lock:
                         runtime._active_primary_dev = None
-                    runtime._stop_event.wait(0.5)
-                    continue
-
-                # If V4L2 delivers raw MJPG bytes directly, pass through with zero CPU re-encoding
-                if frame.ndim == 2 and frame.shape[0] == 1 and frame.dtype == np.uint8:
-                    raw_bytes = frame.tobytes()
-                    if len(raw_bytes) > 2 and raw_bytes[0] == 0xFF and raw_bytes[1] == 0xD8:
-                        runtime.ingest_live_jpg(raw_bytes, source=cam_label)
-                        continue
-
-                ok_enc, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
-                if ok_enc:
-                    runtime.ingest_live_jpg(jpg.tobytes(), source=cam_label)
+                        runtime._probing_primary_dev = None
+                    runtime._primary_cam_ready.set()
+                    runtime._stop_event.wait(1.0)
         finally:
             if cap is not None:
                 cap.release()
             with runtime._lock:
                 runtime._active_primary_dev = None
+                runtime._probing_primary_dev = None
+            runtime._primary_cam_ready.set()
 
     t = threading.Thread(target=_loop, daemon=True)
     t.start()
@@ -3308,26 +3400,33 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
 
             cmd = str(body.get("cmd", "drive")).lower()
             if cmd == "estop":
-                with runtime._lock:
-                    runtime._estop_clear_seq += 1
-                    runtime.manual_stop = True
-                    runtime._manual_drive_lr = (0, 0)
-                    runtime._manual_drive_until = 0.0
-                    runtime._target_ai_lr = (0, 0)
-                    runtime._smooth_lr = [0.0, 0.0]
-                    runtime.latest_navigation["motor_left_pct"] = 0
-                    runtime.latest_navigation["motor_right_pct"] = 0
-                await asyncio.to_thread(runtime.stm32.trigger_estop)
+                def _ws_latch_estop() -> None:
+                    with runtime._estop_op_lock:
+                        with runtime._lock:
+                            runtime._estop_clear_seq += 1
+                            runtime.manual_stop = True
+                            runtime._manual_drive_lr = (0, 0)
+                            runtime._manual_drive_until = 0.0
+                            runtime._target_ai_lr = (0, 0)
+                            runtime._smooth_lr = [0.0, 0.0]
+                            runtime.latest_navigation["motor_left_pct"] = 0
+                            runtime.latest_navigation["motor_right_pct"] = 0
+                        runtime.stm32.trigger_estop()
+
+                await asyncio.to_thread(_ws_latch_estop)
                 await websocket.send_text('{"ok":true,"manual_stop":true,"motor_left_pct":0,"motor_right_pct":0}')
                 continue
 
             estop_latched = False
+            force_drive = False
             try:
+                now_m = time.monotonic()
                 with runtime._lock:
                     if runtime.manual_stop:
                         estop_latched = True
                     elif cmd == "stop":
                         left_pct, right_pct = 0, 0
+                        force_drive = True
                         runtime._active_control_id = conn_id
                         runtime._manual_drive_lr = (0, 0)
                         runtime._manual_drive_until = 0.0
@@ -3337,11 +3436,21 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                         steer = float(_clamp(float(body.get("steer", 0.0)), -1.0, 1.0))
                         speed_limit = float(_clamp(float(body.get("speed_limit", runtime.speed_limit)), 0.15, 1.0))
                         duration_ms = int(_clamp(float(body.get("duration_ms", 350)), 0, 2000))
-                        left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
-                        left_pct, right_pct = runtime.apply_manual_safety_guards(left_pct, right_pct)
+                        prev_lr = runtime._manual_drive_lr
+                        prev_active = now_m < runtime._manual_drive_until
+                        if duration_ms <= 0:
+                            left_pct, right_pct = 0, 0
+                        else:
+                            left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
+                            left_pct, right_pct = runtime.apply_manual_safety_guards(left_pct, right_pct)
+                        force_drive = (
+                            (left_pct == 0 and right_pct == 0)
+                            or (not prev_active)
+                            or ((left_pct, right_pct) != prev_lr)
+                        )
                         runtime._active_control_id = conn_id
                         runtime._manual_drive_lr = (left_pct, right_pct)
-                        runtime._manual_drive_until = time.monotonic() + (duration_ms / 1000.0) if (left_pct or right_pct) else 0.0
+                        runtime._manual_drive_until = now_m + (duration_ms / 1000.0) if (left_pct or right_pct) else 0.0
                         if left_pct == 0 and right_pct == 0:
                             runtime._smooth_lr = [0.0, 0.0]
             except (TypeError, ValueError):
@@ -3349,12 +3458,19 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                 continue
 
             if estop_latched:
-                await asyncio.to_thread(runtime.stm32.trigger_estop)
+                def _ws_ensure_estop() -> None:
+                    with runtime._estop_op_lock:
+                        with runtime._lock:
+                            still_estop = runtime.manual_stop
+                        if still_estop:
+                            runtime.stm32.trigger_estop()
+
+                await asyncio.to_thread(_ws_ensure_estop)
                 await websocket.send_text('{"ok":false,"manual_stop":true,"motor_left_pct":0,"motor_right_pct":0}')
                 continue
 
             # Instant direct STM32 write off the event loop (< 15 ms wheel reaction / instant brake!)
-            await asyncio.to_thread(runtime.stm32.set_drive, left_pct, right_pct)
+            await asyncio.to_thread(runtime.stm32.set_drive, left_pct, right_pct, force_drive)
             await websocket.send_text(json.dumps({"ok": True, "motor_left_pct": left_pct, "motor_right_pct": right_pct}))
     except (WebSocketDisconnect, Exception):
         # Auto-brake safely if the active driving controller WebSocket disconnects!
@@ -3367,7 +3483,7 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                 runtime._smooth_lr = [0.0, 0.0]
                 should_brake = True
         if should_brake:
-            await asyncio.to_thread(runtime.stm32.set_drive, 0, 0)
+            await asyncio.to_thread(runtime.stm32.set_drive, 0, 0, True)
 
 
 @ui.app.post("/api/drive")
@@ -3390,8 +3506,11 @@ async def api_manual_drive(request: Request) -> JSONResponse:
                 steer = float(_clamp(float(body.get("steer", 0.0)), -1.0, 1.0))
                 speed_limit = float(_clamp(float(body.get("speed_limit", runtime.speed_limit)), 0.15, 1.0))
                 duration_ms = int(_clamp(float(body.get("duration_ms", 650)), 0, 2000))
-                left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
-                left_pct, right_pct = runtime.apply_manual_safety_guards(left_pct, right_pct)
+                if duration_ms <= 0:
+                    left_pct, right_pct = 0, 0
+                else:
+                    left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
+                    left_pct, right_pct = runtime.apply_manual_safety_guards(left_pct, right_pct)
                 # Clear WS owner so a stale /ws/control disconnect cannot brake active HTTP driving
                 runtime._active_control_id = None
                 runtime._manual_drive_lr = (left_pct, right_pct)
@@ -3408,29 +3527,40 @@ async def api_manual_drive(request: Request) -> JSONResponse:
         raise HTTPException(status_code=400, detail="Invalid numeric drive parameter")
 
     if estop_latched:
-        await asyncio.to_thread(runtime.stm32.trigger_estop)
+        def _http_ensure_estop() -> None:
+            with runtime._estop_op_lock:
+                with runtime._lock:
+                    still_estop = runtime.manual_stop
+                if still_estop:
+                    runtime.stm32.trigger_estop()
+
+        await asyncio.to_thread(_http_ensure_estop)
         return JSONResponse(
             {"ok": False, "error": "E-STOP is latched. Clear E-STOP first.", "manual_stop": True},
             status_code=409,
         )
 
-    await asyncio.to_thread(runtime.stm32.set_drive, left_pct, right_pct)
+    await asyncio.to_thread(runtime.stm32.set_drive, left_pct, right_pct, force=True)
     return JSONResponse({"ok": True, "motor_left_pct": left_pct, "motor_right_pct": right_pct, "duration_ms": duration_ms})
 
 
 @ui.app.post("/api/estop")
 async def api_estop() -> JSONResponse:
-    with runtime._lock:
-        runtime._estop_clear_seq += 1
-        runtime.manual_stop = True
-        runtime._manual_drive_lr = (0, 0)
-        runtime._manual_drive_until = 0.0
-        runtime._target_ai_lr = (0, 0)
-        runtime._smooth_lr = [0.0, 0.0]
-        runtime.latest_navigation["motor_left_pct"] = 0
-        runtime.latest_navigation["motor_right_pct"] = 0
-        runtime._push_log("estop", "Manual E-STOP latched — all drive motors halted.")
-    await asyncio.to_thread(runtime.stm32.trigger_estop)
+    def _latch_estop() -> None:
+        with runtime._estop_op_lock:
+            with runtime._lock:
+                runtime._estop_clear_seq += 1
+                runtime.manual_stop = True
+                runtime._manual_drive_lr = (0, 0)
+                runtime._manual_drive_until = 0.0
+                runtime._target_ai_lr = (0, 0)
+                runtime._smooth_lr = [0.0, 0.0]
+                runtime.latest_navigation["motor_left_pct"] = 0
+                runtime.latest_navigation["motor_right_pct"] = 0
+                runtime._push_log("estop", "Manual E-STOP latched — all drive motors halted.")
+            runtime.stm32.trigger_estop()
+
+    await asyncio.to_thread(_latch_estop)
     snap = await asyncio.to_thread(runtime.status_snapshot)
     ui.send_message("state_update", snap)
     return JSONResponse({"ok": True, "manual_stop": True})
@@ -3438,18 +3568,34 @@ async def api_estop() -> JSONResponse:
 
 @ui.app.post("/api/clear_estop")
 async def api_clear_estop() -> JSONResponse:
-    with runtime._lock:
-        runtime._estop_clear_seq += 1
-        my_seq = runtime._estop_clear_seq
-    await asyncio.to_thread(runtime.stm32.clear_estop)
-    with runtime._lock:
-        if runtime._estop_clear_seq == my_seq:
-            runtime._estop_clear_seq += 1
-            runtime.manual_stop = False
-            runtime._push_log("clear", "E-STOP cleared — PyroBot ready.")
-        manual_stop = runtime.manual_stop
+    def _clear_estop() -> tuple[bool, bool]:
+        with runtime._estop_op_lock:
+            with runtime._lock:
+                runtime._estop_clear_seq += 1
+                my_seq = runtime._estop_clear_seq
+            was_connected = bool(runtime.stm32.connected)
+            cleared = bool(runtime.stm32.clear_estop())
+            is_connected = bool(runtime.stm32.connected)
+            if not cleared and (was_connected or is_connected):
+                with runtime._lock:
+                    runtime.manual_stop = True
+                    runtime._push_log("estop", "STM32 failed to clear E-STOP — keeping E-STOP latched.")
+                return False, True
+            with runtime._lock:
+                if runtime._estop_clear_seq == my_seq:
+                    runtime._estop_clear_seq += 1
+                    runtime.manual_stop = False
+                    runtime._push_log("clear", "E-STOP cleared — PyroBot ready.")
+                return True, runtime.manual_stop
+
+    ok, manual_stop = await asyncio.to_thread(_clear_estop)
     snap = await asyncio.to_thread(runtime.status_snapshot)
     ui.send_message("state_update", snap)
+    if not ok:
+        return JSONResponse(
+            {"ok": False, "manual_stop": True, "detail": "STM32 failed to clear E-STOP"},
+            status_code=503,
+        )
     return JSONResponse({"ok": True, "manual_stop": manual_stop})
 
 
@@ -3513,24 +3659,44 @@ def _start_external_camera_watcher(runtime: PyroBotVisionRuntime) -> None:
         cap = None
         active_src = ""
         try:
+            # Wait for primary USB camera probe to finish (max 4 s) so external watcher never hijacks /dev/video2
+            wait_deadline = time.monotonic() + 4.0
+            while not runtime._stop_event.is_set() and not runtime._primary_cam_ready.is_set():
+                rem = wait_deadline - time.monotonic()
+                if rem <= 0:
+                    break
+                runtime._primary_cam_ready.wait(timeout=min(0.25, rem))
+
             while not runtime._stop_event.is_set():
                 try:
                     with runtime.triangulator._lock:
                         ext_url = runtime.triangulator.ext_url
                     target = ext_url
                     if not target:
-                        # Auto-detect a 2nd physical UVC USB camera (skip codec nodes & active primary camera)
+                        # Auto-detect a 2nd physical UVC USB camera (skip codec nodes & active/probing primary camera)
                         with runtime._lock:
                             primary_dev = runtime._active_primary_dev
+                            probing_dev = runtime._probing_primary_dev
+                            bridge_active = (
+                                time.monotonic() - runtime.last_frame_ts < 2.5
+                                and runtime.camera_source.startswith("usb_bridge")
+                            )
+                        primary_ready = runtime._primary_cam_ready.is_set()
                         primary_idx = _dev_num(primary_dev)
+                        probing_idx = _dev_num(probing_dev)
                         for dev in _sorted_video_devices():
-                            if dev == primary_dev:
+                            if dev == primary_dev or dev == probing_dev:
                                 continue
                             idx = _dev_num(dev)
                             # Skip Qualcomm video0/video1 codec nodes and primary UVC camera's metadata sibling (idx+1)
                             if idx is not None and idx < 2:
                                 continue
                             if primary_idx is not None and idx in (primary_idx, primary_idx + 1):
+                                continue
+                            if probing_idx is not None and idx in (probing_idx, probing_idx + 1):
+                                continue
+                            # Reserve default primary USB webcam index 2 (+ metadata sibling 3) until primary is claimed
+                            if (not primary_ready or (primary_dev is None and not bridge_active)) and idx in (2, 3):
                                 continue
                             nf = Path("/sys/class/video4linux") / Path(dev).name / "name"
                             try:

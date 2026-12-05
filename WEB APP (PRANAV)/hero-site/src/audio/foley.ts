@@ -2442,13 +2442,13 @@ export function createFoleyEngine(): FoleyEngine {
       return;
     }
 
-    // Dedicated tactile voice cues for Hold and CNC arm blanket-retract controls
+    // Dedicated tactile voice cues for Hold and passive AEGIS-DRAG blanket reset controls
     if (event.target.closest("#btn-hold-dismiss")) {
       playChime("hold");
       return;
     }
     if (event.target.closest("#btn-reset-blanket-quick, [data-mobile-reset]")) {
-      playChime("servo_retract");
+      playChime("confirm");
       return;
     }
 
@@ -4260,14 +4260,13 @@ export function createFoleyEngine(): FoleyEngine {
     if (beat === "arm-swing") {
       if (
         stamp - lastArmSwingBeatAtMs < ARM_SWING_BEAT_COOLDOWN_MS ||
-        stamp - lastServoChimeAtMs < SERVO_CHIME_COOLDOWN_MS
+        stamp - lastClothWhooshAtMs < CLOTH_WHOOSH_DEDUPE_MS
       ) {
         return;
       }
       lastArmSwingBeatAtMs = stamp;
-      lastServoChimeAtMs = stamp;
       runWhenAudioRunning((audio, output) => {
-        playServoSweepVoice(audio, output, audio.currentTime, false);
+        playClothWhoosh(audio, output);
       }, true);
       return;
     }

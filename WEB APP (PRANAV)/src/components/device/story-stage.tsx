@@ -26,13 +26,21 @@ export function StoryStage() {
   const section = useRef<HTMLElement>(null);
   const progress = useRef(0);
   const [step, setStep] = useState(0);
-  const [confirmed, setConfirmed] = useState(false);
+  const [engaging, setEngaging] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [inView, setInView] = useState(false);
 
   useEffect(() => {
     const el = section.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && setMounted(true), { rootMargin: "300px" });
+    const io = new IntersectionObserver(
+      ([e]) => {
+        const intersecting = Boolean(e?.isIntersecting);
+        setInView(intersecting);
+        if (intersecting) setMounted(true);
+      },
+      { rootMargin: "300px" },
+    );
     io.observe(el);
     const st = ScrollTrigger.create({
       trigger: el,
@@ -43,7 +51,7 @@ export function StoryStage() {
         let i = 0;
         steps.forEach((x, n) => s.progress >= x.at && (i = n));
         setStep(i);
-        setConfirmed(s.progress >= 0.5);
+        setEngaging(s.progress >= 0.5);
       },
     });
     return () => {
@@ -55,7 +63,7 @@ export function StoryStage() {
   return (
     <section ref={section} aria-label="How Pyro handles a pan fire" className="relative h-[460vh]">
       <div className="sticky top-2 h-[calc(100svh-1rem)] overflow-hidden rounded-[28px] bg-[radial-gradient(ellipse_at_55%_75%,#ffffff_0%,#ece8e1_50%,#d9d2c7_100%)] md:top-3 md:h-[calc(100svh-1.5rem)]">
-        {mounted && <PyroScene progress={progress} view="story" className="!absolute inset-0" />}
+        {mounted && <PyroScene progress={progress} view="story" paused={!inView} className="!absolute inset-0" />}
 
         {/* Step captions */}
         <div className="pointer-events-none absolute left-6 top-8 max-w-[420px] md:left-10 md:top-12">
@@ -84,21 +92,24 @@ export function StoryStage() {
           ))}
         </div>
 
-        {/* The chef's confirm card */}
+        {/* Autonomous AEGIS-DRAG status card */}
         <div
           className={cn(
-            "absolute bottom-8 right-6 w-[260px] rounded-2xl border border-line bg-surface p-4 shadow-[0_20px_40px_-20px_rgba(27,25,22,0.35)] transition-[opacity,transform] duration-500 ease-[var(--ease-out-quint)] md:right-10",
+            "absolute bottom-8 right-6 w-[268px] rounded-2xl border border-line bg-surface p-4 shadow-[0_20px_40px_-20px_rgba(27,25,22,0.35)] transition-[opacity,transform] duration-500 ease-[var(--ease-out-quint)] md:right-10",
             step >= 1 && step <= 3 ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0",
           )}
         >
           <p className="flex items-center gap-2 text-[12px] font-medium text-alert">
             <span className="size-2 rounded-full bg-alert" /> Grill · fire detected · 97%
           </p>
-          <p className="mt-1.5 text-[14px] text-ink">Drag AEGIS-DRAG blanket across fire?</p>
-          <div className="mt-3 grid grid-cols-2 gap-2 text-[13px] font-medium">
-            <span className="rounded-lg border border-line py-1.5 text-center text-ink-2">E-STOP</span>
-            <span className={cn("rounded-lg py-1.5 text-center text-white transition-colors", confirmed ? "bg-ok" : "bg-ink")}>
-              {confirmed ? "Active" : "Proceed"}
+          <p className="mt-1.5 text-[14px] font-medium text-ink">
+            {engaging ? "Dragging passive AEGIS-DRAG blanket" : "Auto-approaching 1.0 ft standoff"}
+          </p>
+          <p className="mt-1 text-[12px] text-ink-2">Zero arm motors · &ge;50% auto-response</p>
+          <div className="mt-3 flex items-center justify-between gap-2 text-[12px] font-medium">
+            <span className="rounded-lg border border-line px-2.5 py-1 text-ink-2">E-STOP ready</span>
+            <span className={cn("rounded-lg px-2.5 py-1 text-white transition-colors", engaging ? "bg-ok" : "bg-ink")}>
+              {engaging ? "Smothering" : "Approaching"}
             </span>
           </div>
         </div>

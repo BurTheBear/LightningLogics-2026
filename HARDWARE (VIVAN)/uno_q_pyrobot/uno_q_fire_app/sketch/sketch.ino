@@ -24,6 +24,26 @@
 
 #include <Arduino.h>
 #include <Arduino_RouterBridge.h>
+#if defined(__ZEPHYR__)
+#include <zephyr/kernel.h>
+K_MUTEX_DEFINE(g_motorMutex);
+#endif
+
+static inline void lockMotorState() {
+#if defined(__ZEPHYR__)
+  k_mutex_lock(&g_motorMutex, K_FOREVER);
+#else
+  noInterrupts();
+#endif
+}
+
+static inline void unlockMotorState() {
+#if defined(__ZEPHYR__)
+  k_mutex_unlock(&g_motorMutex);
+#else
+  interrupts();
+#endif
+}
 
 static constexpr uint8_t PIN_DIRECTION_RIGHT = 3;  // Freenove PIN_DIRECTION_RIGHT (LOW=fwd, HIGH=rev)
 static constexpr uint8_t PIN_DIRECTION_LEFT  = 4;  // Freenove PIN_DIRECTION_LEFT  (HIGH=fwd, LOW=rev)
@@ -58,13 +78,17 @@ unsigned long g_lastBlinkMs               = 0;
 unsigned long g_lastSonicMs               = 0;
 bool g_blinkPhase                         = false;
 
-static void cutMotorsNow() {
+static void cutMotorsLocked() {
   analogWrite(PIN_MOTOR_PWM_LEFT, 0);
   analogWrite(PIN_MOTOR_PWM_RIGHT, 0);
-  noInterrupts();
   g_leftPct  = 0;
   g_rightPct = 0;
-  interrupts();
+}
+
+static void cutMotorsNow() {
+  lockMotorState();
+  cutMotorsLocked();
+  unlockMotorState();
 }
 
 static void driveFreenoveChannel(uint8_t dirPin, uint8_t pwmPin, bool fwdHigh, int pct) {
@@ -89,65 +113,72 @@ static void setRgb(bool r, bool g, bool b) {
 // --- RPC Handlers exposed to UNO Q Linux MPU via Arduino_RouterBridge ---
 
 bool set_drive(int leftPct, int rightPct) {
-  if (g_estopLatched) {
-    cutMotorsNow();
-    return false;
-  }
   if (leftPct > 100) leftPct = 100;
   if (leftPct < -100) leftPct = -100;
   if (rightPct > 100) rightPct = 100;
   if (rightPct < -100) rightPct = -100;
 
-  unsigned long driveTs = millis();
-  noInterrupts();
+  lockMotorState();
+  if (g_estopLatched) {
+    cutMotorsLocked();
+    unlockMotorState();
+    return false;
+  }
+
   g_driveSeq++;
-  g_lastDriveMs = driveTs;
-  g_leftPct     = leftPct;
-  g_rightPct    = rightPct;
-  interrupts();
+  g_lastDriveMs = millis();
 
   if (leftPct == 0 && rightPct == 0) {
-    cutMotorsNow();
+    cutMotorsLocked();
+    unlockMotorState();
     return true;
   }
+
+  g_leftPct  = leftPct;
+  g_rightPct = rightPct;
   // Exact Freenove 4WD Car Shield (FNK0041) motor direction polarity verified live:
   //   Left forward  = D4 HIGH (PWM on D6)
   //   Right forward = D3 LOW  (PWM on D5)
   driveFreenoveChannel(PIN_DIRECTION_LEFT, PIN_MOTOR_PWM_LEFT, true, leftPct);
   driveFreenoveChannel(PIN_DIRECTION_RIGHT, PIN_MOTOR_PWM_RIGHT, false, rightPct);
-
-  // Re-check E-STOP after writing pins to close TOCTOU window with concurrent trigger_estop()
-  if (g_estopLatched) {
-    cutMotorsNow();
-    return false;
-  }
+  unlockMotorState();
   return true;
 }
 
 bool set_alert(int stateCode) {
+  lockMotorState();
   if (g_estopLatched) {
     g_alertState = ALERT_ESTOP;
+    unlockMotorState();
     return false;
   }
   g_alertState = stateCode;
+  unlockMotorState();
   return true;
 }
 
 bool trigger_estop() {
+  lockMotorState();
   g_estopLatched = true;
   g_alertState   = ALERT_ESTOP;
-  cutMotorsNow();
+  cutMotorsLocked();
+  unlockMotorState();
   return true;
 }
 
 bool clear_estop() {
+  lockMotorState();
   g_estopLatched = false;
   g_alertState   = ALERT_CLEAR;
+  unlockMotorState();
   return true;
 }
 
 bool get_estop() {
-  return g_estopLatched;
+  lockMotorState();
+  bool latched = g_estopLatched;
+  unlockMotorState();
+  return latched;
 }
 
 int get_battery_mv() {
@@ -236,46 +267,36 @@ void setup() {
 }
 
 void loop() {
-  // 0. Enforce latched E-STOP unconditionally (closes any TOCTOU window with Zephyr RPC threads)
-  if (g_estopLatched && (g_leftPct != 0 || g_rightPct != 0)) {
-    cutMotorsNow();
-  }
-
-  // 1. Atomic snapshot of active state, timestamp, and sequence BEFORE reading millis()
-  //    Closes TOCTOU race where a fresh set_drive() arrives between reading g_lastDriveMs and g_leftPct/g_rightPct
-  noInterrupts();
-  bool motorsActive         = (g_leftPct != 0 || g_rightPct != 0);
+  // 0 & 1. Serialized E-STOP guard + rollover-safe 650 ms dead-man motor watchdog + alert snapshot
+  unsigned long nowMs = 0;
+  int alertState = ALERT_CLEAR;
+  lockMotorState();
+  nowMs = millis();
   unsigned long lastDriveMs = g_lastDriveMs;
-  unsigned long driveSeq    = g_driveSeq;
-  interrupts();
-  unsigned long nowMs = millis();
-
-  // 650 ms dead-man motor watchdog (unsigned underflow-safe + re-verified against concurrent set_drive)
-  if (motorsActive &&
-      nowMs >= lastDriveMs &&
-      (nowMs - lastDriveMs > DEADMAN_WATCHDOG_MS)) {
-    noInterrupts();
-    bool stillStale = (g_leftPct != 0 || g_rightPct != 0) &&
-                      (g_lastDriveMs == lastDriveMs) &&
-                      (g_driveSeq == driveSeq);
-    interrupts();
-    if (stillStale) {
-      cutMotorsNow();
+  if (g_estopLatched) {
+    if (g_leftPct != 0 || g_rightPct != 0) {
+      cutMotorsLocked();
     }
+    g_alertState = ALERT_ESTOP;
+  } else if ((g_leftPct != 0 || g_rightPct != 0) &&
+             ((uint32_t)(nowMs - lastDriveMs) > DEADMAN_WATCHDOG_MS)) {
+    cutMotorsLocked();
   }
+  alertState = g_alertState;
+  unlockMotorState();
 
   // 2. Periodic non-blocking HC-SR04 ultrasonic sampling every 180 ms
-  if (nowMs - g_lastSonicMs >= 180UL) {
+  if ((uint32_t)(nowMs - g_lastSonicMs) >= 180UL) {
     g_lastSonicMs = nowMs;
     sampleUltrasonicOnce();
   }
 
   // 3. Status LEDs feedback (non-blocking 250 ms heartbeat; A0 stays INPUT for Freenove battery divider)
-  if (nowMs - g_lastBlinkMs >= 250UL) {
+  if ((uint32_t)(nowMs - g_lastBlinkMs) >= 250UL) {
     g_lastBlinkMs = nowMs;
     g_blinkPhase  = !g_blinkPhase;
 
-    switch (g_alertState) {
+    switch (alertState) {
       case ALERT_ESTOP:
         setRgb(g_blinkPhase, false, false);
         digitalWrite(LED_BUILTIN, g_blinkPhase ? LOW : HIGH);

@@ -19,7 +19,7 @@ CPU_THREAD_CAP = max(1, int((os.cpu_count() or 4) * CPU_USAGE_CAP_FRAC))
 
 
 def _apply_compute_caps(requested_threads: int | None = None) -> int:
-    """Cap CPU threads (OpenCV/ONNX/PyTorch) and CUDA memory fraction to 70%."""
+    """Cap CPU threads (OpenCV/ONNX Runtime) to 70%."""
     threads = (
         max(1, min(CPU_THREAD_CAP, int(requested_threads)))
         if requested_threads is not None
@@ -27,13 +27,6 @@ def _apply_compute_caps(requested_threads: int | None = None) -> int:
     )
     try:
         cv2.setNumThreads(threads)
-    except Exception:
-        pass
-    try:
-        import torch  # type: ignore
-        torch.set_num_threads(threads)
-        if torch.cuda.is_available():
-            torch.cuda.set_per_process_memory_fraction(CPU_USAGE_CAP_FRAC)
     except Exception:
         pass
     return threads
@@ -99,8 +92,11 @@ class Detector:
         scores = {}
         for row in predictions[0]:
             score, class_id = row[-2:]
-            if np.isfinite(score) and self.threshold <= score <= 1 and class_id in self.classes:
-                label = self.classes[int(class_id)]
+            if not (np.isfinite(score) and np.isfinite(class_id)):
+                continue
+            cls_idx = int(round(float(class_id)))
+            if self.threshold <= score <= 1 and cls_idx in self.classes:
+                label = self.classes[cls_idx]
                 scores[label] = max(scores.get(label, 0.0), float(score))
         return scores
 

@@ -423,10 +423,10 @@ function drawDeployingArmFallback(
   pal?: ThermalPaletteMeta,
 ): void {
   const p = clamp(deployProgress > 0.02 ? deployProgress : 0.56, 0.05, 1);
-  // Single straight 180° aluminum arm bar descending from top horizon toward skillet rim
-  const barY = 34 + p * (PAN_CY - 44);
-  const blanketTopY = Math.max(24, barY - 10);
-  const blanketBotY = Math.min(PAN_CY + 24, barY + 26 + p * 18);
+  // Passive AEGIS-DRAG floor-dragging fiberglass fire blanket gliding cleanly across the pan (0 arm motors)
+  const dragY = PAN_CY + 34 - p * 34;
+  const blanketTopY = Math.max(28, dragY - 18);
+  const blanketBotY = Math.min(PAN_CY + 28, dragY + 18 + p * 8);
   const halfW = 46 + p * 18;
 
   ctx.save();
@@ -485,14 +485,13 @@ function drawDeployingArmFallback(
     ctx.stroke();
   }
 
+  // Low-profile passive AEGIS-DRAG leading retention bar (zero overhead arm shaft)
   ctx.strokeStyle = mode === "bbox" ? "rgba(253, 186, 116, 0.92)" : "#d4d4d8";
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 2.0;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(PAN_CX - halfW * 0.9, blanketTopY);
-  ctx.lineTo(PAN_CX + halfW * 0.9, blanketTopY);
-  ctx.moveTo(PAN_CX, Math.max(18, blanketTopY - 22));
-  ctx.lineTo(PAN_CX, blanketTopY);
+  ctx.moveTo(PAN_CX - halfW * 0.86, blanketBotY);
+  ctx.lineTo(PAN_CX + halfW * 0.86, blanketBotY);
   ctx.stroke();
   ctx.restore();
 }
@@ -517,9 +516,9 @@ interface SensitivityMeta {
   dot: string;
 }
 
-const AUTONOMOUS_DEPLOY_THRESHOLD_PCT = 80;
+const AUTONOMOUS_DEPLOY_THRESHOLD_PCT = 50;
 const AUTONOMOUS_DEPLOY_THRESHOLD_LABEL =
-  "Autonomous deploy threshold: >80% confidence";
+  "Autonomous deploy threshold: >50% confidence";
 
 const SENSITIVITY_META: Record<SensitivityLevel, SensitivityMeta> = {
   low: {
@@ -3185,10 +3184,8 @@ function renderThermalMode(
     const autoDeployTriggered = displayConf > AUTONOMOUS_DEPLOY_THRESHOLD_PCT;
     const isDeploying = state.kitchenState === "arm_deploying";
     const isApproach = state.kitchenState === "approach";
-    const armDegSuffix =
-      state.armAngleDeg > 0 && state.armAngleDeg < 180 ? ` ${state.armAngleDeg}°` : "";
     const fireBadgeText = isDeploying
-      ? `180° ARM DEPLOYING${armDegSuffix}`
+      ? "AEGIS-DRAG ACTIVE"
       : isApproach
         ? `APPROACH ${displayConf.toFixed(1)}%`
         : autoDeployTriggered
@@ -3468,7 +3465,7 @@ function renderThermalMode(
 
     const roundedClearTempC = Math.round(peakTempC);
     const clearText = isDeploying
-      ? `MAX ${roundedClearTempC}°C / 180° ARM DEPLOY`
+      ? `MAX ${roundedClearTempC}°C / AEGIS-DRAG ACTIVE`
       : isSmothered
         ? `MAX ${roundedClearTempC}°C / SMOTHERED`
         : isApproach
@@ -4030,10 +4027,8 @@ function renderBboxMode(
     const autoDeployTriggered = displayConf > AUTONOMOUS_DEPLOY_THRESHOLD_PCT;
     const isDeploying = state.kitchenState === "arm_deploying";
     const isApproach = state.kitchenState === "approach";
-    const armDegSuffix =
-      state.armAngleDeg > 0 && state.armAngleDeg < 180 ? ` ${state.armAngleDeg}°` : "";
     const pillText = isDeploying
-      ? `180° ARM DEPLOYING${armDegSuffix}`
+      ? "AEGIS-DRAG ACTIVE"
       : isApproach
         ? `APPROACH ${displayConf.toFixed(1)}%`
         : autoDeployTriggered
@@ -4223,7 +4218,7 @@ function renderBboxMode(
     ctx.restore();
 
     const clearPill = isDeploying
-      ? "180° ARM DEPLOYING"
+      ? "AEGIS-DRAG ACTIVE"
       : isSmothered
         ? "SMOTHERED 0.0%"
         : isApproach
@@ -4294,7 +4289,7 @@ function renderBboxMode(
             ? "#94a3b8"
             : "#34d399";
   const headerText = isDeployingCard
-    ? "180° ARM DEPLOY"
+    ? "AEGIS-DRAG ACTIVE"
     : autoDeployTriggered
       ? `AUTO DEPLOY >${AUTONOMOUS_DEPLOY_THRESHOLD_PCT}%`
       : isApproachCard
@@ -4558,7 +4553,7 @@ function renderCameraHud(
   const isSmotheredHud = state.extinguished || state.kitchenState === "fire_smothered";
   ctx.font = `600 8.3px ${MONO_FONT}`;
   const fullAutoText = isDeployingHud
-    ? "180° ARM DEPLOYING"
+    ? "AEGIS-DRAG ACTIVE"
     : isSmotheredHud
       ? "FIRE SMOTHERED"
       : isApproachHud
@@ -4567,7 +4562,7 @@ function renderCameraHud(
           ? `AUTO DEPLOY >${AUTONOMOUS_DEPLOY_THRESHOLD_PCT}%`
           : `AUTO >${AUTONOMOUS_DEPLOY_THRESHOLD_PCT}%`;
   const compactAutoText = isDeployingHud
-    ? "180° DEPLOY"
+    ? "AEGIS-DRAG"
     : isSmotheredHud
       ? "SMOTHERED"
       : isApproachHud
@@ -4644,7 +4639,7 @@ function renderCameraHud(
     state.scenario === "decoy_plate" || state.scenario === "steam_plume"
       ? "STANDBY"
       : isDeployingHud
-        ? "180° ARM DEPLOY"
+        ? "AEGIS-DRAG ACTIVE"
         : isSmotheredHud
           ? "SMOTHERED"
           : isApproachHud
@@ -6036,12 +6031,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
 
     state.kitchenState = nextPhase;
     state.deployProgress = clamp(nextProgress, 0, 1);
-    state.armAngleDeg =
-      nextPhase === "fire_smothered"
-        ? 180
-        : nextPhase === "arm_deploying"
-          ? Math.round(state.deployProgress * 180)
-          : 0;
+    state.armAngleDeg = 0;
 
     if (nextPhase === "fire_smothered" && !prevExt) {
       cooldownActive = false;
@@ -6076,7 +6066,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
         : state.scenario === "steam_plume"
           ? `Boiling water steam ignored (<${AUTONOMOUS_DEPLOY_THRESHOLD_PCT}%)`
           : isDeploying
-            ? "180° arm deploying — Draping 14×14″ blanket"
+            ? "AEGIS-DRAG active — Gliding 14×14″ blanket"
             : isSmothered
               ? "Fire smothered — 14×14″ blanket deployed"
               : isApproach
@@ -6090,7 +6080,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
                     : "Kitchen clear — Autonomous standby";
 
     const thresholdBadgeState = isDeploying
-      ? "180° arm deploying"
+      ? "AEGIS-DRAG active"
       : isSmothered
         ? "Smothered"
         : isApproach
@@ -6113,7 +6103,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
               : "standby";
     const thresholdBadgeText = `${AUTONOMOUS_DEPLOY_THRESHOLD_LABEL} — ${thresholdBadgeState}`;
     const suppressionStateText = isDeploying
-      ? "180° arm deploying…"
+      ? "AEGIS-DRAG active…"
       : isSmothered
         ? "Fire smothered — 14×14″ blanket"
         : isApproach
@@ -6241,7 +6231,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
         : state.scenario === "steam_plume"
           ? `Boiling water steam plume ignored at ${displayConf.toFixed(1)}% confidence (${roundedTempC}°C; ${AUTONOMOUS_DEPLOY_THRESHOLD_LABEL})`
           : isDeploying
-            ? `180° blanket arm deploying (${displayConf.toFixed(1)}% confidence, ${roundedTempC}°C; ${AUTONOMOUS_DEPLOY_THRESHOLD_LABEL})`
+            ? `AEGIS-DRAG passive fire blanket deploying (${displayConf.toFixed(1)}% confidence, ${roundedTempC}°C; ${AUTONOMOUS_DEPLOY_THRESHOLD_LABEL})`
             : isSmothered
               ? `Fire smothered, 0.0% confidence (${roundedTempC}°C; ${AUTONOMOUS_DEPLOY_THRESHOLD_LABEL})`
               : isApproach
@@ -6737,8 +6727,6 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
       const { bx, by, bw, bh, dispX, dispY, dispW, dispH, areaCm2 } = dyn;
       const isDeploying = state.kitchenState === "arm_deploying";
       const isApproach = state.kitchenState === "approach";
-      const armDegSuffix =
-        state.armAngleDeg > 0 && state.armAngleDeg < 180 ? ` ${state.armAngleDeg}°` : "";
 
       drawPrecisionReticleBox(ctx, bx, by, bw, bh, {
         bracketColor: isDeploying ? "#fb923c" : FLAME_ACCENT,
@@ -6776,7 +6764,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
 
       const autoDeployTriggered = displayConf > AUTONOMOUS_DEPLOY_THRESHOLD_PCT;
       const pillText = isDeploying
-        ? `180° ARM DEPLOYING${armDegSuffix}`
+        ? "AEGIS-DRAG ACTIVE"
         : isApproach
           ? `APPROACH | FIRE ${displayConf.toFixed(1)}%`
           : autoDeployTriggered
@@ -6864,8 +6852,6 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
       const isDeploying = state.kitchenState === "arm_deploying";
       const isApproach = state.kitchenState === "approach";
       const isSmothered = state.extinguished || state.kitchenState === "fire_smothered";
-      const armDegSuffix =
-        state.armAngleDeg > 0 && state.armAngleDeg < 180 ? ` ${state.armAngleDeg}°` : "";
       const roiHex = isDeploying ? "#fb923c" : isApproach ? "#38bdf8" : "#34d399";
       const roiRgb = isDeploying
         ? "251, 146, 60"
@@ -6905,7 +6891,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
       }
 
       const clearPill = isDeploying
-        ? `180° ARM DEPLOYING${armDegSuffix}`
+        ? "AEGIS-DRAG ACTIVE"
         : isSmothered
           ? "FIRE SMOTHERED 0.0%"
           : isApproach

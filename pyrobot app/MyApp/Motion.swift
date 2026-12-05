@@ -47,8 +47,23 @@ private struct Shimmer: ViewModifier {
                 }
             }
             .onAppear {
-                withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: false)) { phase = 1 }
+                updateShimmerAnimation()
             }
+            .onChange(of: reduceMotion) { _, _ in
+                updateShimmerAnimation()
+            }
+    }
+
+    private func updateShimmerAnimation() {
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) {
+            phase = -1
+        }
+        guard !reduceMotion else { return }
+        withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: false)) {
+            phase = 1
+        }
     }
 }
 
@@ -145,6 +160,7 @@ struct LaunchIntro: View {
             if reduceMotion {
                 glow = true; logo = true; name = true
                 try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
                 onFinish()
                 return
             }
@@ -152,6 +168,7 @@ struct LaunchIntro: View {
             withAnimation(.spring(duration: 0.7, bounce: 0.35).delay(0.1)) { logo = true }
             withAnimation(.spring(duration: 0.6, bounce: 0.2).delay(0.45)) { name = true }
             try? await Task.sleep(for: .milliseconds(1800))
+            guard !Task.isCancelled else { return }
             onFinish()
         }
     }
@@ -184,7 +201,18 @@ struct FireModeBanner: View {
     @Environment(PyroStore.self) private var store
     var onTap: () -> Void
 
+    private var reinspectActive: Bool {
+        store.firePhase == .cleared && store.fireReinspectNeeded
+    }
+
+    private var headline: String {
+        reinspectActive ? "Inspect kitchen" : store.firePhase.headline
+    }
+
     private var subtitle: String {
+        if reinspectActive {
+            return "Keeping alert active — tap for controls"
+        }
         switch store.firePhase {
         case .cleared:
             return "Tap to confirm the fire is out"
@@ -200,16 +228,17 @@ struct FireModeBanner: View {
 
     var body: some View {
         let phase = store.firePhase
+        let isClearedReady = phase == .cleared && !reinspectActive
         Button(action: onTap) {
             HStack(spacing: 12) {
-                Image(systemName: phase == .cleared ? "checkmark.shield.fill" : "flame.fill")
+                Image(systemName: isClearedReady ? "checkmark.shield.fill" : (reinspectActive ? "exclamationmark.triangle.fill" : "flame.fill"))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(phase == .cleared ? AnyShapeStyle(Color.okGreen) : AnyShapeStyle(LinearGradient.flame), in: .circle)
-                    .symbolEffect(.bounce, options: .repeat(.periodic(delay: 1.2)), isActive: phase != .cleared)
+                    .background(isClearedReady ? AnyShapeStyle(Color.okGreen) : AnyShapeStyle(LinearGradient.flame), in: .circle)
+                    .symbolEffect(.bounce, options: .repeat(.periodic(delay: 1.2)), isActive: !isClearedReady)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(phase.headline)
+                    Text(headline)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(Color.ink)
                         .contentTransition(.interpolate)
@@ -226,11 +255,12 @@ struct FireModeBanner: View {
             .padding(.leading, 8)
             .padding(.trailing, 16)
             .padding(.vertical, 8)
-            .glassEffect(.regular.tint((phase == .cleared ? Color.okGreen : Color.ember).opacity(0.35)).interactive(), in: .capsule)
+            .glassEffect(.regular.tint((isClearedReady ? Color.okGreen : Color.ember).opacity(0.35)).interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
         .animation(.spring(duration: 0.4), value: phase)
-        .accessibilityLabel("\(phase.headline). Open controls.")
+        .animation(.spring(duration: 0.4), value: store.fireReinspectNeeded)
+        .accessibilityLabel("\(headline). Open controls.")
     }
 }
 
@@ -246,16 +276,20 @@ struct FireProgressCard: View {
 
     var body: some View {
         let phase = store.firePhase
+        let reinspect = phase == .cleared && store.fireReinspectNeeded
+        let isClearedReady = phase == .cleared && !reinspect
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 16) {
-                StandoffRingBadge(phase: phase, standoffCm: store.standoffCm)
+                StandoffRingBadge(phase: phase, standoffCm: store.standoffCm, reinspect: reinspect)
                     .frame(width: 78, height: 78)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(phase.headline)
+                    Text(reinspect ? "Inspect kitchen" : phase.headline)
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(Color.ink)
+                        .foregroundStyle(reinspect ? Color.amber : Color.ink)
                         .contentTransition(.interpolate)
-                    Text(phase.detail)
+                    Text(reinspect
+                         ? "Keeping alert active — inspect kitchen for remaining heat or embers before clearing."
+                         : phase.detail)
                         .font(.subheadline)
                         .foregroundStyle(Color.ink2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -275,7 +309,7 @@ struct FireProgressCard: View {
             HStack(spacing: 0) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                     let done = phase >= step.0
-                    let activeStyle: AnyShapeStyle = phase == .cleared
+                    let activeStyle: AnyShapeStyle = isClearedReady
                         ? AnyShapeStyle(Color.okGreen)
                         : AnyShapeStyle(LinearGradient.flame)
                     if index > 0 {
@@ -300,10 +334,20 @@ struct FireProgressCard: View {
             }
             if phase == .cleared {
                 HStack(spacing: 10) {
-                    Button("Yes, it's out") { store.confirmFireOut(true) }
-                        .buttonStyle(.pyro(.primary))
-                    Button("Not yet") { store.confirmFireOut(false) }
-                        .buttonStyle(.pyro(.quiet))
+                    Button(store.isConfirmingFireOut ? "Confirming…" : "Yes, it's out") {
+                        store.confirmFireOut(true)
+                    }
+                    .buttonStyle(.pyro(.primary))
+                    .disabled(store.isConfirmingFireOut)
+                    if reinspect {
+                        Button("Dismiss") { store.dismissFireReinspect() }
+                            .buttonStyle(.pyro(.quiet))
+                            .disabled(store.isConfirmingFireOut)
+                    } else {
+                        Button("Not yet") { store.confirmFireOut(false) }
+                            .buttonStyle(.pyro(.quiet))
+                            .disabled(store.isConfirmingFireOut)
+                    }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -314,10 +358,11 @@ struct FireProgressCard: View {
                 .fill(Color.panel)
                 .overlay(
                     RoundedRectangle(cornerRadius: Radius.card)
-                        .strokeBorder((phase == .cleared ? Color.okGreen : Color.ember).opacity(0.45), lineWidth: 1)
+                        .strokeBorder((isClearedReady ? Color.okGreen : Color.ember).opacity(0.45), lineWidth: 1)
                 )
         }
         .animation(.spring(duration: 0.5, bounce: 0.2), value: phase)
+        .animation(.spring(duration: 0.4, bounce: 0.2), value: store.fireReinspectNeeded)
         .accessibilityElement(children: .contain)
     }
 }
@@ -326,6 +371,7 @@ struct FireProgressCard: View {
 struct StandoffRingBadge: View {
     var phase: PyroStore.FirePhase
     var standoffCm: Double?
+    var reinspect: Bool = false
 
     private var proximityProgress: Double {
         if phase == .cleared { return 1.0 }
@@ -338,6 +384,7 @@ struct StandoffRingBadge: View {
     }
 
     var body: some View {
+        let isClearedReady = phase == .cleared && !reinspect
         ZStack {
             Circle()
                 .fill(Color.panelHigh.opacity(0.65))
@@ -349,12 +396,21 @@ struct StandoffRingBadge: View {
                 .inset(by: 4)
                 .trim(from: 0, to: proximityProgress)
                 .stroke(
-                    phase == .cleared ? AnyShapeStyle(Color.okGreen) : AnyShapeStyle(LinearGradient.flame),
+                    isClearedReady ? AnyShapeStyle(Color.okGreen) : AnyShapeStyle(LinearGradient.flame),
                     style: StrokeStyle(lineWidth: 5, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
 
-            if phase == .cleared {
+            if phase == .cleared && reinspect {
+                VStack(spacing: 2) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Color.amber)
+                    Text("CHECK")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.amber)
+                }
+            } else if phase == .cleared {
                 VStack(spacing: 2) {
                     Image(systemName: "checkmark.shield.fill")
                         .font(.system(size: 22, weight: .bold))
@@ -393,6 +449,7 @@ struct StandoffRingBadge: View {
     }
 
     private var accessibilityText: String {
+        if phase == .cleared && reinspect { return "Alert active, inspect kitchen for embers" }
         if phase == .cleared { return "Fire cleared by passive AEGIS-DRAG blanket" }
         if let cm = standoffCm, cm.isFinite, cm > 0 {
             return String(format: "Fire standoff %.1f feet, %.0f centimeters", cm / 30.48, cm)

@@ -2696,7 +2696,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
   scene.background = new THREE.Color(COLORS.bg);
   scene.fog = new THREE.FogExp2(COLORS.bg, 0.035);
 
-  const envRT = buildStudioEnvironment(renderer);
+  let envRT = buildStudioEnvironment(renderer);
   scene.environment = envRT.texture;
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 90);
@@ -3030,6 +3030,14 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
   }
   function onContextRestored() {
     contextLost = false;
+    if (disposed) return;
+    try {
+      envRT.dispose();
+      envRT = buildStudioEnvironment(renderer);
+      scene.environment = envRT.texture;
+    } catch {
+      // Keep scene lights active if PMREM rebuild fails transiently
+    }
     resize();
     startLoop();
   }

@@ -124,10 +124,10 @@ export const ASSISTANT_STATE_LABELS = {
 
 export function formatFireAlertReply(zoneLabel: string, confidence: number): string {
   const cleanZone = formatKitchenZoneLabel(zoneLabel);
-  if (confidence >= AUTO_DEPLOY_THRESHOLD_PCT) {
+  if (confidence > AUTO_DEPLOY_THRESHOLD_PCT) {
     return `Small kitchen fire at ${cleanZone} (${confidence.toFixed(1)}% confidence, above 50% fire threshold). Automatically locking dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm) calibrated standoff to deploy the passive AEGIS-DRAG floor-dragging 14×14″ fire blanket — always moving even with people in view, with instant hardware and app E-stop and Hold ready.`;
   }
-  return `Possible flare-up at ${cleanZone} (${confidence.toFixed(1)}% confidence, below 50% auto-deploy threshold). Monitoring locally on Qualcomm Arduino UNO Q under the 70% thermal cap; instant E-stop and manual deploy stay ready.`;
+  return `Possible flare-up at ${cleanZone} (${confidence.toFixed(1)}% confidence, at or below 50% auto-deploy threshold). Monitoring locally on Qualcomm Arduino UNO Q under the 70% thermal cap; instant E-stop and manual deploy stay ready.`;
 }
 
 export const INITIAL_ALERT_REPLY = formatFireAlertReply(
@@ -322,9 +322,9 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       badgeText: `Pan fire (${conf.toFixed(1)}%)`,
       badgeTone: "alert",
       logEvent:
-        conf >= AUTO_DEPLOY_THRESHOLD_PCT
-          ? `Small flame detected (${conf.toFixed(1)}%), at or above 50% autonomous follow threshold`
-          : `Small flame detected (${conf.toFixed(1)}%), monitoring below 50% threshold`,
+        conf > AUTO_DEPLOY_THRESHOLD_PCT
+          ? `Small flame detected (${conf.toFixed(1)}%), above 50% autonomous follow threshold`
+          : `Small flame detected (${conf.toFixed(1)}%), monitoring at or below 50% threshold`,
       complianceType: "detection",
     };
   }
@@ -487,10 +487,10 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       ? `active flame at ${currentZoneDisplay} (${current.confidence.toFixed(1)}% confidence)`
       : `${currentZoneDisplay} clear`;
     const thresholdNote = current.fireActive
-      ? current.confidence >= AUTO_DEPLOY_THRESHOLD_PCT
-        ? "at or above 50% fire lock threshold"
-        : "below 50% fire lock threshold"
-      : "standby (50% fire lock armed)";
+      ? current.confidence > AUTO_DEPLOY_THRESHOLD_PCT
+        ? "above 50% fire lock threshold"
+        : "at or below 50% fire lock threshold"
+      : "standby (>50% fire lock armed)";
     const estopSummary = current.manualStop ? "manual E-stop engaged" : "E-stop clear";
     return {
       reply: `Qualcomm Arduino UNO Q local telemetry: ${flameSummary} (${thresholdNote}), ~${current.inferenceMs}\u00A0ms local YOLO26n inference under 70% CPU & GPU thermal cap, sub-50\u00A0ms /ws/camera & /ws/control, ${current.standoffCm}\u00A0cm live standoff (1.0\u00A0ft / 30.5\u00A0cm calibrated stop target), ${current.sensitivity} sensitivity, passive AEGIS-DRAG blanket ${blanketState}, ${estopSummary}, 2S 18650 drive pack ${current.batteryPct}% + isolated 2″×3″ USB-C bank.`,

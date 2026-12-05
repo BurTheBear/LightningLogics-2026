@@ -244,7 +244,7 @@ function createFloorStage() {
         // Person safety zone subtle amber floor wash inside 55 cm when triggered
         float personZone = smoothstep(0.57, 0.52, r) * uPersonAlert * (0.14 + 0.06 * sin(uTime * 6.0));
 
-        // Deploy zone subtle ember floor wash inside 32 cm when fire active
+        // Standoff zone subtle ember floor wash inside 1.0 ft (30.5 cm) when fire active
         float deployZone = smoothstep(0.335, 0.295, r) * uAlertMix * (0.11 + 0.04 * sin(uTime * 4.5));
 
         vec3 baseCol = mix(uColorGrid, uColorAlert, uAlertMix * 0.25);
@@ -321,7 +321,7 @@ function createFloorStage() {
   });
   group.add(new THREE.LineSegments(bezelGeom, bezelMat));
 
-  // Alignment center deadband rails (±4.55°) inside 65° FOV
+  // Alignment center deadband rails (±11.3°) inside 70.42° FOV
   const deadbandPts = [];
   for (const sign of [-1, 1]) {
     const a = sign * DEADBAND_RAD;
@@ -377,7 +377,7 @@ function createFloorStage() {
 function createFovAndSweep() {
   const group = new THREE.Group();
 
-  // 65° Logitech C925e Camera FOV translucent sector + subtle rotating radar sweep shader
+  // 70.42° Logitech C925e Camera FOV translucent sector + subtle rotating radar sweep shader
   const sectorGeom = new THREE.PlaneGeometry(4.4, 4.4);
   sectorGeom.rotateX(-Math.PI / 2);
   const sectorMat = new THREE.ShaderMaterial({
@@ -775,7 +775,7 @@ function createTrajectorySystem() {
   endpointRing.visible = false;
   group.add(endpointRing);
 
-  // Stop-and-Deploy Lock Ring (counter-rotating segmented ember brackets + 180° blanket arc)
+  // 1.0 ft AEGIS-DRAG Standoff Lock Ring (counter-rotating segmented ember brackets + subtle 1.0 ft halo ring)
   const lockGroup = new THREE.Group();
   lockGroup.visible = false;
 
@@ -786,9 +786,9 @@ function createTrajectorySystem() {
     lockOuter.add(buildArcLine(DEPLOY_RING_CM * CM_TO_WORLD + 0.04, base, base + 0.92, 18, COLOR_EMBER, 0.92, 0.022));
     lockInner.add(buildArcLine(DEPLOY_RING_CM * CM_TO_WORLD - 0.04, base + 0.25, base + 0.82, 14, COLOR_EMBER_HOT, 0.85, 0.022));
   }
-  // 180° forward fire-blanket deployment arc preview
-  const blanketArc = buildArcLine(DEPLOY_RING_CM * CM_TO_WORLD, -Math.PI * 0.48, Math.PI * 0.48, 48, COLOR_EMBER_HOT, 0.95, 0.026);
-  lockGroup.add(lockOuter, lockInner, blanketArc);
+  // Subtle full-perimeter 1.0 ft (30.5 cm) passive standoff lock halo ring
+  const standoffHaloRing = buildRingLine(DEPLOY_RING_CM * CM_TO_WORLD, 72, COLOR_EMBER_HOT, 0.58, 0.024, false);
+  lockGroup.add(lockOuter, lockInner, standoffHaloRing);
   group.add(lockGroup);
 
   // E-STOP / Hold perimeter lock ring around PyroBot
@@ -810,7 +810,7 @@ function createTrajectorySystem() {
     lockGroup,
     lockOuter,
     lockInner,
-    blanketArc,
+    standoffHaloRing,
     holdGroup,
     holdRingOuter,
     holdRingInner,
@@ -1009,7 +1009,7 @@ function initCanvas2DFallback(container) {
     const maxR = Math.min(width * 0.44, height * 0.74);
     const scale = maxR / OUTER_RING_CM;
 
-    // 65° FOV cone
+    // 70.42° FOV cone
     const halfFov = HALF_FOV_RAD;
     ctx.save();
     ctx.beginPath();
@@ -1093,6 +1093,7 @@ function initCanvas2DFallback(container) {
       if (
         action !== "FIRE_STANDOFF_HOLD" &&
         action !== "DRAG_BLANKET_READY" &&
+        action !== "CONFIRMING_FIRE" &&
         action !== "HOLD_PERSON_NEARBY"
       ) {
         const steer = Number(nav.steer) || 0;
@@ -1272,7 +1273,6 @@ export function initTacticalRadar(container) {
     obstacleBlocking: false,
     confidence: 0,
     manualStop: false,
-    deploying: false,
     hasSmoke: false,
     hasCandle: false,
     obstacles: [],
@@ -1385,7 +1385,6 @@ export function initTacticalRadar(container) {
     telemetry.obstacleBlocking = Boolean(nav.obstacle_blocking);
     telemetry.confidence = clamp(Number(nav.confidence) || 0, 0, 1);
     telemetry.manualStop = Boolean(safety.manual_stop) || telemetry.action === "ESTOP_HALT";
-    telemetry.deploying = false;
     telemetry.hasSmoke =
       telemetry.action === "INSPECT_SMOKE_LEFT" ||
       telemetry.action === "INSPECT_SMOKE_RIGHT" ||

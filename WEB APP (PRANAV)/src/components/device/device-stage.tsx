@@ -14,13 +14,21 @@ const PyroScene = dynamic(() => import("./pyro-scene"), { ssr: false });
 export function DeviceStage({ view = "hero", className }: { view?: PyroView; className?: string }) {
   const wrap = useRef<HTMLDivElement>(null);
   const progress = useRef(0);
-  const [visible, setVisible] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [inView, setInView] = useState(false);
 
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    // Only mount WebGL once the stage is near the screen
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && setVisible(true), { rootMargin: "200px" });
+    // Mount WebGL once near the screen and pause demand rendering whenever scrolled out of view
+    const io = new IntersectionObserver(
+      ([e]) => {
+        const intersecting = Boolean(e?.isIntersecting);
+        setInView(intersecting);
+        if (intersecting) setMounted(true);
+      },
+      { rootMargin: "200px" },
+    );
     io.observe(el);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const st = reduce
@@ -39,7 +47,7 @@ export function DeviceStage({ view = "hero", className }: { view?: PyroView; cla
 
   return (
     <div ref={wrap} className={className}>
-      {visible && <PyroScene progress={progress} view={view} className="!absolute inset-0" />}
+      {mounted && <PyroScene progress={progress} view={view} paused={!inView} className="!absolute inset-0" />}
     </div>
   );
 }

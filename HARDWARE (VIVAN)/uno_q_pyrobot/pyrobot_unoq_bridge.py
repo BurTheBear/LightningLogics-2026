@@ -466,6 +466,7 @@ def _start_local_hd_stream_server(
                             self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                     return
+                return
 
             self.send_response(404)
             self._send_cors()

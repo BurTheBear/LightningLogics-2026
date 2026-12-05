@@ -233,37 +233,6 @@ function writeInstTranslateFlipX(
   arr[o + 15] = 1;
 }
 
-/** Writes a uniform-scale + optional 180° Y-axis mirror (det = +1, outward normals preserved) + translation */
-function writeInstTranslateMirrorY(
-  inst: THREE.InstancedMesh,
-  index: number,
-  x: number,
-  y: number,
-  z: number,
-  scale: number,
-  mirrorY: boolean,
-): void {
-  const arr = inst.instanceMatrix.array as Float32Array;
-  const o = index * 16;
-  const m = mirrorY ? -scale : scale;
-  arr[o] = m;
-  arr[o + 1] = 0;
-  arr[o + 2] = 0;
-  arr[o + 3] = 0;
-  arr[o + 4] = 0;
-  arr[o + 5] = scale;
-  arr[o + 6] = 0;
-  arr[o + 7] = 0;
-  arr[o + 8] = 0;
-  arr[o + 9] = 0;
-  arr[o + 10] = m;
-  arr[o + 11] = 0;
-  arr[o + 12] = x;
-  arr[o + 13] = y;
-  arr[o + 14] = z;
-  arr[o + 15] = 1;
-}
-
 /** Composes a general TRS matrix using module-scoped scratch objects and writes into an InstancedMesh */
 function writeInstTRS(
   inst: THREE.InstancedMesh,
@@ -4887,8 +4856,6 @@ function* buildFreenovePyroBotSteps(
   {
     const { contentOffset: g, useMat, addHitProxy, trackMat, finish } =
       beginComponent("ultrasonic-head");
-    const servoMatteBlack = useMat(baseMats.batteryHolderBlack);
-    const hornDark = useMat(baseMats.servoDark);
     const bracketDark = useMat(baseMats.darkAnodized);
     const hcBlue = useMat(baseMats.hcsr04BluePcb);
     const aluminum = useMat(baseMats.brushedAluminum);
@@ -4913,85 +4880,34 @@ function* buildFreenovePyroBotSteps(
     meshDark.envMapIntensity = 1.22;
     const gold = useMat(baseMats.pcbGold);
 
-    // Compact SG90 pan servo shrouded cleanly in matte black under the upper deck front lip
+    // Rigid fixed anodized CNC mounting bracket bolted directly under the upper deck front lip (zero SG90 pan servo)
     const upperBracket = new THREE.Mesh(
-      roundedBox(0.036, 0.0032, 0.026, 0.0008, 2),
+      roundedBox(0.044, 0.0034, 0.024, 0.0008, 2),
       bracketDark,
     );
+    upperBracket.name = "Ultrasonic_FixedUpperBracket";
     upperBracket.position.set(0, 0.1252, 0.118);
     g.add(upperBracket);
 
-    const servoBody = new THREE.Mesh(
-      roundedBox(0.0148, 0.0158, 0.0238, 0.0014, 3),
-      servoMatteBlack,
+    const fixedStandoffGeo = roundedBox(0.0046, 0.0215, 0.012, 0.0009, 2);
+    const fixedBoltGeo = useSharedGeo("hcsr04-fixed-bolt-v1", () =>
+      new THREE.CylinderGeometry(0.0016, 0.0016, 0.0012, seg(12, 8)),
     );
-    servoBody.position.set(0, 0.1165, 0.116);
-    g.add(servoBody);
+    for (const side of [-1, 1] as const) {
+      const ear = new THREE.Mesh(fixedStandoffGeo, bracketDark);
+      ear.name = side < 0 ? "Ultrasonic_FixedBracketEar_L" : "Ultrasonic_FixedBracketEar_R";
+      ear.position.set(side * 0.016, 0.1136, 0.122);
+      g.add(ear);
 
-    const servoShroud = new THREE.Mesh(
-      roundedBox(0.0174, 0.0166, 0.0258, 0.0014, 2),
-      servoMatteBlack,
-    );
-    servoShroud.position.set(0, 0.1165, 0.116);
-    servoShroud.userData.noShadow = true;
-    g.add(servoShroud);
-
-    const servoTabs = new THREE.Mesh(
-      roundedBox(0.0148, 0.0028, 0.032, 0.0008, 2),
-      servoMatteBlack,
-    );
-    servoTabs.position.set(0, 0.121, 0.116);
-    g.add(servoTabs);
-
-    const servoGearCap = new THREE.Mesh(
-      useSharedGeo("hcsr04-servo-gear-cap", () =>
-        new THREE.CylinderGeometry(0.0058, 0.0058, 0.0044, seg(32, 16)),
-      ),
-      servoMatteBlack,
-    );
-    servoGearCap.position.set(0, 0.1072, 0.122);
-    g.add(servoGearCap);
+      const bolt = new THREE.Mesh(fixedBoltGeo, transducerRimMat);
+      bolt.position.set(side * 0.016, 0.1274, 0.118);
+      bolt.userData.noShadow = true;
+      g.add(bolt);
+    }
 
     headPanGroup = new THREE.Group();
     headPanGroup.name = "Ultrasonic_HeadPan";
     headPanGroup.position.set(0, 0.102, 0.126);
-
-    const hornHub = new THREE.Mesh(
-      useSharedGeo("hcsr04-horn-hub", () =>
-        new THREE.CylinderGeometry(0.0038, 0.0038, 0.003, seg(28, 14)),
-      ),
-      hornDark,
-    );
-    hornHub.position.set(0, 0.0096, -0.004);
-    headPanGroup.add(hornHub);
-
-    const hornArm = new THREE.Mesh(
-      roundedBox(0.024, 0.0022, 0.0052, 0.0008, 2),
-      hornDark,
-    );
-    hornArm.position.set(0, 0.0096, -0.004);
-    headPanGroup.add(hornArm);
-
-    // Precision machined pan-servo horn spline retainer collar & center M2 flange screw (1 shared merged draw call)
-    const panHornSplineCapGeo = useSharedGeo("hcsr04-horn-spline-cap-v1", () => {
-      const collar = new THREE.CylinderGeometry(0.0028, 0.0030, 0.0007, seg(16, 10));
-      collar.translate(0, 0.00035, 0);
-      const screw = new THREE.CylinderGeometry(0.00145, 0.00155, 0.00085, seg(14, 8));
-      screw.translate(0, 0.00105, 0);
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [{ geo: collar }, { geo: screw }];
-      if (!mobile) {
-        const bevel = new THREE.TorusGeometry(0.0013, 0.0002, 6, 14);
-        bevel.rotateX(Math.PI / 2);
-        bevel.translate(0, 0.00145, 0);
-        parts.push({ geo: bevel });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const panHornSplineCap = new THREE.Mesh(panHornSplineCapGeo, transducerRimMat);
-    panHornSplineCap.name = "Ultrasonic_PanHornSplineCap";
-    panHornSplineCap.position.set(0, 0.0111, -0.004);
-    panHornSplineCap.userData.noShadow = true;
-    headPanGroup.add(panHornSplineCap);
 
     const mountBase = new THREE.Mesh(
       roundedBox(0.052, 0.022, 0.0086, 0.0012, 2),
@@ -5634,19 +5550,14 @@ function* buildFreenovePyroBotSteps(
   yield { name: "sensors-and-safety", major: true };
 
   // =========================================================================
-  // PHASE 6: SINGLE STRAIGHT 180° CNC ALUMINUM FIRE-BLANKET ARM (`blanket-arm`)
-  // =========================================================================
-  // =========================================================================
-  // 13. SINGLE STRAIGHT 180° CNC ALUMINUM FIRE-BLANKET ARM (`blanket-arm`)
-  //     Upper-Deck Center Pedestal (z = +0.056): machined rotary turret,
-  //     heavy-duty 180° metal-gear pivot servo, and ONE rigid straight brushed
-  //     6061-T6 CNC aluminum boom with milled weight-relief slots, diamond-cut
-  //     bevel rails, and a lateral T-spreader crossbar (zero claws/elbows/jaws)
+  // PHASE 6: AEGIS-DRAG PASSIVE REAR BLANKET CARRIER FRAME (`blanket-arm`)
+  //     Fixed bolt-on 6061-T6 aluminum rear deck carrier frame (0 arm motors,
+  //     zero rotary servos) supporting the pre-spread 14×14″ fiberglass blanket
+  //     via twin rigid anodized-steel side-drag rails & lateral T-spreader bar
   // =========================================================================
   {
     const { contentOffset: g, useMat, addHitProxy, trackMat, finish } =
       beginComponent("blanket-arm");
-    // Three-tier aerospace CNC 6061-T6 metal hierarchy for crisp chamfer reflections against #000000
     const darkCnc = trackMat(
       new THREE.MeshStandardMaterial({
         color: "#1b2433",
@@ -5657,7 +5568,6 @@ function* buildFreenovePyroBotSteps(
         envMapIntensity: 1.82,
       }),
     );
-    // Anodized dark-gunmetal stainless steel side-rails & end-clamp bridges flanking the 6061-T6 aluminum core
     const anodizedSteel = trackMat(
       new THREE.MeshStandardMaterial({
         color: "#2b3749",
@@ -5668,20 +5578,6 @@ function* buildFreenovePyroBotSteps(
         envMapIntensity: 2.15,
       }),
     );
-    // Subtle fiber-laser-etched charcoal graduation marks on the 180° rotary shoulder clevis
-    const clevisLaserEtch = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: "#242e3e",
-        metalness: 0.66,
-        roughness: 0.38,
-        envMapIntensity: 0.85,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    );
-    const servoHousingDark = useMat(baseMats.servoDark);
-    // Satin bead-blasted anodized 6061-T6 flat strut faces framing the mirror-bright 45° chamfers
     const aluminum = trackMat(
       new THREE.MeshStandardMaterial({
         color: "#c8d3e2",
@@ -5692,23 +5588,6 @@ function* buildFreenovePyroBotSteps(
         envMapIntensity: 1.56,
       }),
     );
-    // Razor-sharp diamond-cut 45° anodized chamfer catchlight applied to Group-1 beveled strut edges & slot walls
-    const cncEdgeCatchlight = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: "#fbfdff",
-        emissive: "#233044",
-        emissiveIntensity: 0.06,
-        metalness: 0.99,
-        roughness: 0.055,
-        normalMap: baseMats.brushedNormal,
-        normalScale: new THREE.Vector2(0.04, 0.04),
-        envMapIntensity: 2.85,
-      }),
-    );
-    const cncPlateMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] = [
-      aluminum,
-      cncEdgeCatchlight,
-    ];
     const chamferBright = trackMat(
       new THREE.MeshStandardMaterial({
         color: "#ffffff",
@@ -5721,902 +5600,104 @@ function* buildFreenovePyroBotSteps(
         envMapIntensity: 2.90,
       }),
     );
-    const brass = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: "#d49d30",
-        metalness: 0.95,
-        roughness: 0.20,
-        normalMap: baseMats.knurledBrass.normalMap,
-        normalScale: new THREE.Vector2(0.32, 0.32),
-        envMapIntensity: 1.55,
-      }),
-    );
     const socketDark = useMat(baseMats.icChipBlack);
 
     const armBaseZ = ARM_SHOULDER_Z;
 
-    // Machined CNC aluminum rotary base pedestal forward of UNO Q with diamond-cut perimeter bevel collars
-    const rotaryFlange = new THREE.Mesh(
-      useSharedGeo("cnc-turret-flange", () =>
-        new THREE.CylinderGeometry(0.0315, 0.033, 0.0052, seg(40, 24)),
-      ),
+    // 1. Fixed bolt-on anodized 6061-T6 aluminum deck anchor rail (zero rotary turret, zero servo motor)
+    const passiveDeckRail = new THREE.Mesh(
+      roundedBox(0.088, 0.0056, 0.022, 0.0011, 2),
       aluminum,
     );
-    rotaryFlange.position.set(0, 0.1356, armBaseZ);
-    g.add(rotaryFlange);
+    passiveDeckRail.name = "AegisDrag_DeckMountRail";
+    passiveDeckRail.position.set(0, 0.1356, armBaseZ);
+    g.add(passiveDeckRail);
 
-    const rotaryFlangeBevelGeo = useSharedGeo("cnc-turret-flange-bevel-v2", () => {
-      const geo = new THREE.TorusGeometry(0.0317, 0.00062, seg(10, 6), seg(40, 24));
-      geo.rotateX(Math.PI / 2);
-      return geo;
-    });
-    const rotaryFlangeBevel = new THREE.Mesh(rotaryFlangeBevelGeo, chamferBright);
-    rotaryFlangeBevel.position.set(0, 0.1381, armBaseZ);
-    rotaryFlangeBevel.userData.noShadow = true;
-    g.add(rotaryFlangeBevel);
-
-    const rotaryBaseBevel = new THREE.Mesh(rotaryFlangeBevelGeo, chamferBright);
-    rotaryBaseBevel.scale.set(1.038, 0.85, 1.038);
-    rotaryBaseBevel.position.set(0, 0.1333, armBaseZ);
-    rotaryBaseBevel.userData.noShadow = true;
-    g.add(rotaryBaseBevel);
-
-    // Machined gunmetal bearing race with 12 radial CNC degree-index flutes + C36000 brass thrust bearing slip-ring
-    const rotaryRaceGeo = useSharedGeo("cnc-turret-race-indexed-v1", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      parts.push({ geo: new THREE.CylinderGeometry(0.0278, 0.0278, 0.0044, seg(40, 24)) });
-      const tickCount = seg(12, 8);
-      for (let i = 0; i < tickCount; i++) {
-        const a = (i * Math.PI * 2) / tickCount;
-        const tick = new THREE.BoxGeometry(0.0010, 0.0028, 0.00075);
-        tick.rotateY(-a);
-        tick.translate(Math.cos(a) * 0.02775, 0, Math.sin(a) * 0.02775);
-        parts.push({ geo: tick });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const rotaryRace = new THREE.Mesh(rotaryRaceGeo, darkCnc);
-    rotaryRace.position.set(0, 0.1404, armBaseZ);
-    g.add(rotaryRace);
-
-    const rotaryBrassThrustGeo = useSharedGeo("cnc-turret-brass-thrust-v1", () => {
-      const geo = new THREE.TorusGeometry(0.02855, 0.00046, seg(8, 5), seg(40, 24));
-      geo.rotateX(Math.PI / 2);
-      return geo;
-    });
-    const rotaryBrassThrust = new THREE.Mesh(rotaryBrassThrustGeo, brass);
-    rotaryBrassThrust.name = "BlanketArm_RotaryBrassThrustRing";
-    rotaryBrassThrust.position.set(0, 0.14245, armBaseZ);
-    rotaryBrassThrust.userData.noShadow = true;
-    g.add(rotaryBrassThrust);
-
-    const rotaryTurret = new THREE.Mesh(
-      useSharedGeo("cnc-turret-body", () =>
-        new THREE.CylinderGeometry(0.0292, 0.0292, 0.0048, seg(40, 24)),
-      ),
-      aluminum,
-    );
-    rotaryTurret.position.set(0, 0.145, armBaseZ);
-    g.add(rotaryTurret);
-
-    const rotaryTurretBevelGeo = useSharedGeo("cnc-turret-collar-bevel-v2", () => {
-      const geo = new THREE.TorusGeometry(0.0291, 0.00062, seg(10, 6), seg(40, 24));
-      geo.rotateX(Math.PI / 2);
-      return geo;
-    });
-    const rotaryTurretBevel = new THREE.Mesh(rotaryTurretBevelGeo, chamferBright);
-    rotaryTurretBevel.position.set(0, 0.1473, armBaseZ);
-    rotaryTurretBevel.userData.noShadow = true;
-    g.add(rotaryTurretBevel);
-
-    const rotaryTurretLowerBevel = new THREE.Mesh(
-      rotaryTurretBevelGeo,
+    const railBevelStrip = new THREE.Mesh(
+      sharedRoundedBox(0.086, 0.00072, 0.020, 0.00022, 1),
       chamferBright,
     );
-    rotaryTurretLowerBevel.position.set(0, 0.14265, armBaseZ);
-    rotaryTurretLowerBevel.userData.noShadow = true;
-    g.add(rotaryTurretLowerBevel);
+    railBevelStrip.position.set(0, 0.1385, armBaseZ);
+    railBevelStrip.userData.noShadow = true;
+    g.add(railBevelStrip);
 
-    const rotaryScrewCoords: Array<[number, number]> = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3 + Math.PI / 6;
-      rotaryScrewCoords.push([
-        Math.cos(a) * 0.0248,
-        armBaseZ + Math.sin(a) * 0.0248,
-      ]);
-    }
-    addInstancedM3Screws(g, rotaryScrewCoords, 0.1382, chamferBright, socketDark);
-    yield { name: "blanket-arm:turret", major: false };
-
-    // Helper: cached curved-top shoulder clevis stanchion plate with crisp 45° chamfers
-    const getClevisStanchionPlateGeo = (thickness: number): THREE.ExtrudeGeometry =>
-      useSharedGeo("cnc-stanchion-v3", () => {
-        const shape = new THREE.Shape();
-        shape.moveTo(-0.017, 0);
-        shape.lineTo(0.017, 0);
-        shape.quadraticCurveTo(0.016, 0.018, 0.0142, 0.034);
-        shape.absarc(0, 0.034, 0.0142, 0, Math.PI, false);
-        shape.quadraticCurveTo(-0.016, 0.018, -0.017, 0);
-        shape.closePath();
-
-        const reliefHole = new THREE.Path();
-        reliefHole.absarc(0, 0.015, 0.0046, 0, Math.PI * 2, true);
-        shape.holes.push(reliefHole);
-
-        const depth = Math.max(thickness - 0.0011, 0.002);
-        const geo = new THREE.ExtrudeGeometry(shape, {
-          depth,
-          bevelEnabled: true,
-          bevelThickness: 0.00060,
-          bevelSize: 0.00055,
-          bevelSegments: 1,
-          curveSegments: seg(12, 6),
-        });
-        geo.translate(0, 0, -depth * 0.5);
-        geo.rotateY(-Math.PI / 2);
-        return geo;
-      });
-
-    // Shared cached perimeter stainless micro-screw boss geometry with dark anodized countersink collars
-    const cncBossSeatGeo = useSharedGeo("cnc-boss-seat", () => {
-      const geo = new THREE.CylinderGeometry(0.00205, 0.00210, 0.00045, seg(12, 8));
-      geo.rotateZ(Math.PI / 2);
-      return geo;
-    });
-    const cncBossScrewGeo = useSharedGeo("cnc-boss-screw", () => {
-      const geo = new THREE.CylinderGeometry(0.00155, 0.00155, 0.0014, seg(12, 8));
-      geo.rotateZ(Math.PI / 2);
-      return geo;
-    });
-    const cncBossSocketGeo = useSharedGeo("cnc-boss-socket", () => {
-      const geo = new THREE.CylinderGeometry(0.00075, 0.00075, 0.0006, 6);
-      geo.rotateZ(Math.PI / 2);
-      return geo;
-    });
-
-    // Collect & flush perimeter screw bosses per parent into 3 InstancedMeshes (vs 3*2*N individual Meshes)
-    type BossEntry = {
-      side: -1 | 1;
-      seatX: number;
-      outX: number;
-      y: number;
-      z: number;
-    };
-    const bossBuckets = new Map<THREE.Object3D, BossEntry[]>();
-    const queuePerimeterScrewBosses = (
-      parent: THREE.Object3D,
-      halfSpanX: number,
-      plateThickness: number,
-      offsets: Array<[number, number]>,
-    ) => {
-      let list = bossBuckets.get(parent);
-      if (!list) {
-        list = [];
-        bossBuckets.set(parent, list);
-      }
-      const seatOffset = halfSpanX + plateThickness * 0.5 + 0.00012;
-      const outOffset = halfSpanX + plateThickness * 0.5 + 0.00052;
-      for (const side of [-1, 1] as const) {
-        for (const [oy, oz] of offsets) {
-          list.push({
-            side,
-            seatX: side * seatOffset,
-            outX: side * outOffset,
-            y: oy,
-            z: oz,
-          });
-        }
-      }
-    };
-    const flushPerimeterScrewBosses = () => {
-      for (const [parent, entries] of bossBuckets) {
-        const count = entries.length;
-        if (count === 0) continue;
-        const seatInst = new THREE.InstancedMesh(cncBossSeatGeo, darkCnc, count);
-        const screwInst = new THREE.InstancedMesh(cncBossScrewGeo, chamferBright, count);
-        const sockInst = new THREE.InstancedMesh(cncBossSocketGeo, socketDark, count);
-        for (let i = 0; i < count; i++) {
-          const e = entries[i];
-          writeInstTranslate(seatInst, i, e.seatX, e.y, e.z);
-          writeInstTranslate(screwInst, i, e.outX, e.y, e.z);
-          writeInstTranslate(sockInst, i, e.outX + e.side * 0.00055, e.y, e.z);
-        }
-        parent.add(
-          finalizeInstancedMesh(seatInst, true),
-          finalizeInstancedMesh(screwInst, true),
-          finalizeInstancedMesh(sockInst, true),
-        );
-      }
-      bossBuckets.clear();
-    };
-
-    // Twin curved-shoulder CNC brushed aluminum clevis stanchions rising from rotary turret
-    const stanchionGeo = getClevisStanchionPlateGeo(0.0046);
-    const stanchionHoleRingGeo = useSharedGeo("cnc-stanchion-hole-ring", () => {
-      const geo = new THREE.TorusGeometry(0.00478, 0.00034, seg(7, 5), seg(20, 12));
-      geo.rotateY(Math.PI / 2);
-      return geo;
-    });
-    const stanchionRingInst = new THREE.InstancedMesh(stanchionHoleRingGeo, chamferBright, 2);
-    let srIdx = 0;
-    for (const sx of [-0.0205, 0.0205]) {
-      const st = new THREE.Mesh(stanchionGeo, cncPlateMats);
-      st.position.set(sx, 0.146, armBaseZ);
-      g.add(st);
-
-      writeInstTranslate(stanchionRingInst, srIdx++, sx + Math.sign(sx) * 0.00215, 0.161, armBaseZ);
-    }
-    g.add(finalizeInstancedMesh(stanchionRingInst, true, [0, 0.161, armBaseZ, 0.028]));
-
-    // Subtle fiber-laser-etched 0°–180° degree tick arc on both stationary rotary shoulder clevis crowns (1 draw call)
-    const clevisDegreeArcGeo = useSharedGeo("cnc-clevis-degree-arc-v1", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      const arcSegs = seg(28, 16);
-      const stepDeg = mobile ? 30 : 15;
-      for (const side of [-1, 1] as const) {
-        const faceX = side * 0.02288;
-        // Semicircular laser-etched baseline arc spanning 0° (-Z stowed) over 90° (+Y) to 180° (+Z deployed)
-        const arcRing = new THREE.TorusGeometry(0.01265, 0.00013, 4, arcSegs, Math.PI);
-        arcRing.rotateY(Math.PI / 2);
-        arcRing.scale(0.42, 1, 1);
-        arcRing.translate(faceX, ARM_SHOULDER_Y, armBaseZ);
-        parts.push({ geo: arcRing });
-
-        // Radial degree graduations every 15° (cardinal 0°/45°/90°/135°/180° ticks longer & bolder)
-        for (let deg = 0; deg <= 180; deg += stepDeg) {
-          const rad = (deg * Math.PI) / 180;
-          const isCardinal = deg % 45 === 0;
-          const tickLen = isCardinal ? 0.00175 : 0.00105;
-          const tickW = isCardinal ? 0.00038 : 0.00024;
-          const rMid = 0.01372 - tickLen * 0.5;
-          const tick = new THREE.BoxGeometry(0.00011, tickW, tickLen);
-          tick.rotateX(rad);
-          tick.translate(
-            faceX,
-            ARM_SHOULDER_Y + Math.sin(rad) * rMid,
-            armBaseZ - Math.cos(rad) * rMid,
-          );
-          parts.push({ geo: tick });
-
-          // Subtle matching outer-crown rim witness ticks readable from 3/4 overhead angles
-          if (isCardinal || (!mobile && deg % 30 === 0)) {
-            const rimTick = new THREE.BoxGeometry(
-              isCardinal ? 0.0030 : 0.0020,
-              isCardinal ? 0.00030 : 0.00022,
-              0.00018,
-            );
-            rimTick.rotateX(rad);
-            rimTick.translate(
-              side * 0.0205,
-              ARM_SHOULDER_Y + Math.sin(rad) * 0.01424,
-              armBaseZ - Math.cos(rad) * 0.01424,
-            );
-            parts.push({ geo: rimTick });
-          }
-        }
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const clevisDegreeArcMesh = new THREE.Mesh(clevisDegreeArcGeo, clevisLaserEtch);
-    clevisDegreeArcMesh.name = "BlanketArm_ClevisDegreeArc";
-    clevisDegreeArcMesh.userData.noShadow = true;
-    g.add(clevisDegreeArcMesh);
-
-    // 4× chamfered CNC aluminum clevis base gusset collars + M2.5 hex socket bolts anchoring stanchions to turret (2 InstancedMeshes)
-    const clevisFootCollarGeo = useSharedGeo("cnc-clevis-foot-collar-v1", () => {
-      const collar = createRoundedBoxGeometry(0.0068, 0.0024, 0.0064, 0.0007, 1, mobile);
-      collar.translate(0, 0.0012, 0);
-      const boltHead = new THREE.CylinderGeometry(0.00165, 0.00175, 0.00155, seg(14, 10));
-      boltHead.translate(0, 0.0030, 0);
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [
-        { geo: collar },
-        { geo: boltHead },
-      ];
-      if (!mobile) {
-        const boltBevel = new THREE.TorusGeometry(0.00145, 0.00024, 6, 14);
-        boltBevel.rotateX(Math.PI / 2);
-        boltBevel.translate(0, 0.00375, 0);
-        parts.push({ geo: boltBevel });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const clevisFootCoords: ReadonlyArray<readonly [number, number]> = [
-      [-0.0205, armBaseZ - 0.0138],
-      [-0.0205, armBaseZ + 0.0138],
-      [0.0205, armBaseZ - 0.0138],
-      [0.0205, armBaseZ + 0.0138],
-    ];
-    const clevisFootInst = new THREE.InstancedMesh(clevisFootCollarGeo, chamferBright, 4);
-    clevisFootInst.name = "BlanketArm_ClevisFootCollars_Instanced";
-    const clevisFootHexInst = new THREE.InstancedMesh(sharedHexSocketTinyGeo, socketDark, 4);
-    clevisFootHexInst.name = "BlanketArm_ClevisFootSockets_Instanced";
-    for (let i = 0; i < 4; i++) {
-      const [fx, fz] = clevisFootCoords[i];
-      writeInstTranslate(clevisFootInst, i, fx, 0.1471, fz);
-      writeInstTranslate(clevisFootHexInst, i, fx, 0.15085, fz);
-    }
-    g.add(
-      finalizeInstancedMesh(clevisFootInst, true, [0, 0.149, armBaseZ, 0.030]),
-      finalizeInstancedMesh(clevisFootHexInst, true, [0, 0.151, armBaseZ, 0.030]),
-    );
-
-    queuePerimeterScrewBosses(g, 0.0205, 0.0046, [
-      [0.153, armBaseZ - 0.011],
-      [0.153, armBaseZ + 0.011],
-      [0.172, armBaseZ - 0.009],
-      [0.172, armBaseZ + 0.009],
-    ]);
-
-    // Heavy-duty matte-black metal-gear shoulder servo + machined finned center band reading visibly between U-brackets
-    const shoulderServo = new THREE.Mesh(
-      roundedBox(0.0355, 0.034, 0.029, 0.002, 3),
-      servoHousingDark,
-    );
-    shoulderServo.name = "BlanketArm_ShoulderServo";
-    shoulderServo.position.set(0, 0.172, armBaseZ);
-    g.add(shoulderServo);
-
+    // Preserve Anchor_arm-shoulder-servo compatibility object (unwired in AEGIS-DRAG passive architecture)
     const armShoulderServoAnchor = new THREE.Object3D();
     armShoulderServoAnchor.name = "Anchor_arm-shoulder-servo";
-    armShoulderServoAnchor.position.set(0.008, -0.009, 0.0146);
-    shoulderServo.add(armShoulderServoAnchor);
+    armShoulderServoAnchor.position.set(0.008, 0.138, armBaseZ);
+    g.add(armShoulderServoAnchor);
     extraAnchors.set("arm-shoulder-servo", armShoulderServoAnchor);
 
-    const servoBand = new THREE.Mesh(
-      roundedBox(0.0364, 0.0086, 0.0298, 0.0012, 2),
+    const deckMountScrewCoords: Array<[number, number]> = [
+      [-0.034, armBaseZ - 0.006],
+      [-0.034, armBaseZ + 0.006],
+      [0, armBaseZ - 0.006],
+      [0, armBaseZ + 0.006],
+      [0.034, armBaseZ - 0.006],
+      [0.034, armBaseZ + 0.006],
+    ];
+    addInstancedM3Screws(g, deckMountScrewCoords, 0.1388, chamferBright, socketDark);
+
+    // Twin fixed CNC riser stanchions anchoring the passive rear blanket carrier frame
+    const riserGeo = roundedBox(0.0056, 0.044, 0.015, 0.001, 2);
+    const riserCrossbar = new THREE.Mesh(
+      roundedBox(0.082, 0.0095, 0.012, 0.0012, 2),
       darkCnc,
     );
-    servoBand.position.set(0, 0.172, armBaseZ);
-    g.add(servoBand);
+    riserCrossbar.name = "AegisDrag_FixedCarrierBridge";
+    riserCrossbar.position.set(0, ARM_SHOULDER_Y, armBaseZ);
+    g.add(riserCrossbar);
 
-    const servoRibGeo = roundedBox(0.0368, 0.0012, 0.0303, 0.0003, 2);
-    for (const ry of [-0.0026, 0, 0.0026]) {
-      const rib = new THREE.Mesh(servoRibGeo, chamferBright);
-      rib.position.set(0, 0.172 + ry, armBaseZ);
-      rib.userData.noShadow = true;
-      g.add(rib);
+    for (const side of [-1, 1] as const) {
+      const riser = new THREE.Mesh(riserGeo, anodizedSteel);
+      riser.name = side < 0 ? "AegisDrag_FixedRiser_L" : "AegisDrag_FixedRiser_R";
+      riser.position.set(side * 0.034, 0.159, armBaseZ);
+      g.add(riser);
     }
-
-    const shoulderAxle = new THREE.Mesh(
-      useSharedGeo("cnc-shoulder-axle-v2", () =>
-        new THREE.CylinderGeometry(0.005, 0.005, 0.056, seg(36, 16)),
-      ),
-      brass,
-    );
-    shoulderAxle.rotation.z = Math.PI / 2;
-    shoulderAxle.position.set(0, 0.18, armBaseZ);
-    g.add(shoulderAxle);
     yield { name: "blanket-arm:base", major: false };
 
-    // Shoulder pivot at world (0, ARM_SHOULDER_Y = 0.180, ARM_SHOULDER_Z = 0.056)
+    // Keep exported armShoulderGroup name/position intact (always rotation.x = 0 — passive carrier)
     armShoulderGroup = new THREE.Group();
     armShoulderGroup.name = "BlanketArm_Shoulder";
     armShoulderGroup.position.set(0, ARM_SHOULDER_Y, armBaseZ);
 
-    // Merged per-material circular machined servo horn & CNC joint pivot bearing collar assemblies
-    // (+X oriented; -X mirrored via 180° Y rotation with det=+1) across shoulder/elbow/mid/wrist joints
-    const servoHornDiscGeo = useSharedGeo("cnc-horn-disc-v2", () => {
-      const geo = new THREE.CylinderGeometry(0.0102, 0.0108, 0.0024, seg(24, 14));
-      geo.rotateZ(Math.PI / 2);
-      return geo;
-    });
-    const servoHornChamferMergedGeo = useSharedGeo("cnc-horn-chamfer-merged-v3", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      const outerSeg = seg(28, 14);
-      const midSeg = seg(24, 14);
-      const innerSeg = seg(18, 10);
-      const tubMajor = seg(8, 5);
-      const tubMinor = seg(7, 4);
-      // Stepped chamfered aluminum clevis-to-cheek adapter collar bridging cleanly onto the arm cheek plate
-      const clevisFlange = new THREE.CylinderGeometry(0.0117, 0.0122, 0.00085, outerSeg);
-      clevisFlange.rotateZ(Math.PI / 2);
-      clevisFlange.translate(-0.00205, 0, 0);
-      parts.push({ geo: clevisFlange });
-
-      // Outer CNC pivot bearing collar chamfer catchlight ring framing the gunmetal bearing housing
-      const bearingOuterRim = new THREE.TorusGeometry(0.01155, 0.00040, tubMajor, outerSeg);
-      bearingOuterRim.rotateY(Math.PI / 2);
-      bearingOuterRim.translate(-0.00055, 0, 0);
-      parts.push({ geo: bearingOuterRim });
-
-      // Primary diamond-cut servo horn rim bevel
-      const rim = new THREE.TorusGeometry(0.0099, 0.00062, tubMajor, midSeg);
-      rim.rotateY(Math.PI / 2);
-      rim.translate(0.00095, 0, 0);
-      parts.push({ geo: rim });
-
-      // Concentric sealed ball-bearing inner race shoulder ring
-      const bearingInnerRace = new THREE.TorusGeometry(0.0054, 0.00036, tubMinor, midSeg);
-      bearingInnerRace.rotateY(Math.PI / 2);
-      bearingInnerRace.translate(0.00118, 0, 0);
-      parts.push({ geo: bearingInnerRace });
-
-      // Outer hub boss chamfer bevel framing the recessed brass servo spline
-      const bossCh = new THREE.TorusGeometry(0.00385, 0.00036, tubMinor, innerSeg);
-      bossCh.rotateY(Math.PI / 2);
-      bossCh.translate(0.00232, 0, 0);
-      parts.push({ geo: bossCh });
-
-      // Chamfered stainless center pivot cap bolt head seated proudly inside the brass spline bore
-      const pivotBoltHead = new THREE.CylinderGeometry(0.00162, 0.00176, 0.00105, innerSeg);
-      pivotBoltHead.rotateZ(Math.PI / 2);
-      pivotBoltHead.translate(0.00272, 0, 0);
-      parts.push({ geo: pivotBoltHead });
-
-      if (!mobile) {
-        const pivotBoltCrown = new THREE.TorusGeometry(0.00142, 0.00022, 6, 18);
-        pivotBoltCrown.rotateY(Math.PI / 2);
-        pivotBoltCrown.translate(0.00322, 0, 0);
-        parts.push({ geo: pivotBoltCrown });
-      }
-
-      // 4× chamfered M2 rosette cap bolts with micro-bevel crowns
-      const boltSeg = seg(10, 6);
-      for (let b = 0; b < 4; b++) {
-        const a = (b * Math.PI) / 2 + Math.PI / 4;
-        const by = Math.sin(a) * 0.0068;
-        const bz = Math.cos(a) * 0.0068;
-        const bolt = new THREE.CylinderGeometry(0.00115, 0.00118, 0.0014, boltSeg);
-        bolt.rotateZ(Math.PI / 2);
-        bolt.translate(0.00138, by, bz);
-        parts.push({ geo: bolt });
-
-        if (!mobile) {
-          const boltBevel = new THREE.TorusGeometry(0.00095, 0.00018, 6, 10);
-          boltBevel.rotateY(Math.PI / 2);
-          boltBevel.translate(0.00205, by, bz);
-          parts.push({ geo: boltBevel });
-        }
-      }
-      return mergeStaticGeometries(parts);
-    });
-    yield { name: "blanket-arm:horns-chamfer", major: false };
-    const servoHornDarkMergedGeo = useSharedGeo("cnc-horn-dark-merged-v3", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      const outerSeg = seg(28, 14);
-      const innerSeg = seg(18, 10);
-      // Precision stepped gunmetal outer pivot bearing housing collar seated cleanly behind the horn disc
-      const bearingCollar = new THREE.CylinderGeometry(0.0114, 0.0118, 0.0016, outerSeg);
-      bearingCollar.rotateZ(Math.PI / 2);
-      bearingCollar.translate(-0.00135, 0, 0);
-      parts.push({ geo: bearingCollar });
-
-      // 6 radial CNC bearing-collar lock-ring index notches
-      for (let n = 0; n < 6; n++) {
-        const na = (n * Math.PI) / 3;
-        const notch = new THREE.BoxGeometry(0.00072, 0.00095, 0.00155);
-        notch.rotateX(na);
-        notch.translate(-0.00075, Math.sin(na) * 0.01135, Math.cos(na) * 0.01135);
-        parts.push({ geo: notch });
-      }
-
-      const boss = new THREE.CylinderGeometry(0.0038, 0.0042, 0.0032, innerSeg);
-      boss.rotateZ(Math.PI / 2);
-      boss.translate(0.0008, 0, 0);
-      parts.push({ geo: boss });
-
-      // Recessed dark spline throat bore sleeve contrasting cleanly behind the brass spline teeth
-      const splineThroat = new THREE.CylinderGeometry(0.0030, 0.00305, 0.0005, innerSeg);
-      splineThroat.rotateZ(Math.PI / 2);
-      splineThroat.translate(0.00215, 0, 0);
-      parts.push({ geo: splineThroat });
-
-      const seatSeg = seg(10, 6);
-      for (let b = 0; b < 4; b++) {
-        const a = (b * Math.PI) / 2 + Math.PI / 4;
-        const seat = new THREE.CylinderGeometry(0.00155, 0.00155, 0.00045, seatSeg);
-        seat.rotateZ(Math.PI / 2);
-        seat.translate(0.0011, Math.sin(a) * 0.0068, Math.cos(a) * 0.0068);
-        parts.push({ geo: seat });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    // Precision 16-tooth (8-tooth mobile) machined brass servo output spline collar, chamfered crown ring & inner thrust washer (0 extra draw calls)
-    const servoHornSplineCapGeo = useSharedGeo("cnc-horn-spline-v4", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      const innerSeg = seg(18, 10);
-      const coreCollar = new THREE.CylinderGeometry(0.00238, 0.00252, 0.0024, innerSeg);
-      coreCollar.rotateZ(Math.PI / 2);
-      coreCollar.translate(0.00115, 0, 0);
-      parts.push({ geo: coreCollar });
-
-      const thrustWasher = new THREE.CylinderGeometry(0.00192, 0.00198, 0.00048, seg(16, 10));
-      thrustWasher.rotateZ(Math.PI / 2);
-      thrustWasher.translate(0.00222, 0, 0);
-      parts.push({ geo: thrustWasher });
-
-      if (!mobile) {
-        // Chamfered brass spline crown ring catching warm golden rim speculars around the stainless center pivot bolt
-        const splineCrown = new THREE.TorusGeometry(0.00242, 0.00022, 6, 18);
-        splineCrown.rotateY(Math.PI / 2);
-        splineCrown.translate(0.00230, 0, 0);
-        parts.push({ geo: splineCrown });
-      }
-
-      // Crisp radial servo spline teeth catching micro gold specular ticks in Hero & close-up orbits
-      const toothCount = seg(16, 8);
-      for (let t = 0; t < toothCount; t++) {
-        const ta = (t * Math.PI * 2) / toothCount;
-        const tooth = new THREE.BoxGeometry(0.00145, 0.00036, 0.00038);
-        tooth.rotateX(ta);
-        tooth.translate(0.00162, Math.sin(ta) * 0.00256, Math.cos(ta) * 0.00256);
-        parts.push({ geo: tooth });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const servoHornHexMergedGeo = useSharedGeo("cnc-horn-hex-merged-v2", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      // Center 6-point hex socket drive recessed into the stainless pivot cap bolt head
-      const centerHex = new THREE.CylinderGeometry(0.00084, 0.00080, 0.00062, 6);
-      centerHex.rotateZ(Math.PI / 2);
-      centerHex.translate(0.00314, 0, 0);
-      parts.push({ geo: centerHex });
-
-      if (!mobile) {
-        // Dark contrast root-clearance groove encircling the brass spline
-        const splineRootRing = new THREE.TorusGeometry(0.00282, 0.00022, 6, 18);
-        splineRootRing.rotateY(Math.PI / 2);
-        splineRootRing.translate(0.00202, 0, 0);
-        parts.push({ geo: splineRootRing });
-      }
-
-      for (let b = 0; b < 4; b++) {
-        const a = (b * Math.PI) / 2 + Math.PI / 4;
-        const hex = new THREE.CylinderGeometry(0.00058, 0.00058, 0.0006, 6);
-        hex.rotateZ(Math.PI / 2);
-        hex.translate(0.00198, Math.sin(a) * 0.0068, Math.cos(a) * 0.0068);
-        parts.push({ geo: hex });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    yield { name: "blanket-arm:horns", major: false };
-
-    type ServoHornSpec = {
-      y: number;
-      z: number;
-      halfSpanX: number;
-      scale: number;
-    };
-    const servoHornBuckets = new Map<THREE.Object3D, ServoHornSpec[]>();
-    const addMachinedServoHorn = (
-      parent: THREE.Object3D,
-      y: number,
-      z: number,
-      halfSpanX: number,
-      scale = 1.0,
-    ) => {
-      let list = servoHornBuckets.get(parent);
-      if (!list) {
-        list = [];
-        servoHornBuckets.set(parent, list);
-      }
-      list.push({ y, z, halfSpanX, scale });
-    };
-    const flushMachinedServoHorns = () => {
-      for (const [parent, specs] of servoHornBuckets) {
-        const count = specs.length * 2;
-        if (count === 0) continue;
-        const discInst = new THREE.InstancedMesh(servoHornDiscGeo, aluminum, count);
-        const chamferInst = new THREE.InstancedMesh(servoHornChamferMergedGeo, chamferBright, count);
-        const darkInst = new THREE.InstancedMesh(servoHornDarkMergedGeo, darkCnc, count);
-        const splineInst = new THREE.InstancedMesh(servoHornSplineCapGeo, brass, count);
-        const hexInst = new THREE.InstancedMesh(servoHornHexMergedGeo, socketDark, count);
-
-        let sIdx = 0;
-        for (const { y, z, halfSpanX, scale } of specs) {
-          for (const side of [-1, 1] as const) {
-            const hx = side * halfSpanX;
-            const mirror = side < 0;
-            writeInstTranslateMirrorY(discInst, sIdx, hx, y, z, scale, mirror);
-            writeInstTranslateMirrorY(chamferInst, sIdx, hx, y, z, scale, mirror);
-            writeInstTranslateMirrorY(darkInst, sIdx, hx, y, z, scale, mirror);
-            writeInstTranslateMirrorY(splineInst, sIdx, hx, y, z, scale, mirror);
-            writeInstTranslateMirrorY(hexInst, sIdx, hx, y, z, scale, mirror);
-            sIdx++;
-          }
-        }
-
-        parent.add(
-          finalizeInstancedMesh(discInst, false),
-          finalizeInstancedMesh(chamferInst, true),
-          finalizeInstancedMesh(darkInst, true),
-          finalizeInstancedMesh(splineInst, true),
-          finalizeInstancedMesh(hexInst, true),
-        );
-      }
-      servoHornBuckets.clear();
-    };
-
-    // Single rigid straight CNC 6061-T6 aluminum boom arm aligned along stowed elevation (~10.3° up-back behind compute deck).
-    // Rotating armShoulderGroup.rotation.x smoothly 0 -> +Math.PI arcs the straight arm over the rover and flat onto the front skillet fire.
     const boomDy = SHOULDER_TO_ELBOW_DY;
     const boomDz = SHOULDER_TO_ELBOW_DZ;
     const boomLen = Math.hypot(boomDy, boomDz);
     const boomElevRad = Math.atan2(boomDy, -boomDz);
 
     const straightBoomGroup = new THREE.Group();
-    straightBoomGroup.name = "BlanketArm_StraightBoom";
+    straightBoomGroup.name = "AegisDrag_PassiveCarrierFrame";
     straightBoomGroup.rotation.x = boomElevRad;
     armShoulderGroup.add(straightBoomGroup);
 
-    // Twin outer CNC shoulder yoke cheek arms (x = ±0.0246, 0.2 mm precision bearing clearance outside stationary stanchions -> zero z-fighting)
-    const yokeCheekGeo = useSharedGeo("cnc-straight-yoke-cheek-v1", () => {
-      const yLen = 0.0225;
-      const r0 = 0.0112;
-      const r1 = 0.0074;
-      const alpha = Math.asin(THREE.MathUtils.clamp((r0 - r1) / yLen, -0.85, 0.85));
-      const shape = new THREE.Shape();
-      shape.absarc(0, 0, r0, Math.PI / 2 - alpha, Math.PI * 1.5 + alpha, false);
-      shape.absarc(yLen, 0, r1, -Math.PI / 2 + alpha, Math.PI / 2 - alpha, false);
-      shape.closePath();
-
-      const depth = 0.0022;
-      const geo = new THREE.ExtrudeGeometry(shape, {
-        depth,
-        bevelEnabled: true,
-        bevelThickness: 0.0005,
-        bevelSize: 0.00046,
-        bevelSegments: 1,
-        curveSegments: seg(12, 6),
-      });
-      geo.translate(0, 0, -depth * 0.5);
-      // Map shape +X -> local -Z (along the straight boom away from pivot) and extrusion Z -> ±X
-      geo.rotateY(Math.PI / 2);
-      return geo;
-    });
-    const yokePointerGeo = sharedRoundedBox(0.0014, 0.0011, 0.0022, 0.00024, 1);
-    for (const sx of [-0.0246, 0.0246]) {
-      const cheek = new THREE.Mesh(yokeCheekGeo, cncPlateMats);
-      cheek.position.set(sx, 0, 0);
-      straightBoomGroup.add(cheek);
-
-      // Subtle diamond-cut index pointer sweeping along the clevis 0°–180° degree tick arc
-      const pointer = new THREE.Mesh(yokePointerGeo, chamferBright);
-      pointer.position.set(sx - Math.sign(sx) * 0.00055, 0, -0.0118);
-      pointer.userData.noShadow = true;
-      straightBoomGroup.add(pointer);
-    }
-
-    // Circular machined brushed-aluminum servo horns & 16-tooth brass splines on the single 180° shoulder pivot
-    addMachinedServoHorn(armShoulderGroup, 0, 0, 0.0266, 1.04);
-
-    // Heavy-duty CNC gunmetal shoulder yoke saddle bridge joining twin yoke cheeks into the single straight rectangular boom
-    // Seated cleanly at z = -0.0218 (clears stationary stanchion crown r = 0.0142 across the full 180° swing)
-    const yokeBridge = new THREE.Mesh(
-      roundedBox(0.0528, 0.0144, 0.0124, 0.0014, 2),
-      darkCnc,
-    );
-    yokeBridge.name = "BlanketArm_ShoulderYokeBridge";
-    yokeBridge.position.set(0, 0, -0.0218);
-    straightBoomGroup.add(yokeBridge);
-
-    const yokeTrimGeo = sharedRoundedBox(0.0518, 0.00085, 0.0114, 0.00025, 1);
-    for (const ty of [-0.0072, 0.0072]) {
-      const trim = new THREE.Mesh(yokeTrimGeo, chamferBright);
-      trim.position.set(0, ty, -0.0218);
-      trim.userData.noShadow = true;
-      straightBoomGroup.add(trim);
-    }
-
-    const yokeBoltCoords: Array<[number, number]> = [
-      [-0.0185, -0.0218],
-      [-0.0072, -0.0218],
-      [0.0072, -0.0218],
-      [0.0185, -0.0218],
-    ];
-    addInstancedM3Screws(straightBoomGroup, yokeBoltCoords, 0.0076, chamferBright, socketDark);
-    yield { name: "blanket-arm:lower-boom", major: false };
-
-    // ONE crisp, straight, rigid brushed CNC 6061-T6 aluminum rectangular boom bar (226 mm)
-    // with 5 chamfered stadium lightning slots, recessed dark-anodized inner pockets,
-    // and twin bolted anodized steel structural side-rails
-    const boomRootZ = -0.020;
-    const barLen = boomLen + boomRootZ; // Runs straight from z = -0.020 to z = -boomLen (-0.2460)
-    const slotHalfW = 0.0044;
-    const slotStraightHalf = 0.0072;
-    const slotCenters = [0.034, 0.072, 0.110, 0.148, 0.186];
-    const straightBoomBarGeo = useSharedGeo("cnc-straight-boom-bar-v2", () => {
-      const halfW = 0.0106;
-      const cornerC = 0.0018;
-      const shape = new THREE.Shape();
-      shape.moveTo(-halfW + cornerC, 0);
-      shape.lineTo(halfW - cornerC, 0);
-      shape.lineTo(halfW, cornerC);
-      shape.lineTo(halfW, barLen - cornerC);
-      shape.lineTo(halfW - cornerC, barLen);
-      shape.lineTo(-halfW + cornerC, barLen);
-      shape.lineTo(-halfW, barLen - cornerC);
-      shape.lineTo(-halfW, cornerC);
-      shape.closePath();
-
-      // 5 precision-milled CW stadium lightning slots along centerline (each 23.2 mm × 8.8 mm)
-      for (const cy of slotCenters) {
-        const hole = new THREE.Path();
-        hole.absarc(0, cy + slotStraightHalf, slotHalfW, Math.PI, 0, true);
-        hole.absarc(0, cy - slotStraightHalf, slotHalfW, 0, Math.PI, true);
-        hole.closePath();
-        shape.holes.push(hole);
-      }
-
-      const depth = 0.0090;
-      const geo = new THREE.ExtrudeGeometry(shape, {
-        depth,
-        bevelEnabled: true,
-        bevelThickness: 0.00085,
-        bevelSize: 0.00080,
-        bevelSegments: 1,
-        curveSegments: seg(10, 6),
-      });
-      geo.translate(0, 0, -depth * 0.5);
-      // Map shape +Y -> local -Z (straight along boom) and extrusion Z -> local +Y (bar thickness = 10.7 mm)
-      geo.rotateX(-Math.PI / 2);
-      geo.translate(0, 0, boomRootZ);
-      return geo;
-    });
-    const straightBoomBar = new THREE.Mesh(straightBoomBarGeo, cncPlateMats);
-    straightBoomBar.name = "BlanketArm_StraightAluminumBar";
-    straightBoomGroup.add(straightBoomBar);
-
-    // Recessed dark-anodized CNC inner pocket webs, stepped inner walls & center stiffener ribs inside all 5 lightning slots (1 draw call)
-    const slotPocketsGeo = useSharedGeo("cnc-straight-boom-slot-pockets-v1", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      const curveSegs = seg(10, 6);
-      for (const cy of slotCenters) {
-        // Recessed central stiffening web floor plate creating deep 4.35 mm CNC pockets on both top & bottom faces
-        const webShape = new THREE.Shape();
-        webShape.absarc(0, cy + slotStraightHalf, 0.00375, 0, Math.PI, false);
-        webShape.absarc(0, cy - slotStraightHalf, 0.00375, Math.PI, Math.PI * 2, false);
-        webShape.closePath();
-        const webGeo = new THREE.ExtrudeGeometry(webShape, {
-          depth: 0.0020,
-          bevelEnabled: false,
-          curveSegments: curveSegs,
-        });
-        webGeo.translate(0, 0, -0.0010);
-        webGeo.rotateX(-Math.PI / 2);
-        webGeo.translate(0, 0, boomRootZ);
-        parts.push({ geo: webGeo });
-
-        // Stepped dark-anodized inner pocket liner wall seated cleanly below the bright 45° aluminum chamfer lips
-        const linerShape = new THREE.Shape();
-        linerShape.absarc(0, cy + slotStraightHalf, 0.00364, 0, Math.PI, false);
-        linerShape.absarc(0, cy - slotStraightHalf, 0.00364, Math.PI, Math.PI * 2, false);
-        linerShape.closePath();
-        const linerInner = new THREE.Path();
-        linerInner.absarc(0, cy + slotStraightHalf, 0.00308, Math.PI, 0, true);
-        linerInner.absarc(0, cy - slotStraightHalf, 0.00308, 0, Math.PI, true);
-        linerInner.closePath();
-        linerShape.holes.push(linerInner);
-        const linerGeo = new THREE.ExtrudeGeometry(linerShape, {
-          depth: 0.0074,
-          bevelEnabled: false,
-          curveSegments: curveSegs,
-        });
-        linerGeo.translate(0, 0, -0.0037);
-        linerGeo.rotateX(-Math.PI / 2);
-        linerGeo.translate(0, 0, boomRootZ);
-        parts.push({ geo: linerGeo });
-
-        // Slim machined longitudinal center stiffener spine inside the recessed dark pocket web
-        const ribGeo = new THREE.BoxGeometry(0.00082, 0.0029, slotStraightHalf * 2 + 0.0014);
-        ribGeo.translate(0, 0, boomRootZ - cy);
-        parts.push({ geo: ribGeo });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const slotPocketsMesh = new THREE.Mesh(slotPocketsGeo, darkCnc);
-    slotPocketsMesh.name = "BlanketArm_LightningSlotPockets";
-    slotPocketsMesh.userData.noShadow = true;
-    straightBoomGroup.add(slotPocketsMesh);
-
-    // Crisp twin anodized steel structural side-rails flanking the 6061-T6 aluminum core bar
-    const boomMidZ = boomRootZ - barLen * 0.5;
-    const steelSideRailGeo = sharedRoundedBox(0.0024, 0.0112, barLen - 0.008, 0.00045, 2);
-    const sideGrooveGeo = sharedRoundedBox(0.00028, 0.0032, barLen - 0.018, 0.00010, 1);
-    const boomRailGeo = sharedRoundedBox(0.00072, 0.00072, barLen - 0.008, 0.00020, 1);
+    // 2. Twin rigid fixed-geometry anodized-steel passive carrier rails leading to the rear blanket spreader
+    const railLen = boomLen - 0.012;
+    const railMidZ = -0.006 - railLen * 0.5;
+    const passiveStrutGeo = sharedRoundedBox(0.0054, 0.0088, railLen, 0.001, 2);
+    const passiveStrutBevelGeo = sharedRoundedBox(0.00072, 0.00072, railLen - 0.006, 0.0002, 1);
     for (const side of [-1, 1] as const) {
-      const rail = new THREE.Mesh(steelSideRailGeo, anodizedSteel);
-      rail.name = side < 0 ? "BlanketArm_AnodizedSteelRail_L" : "BlanketArm_AnodizedSteelRail_R";
-      rail.position.set(side * 0.0124, 0, boomMidZ);
-      straightBoomGroup.add(rail);
+      const sx = side * 0.034;
+      const strut = new THREE.Mesh(passiveStrutGeo, anodizedSteel);
+      strut.name = side < 0 ? "AegisDrag_CarrierRail_L" : "AegisDrag_CarrierRail_R";
+      strut.position.set(sx, 0, railMidZ);
+      straightBoomGroup.add(strut);
 
-      // Machined dark relief channel along each anodized steel side-rail
-      const groove = new THREE.Mesh(sideGrooveGeo, darkCnc);
-      groove.position.set(side * 0.01362, 0, boomMidZ);
-      groove.userData.noShadow = true;
-      straightBoomGroup.add(groove);
-
-      // Diamond-cut top & bottom chamfer catchlight strips framing each anodized steel side-rail
-      for (const ry of [-0.0055, 0.0055]) {
-        const edge = new THREE.Mesh(boomRailGeo, chamferBright);
-        edge.position.set(side * 0.01335, ry, boomMidZ);
-        edge.userData.noShadow = true;
-        straightBoomGroup.add(edge);
-      }
+      const topEdge = new THREE.Mesh(passiveStrutBevelGeo, chamferBright);
+      topEdge.position.set(sx, 0.0044, railMidZ);
+      topEdge.userData.noShadow = true;
+      straightBoomGroup.add(topEdge);
     }
 
-    // 6× per-side stainless M2 hex rail-clamping fasteners seated cleanly on the solid web ribs between lightning slots
-    queuePerimeterScrewBosses(straightBoomGroup, 0.0124, 0.0024, [
-      [0, -0.035],
-      [0, -0.073],
-      [0, -0.111],
-      [0, -0.149],
-      [0, -0.187],
-      [0, -0.225],
-    ]);
-    yield { name: "blanket-arm:arch1", major: false };
-
-    // Clean front T-spreader crossbar + low-profile aluminum T-bar clamp assembly at the straight arm tip (z = -boomLen)
-    // Sleek CNC gunmetal T-junction saddle block seated cleanly behind the blanket clamp zone
-    const tJunctionBlock = new THREE.Mesh(
-      roundedBox(0.048, 0.0114, 0.0112, 0.0012, 2),
-      darkCnc,
-    );
-    tJunctionBlock.name = "BlanketArm_TSpreaderJunction";
-    tJunctionBlock.position.set(0, 0, -boomLen + 0.0092);
-    straightBoomGroup.add(tJunctionBlock);
-
-    const tJunctionTrimGeo = sharedRoundedBox(0.0468, 0.00075, 0.0102, 0.00022, 1);
-    for (const ty of [-0.00565, 0.00565]) {
-      const trim = new THREE.Mesh(tJunctionTrimGeo, chamferBright);
-      trim.position.set(0, ty, -boomLen + 0.0092);
-      trim.userData.noShadow = true;
-      straightBoomGroup.add(trim);
+    // Two lightweight aluminum cross-ties stiffening the passive carrier frame (zero actuators)
+    const crossTieGeo = sharedRoundedBox(0.072, 0.0056, 0.0088, 0.0009, 2);
+    for (const tz of [-0.078, -0.158]) {
+      const tie = new THREE.Mesh(crossTieGeo, aluminum);
+      tie.position.set(0, 0, tz);
+      straightBoomGroup.add(tie);
     }
 
-    // Twin chamfered anodized-steel triangular gusset braces tying the steel side-rails cleanly into the T-spreader crossbar
-    const tGussetsGeo = useSharedGeo("cnc-t-junction-gussets-v1", () => {
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [];
-      for (const side of [-1, 1] as const) {
-        const s = new THREE.Shape();
-        if (side > 0) {
-          s.moveTo(0.0128, 0.0050);
-          s.lineTo(0.0365, 0.0050);
-          s.lineTo(0.0365, 0.0074);
-          s.lineTo(0.0156, 0.0235);
-          s.lineTo(0.0128, 0.0235);
-        } else {
-          s.moveTo(-0.0128, 0.0235);
-          s.lineTo(-0.0156, 0.0235);
-          s.lineTo(-0.0365, 0.0074);
-          s.lineTo(-0.0365, 0.0050);
-          s.lineTo(-0.0128, 0.0050);
-        }
-        s.closePath();
-        const gPart = new THREE.ExtrudeGeometry(s, {
-          depth: 0.0056,
-          bevelEnabled: true,
-          bevelThickness: 0.00055,
-          bevelSize: 0.0005,
-          bevelSegments: 1,
-          curveSegments: 4,
-        });
-        gPart.translate(0, 0, -0.0028);
-        // Map shape +Y -> local +Z (toward shoulder from -boomLen) and extrusion Z -> local +Y
-        gPart.rotateX(Math.PI / 2);
-        gPart.translate(0, 0, -boomLen);
-        parts.push({ geo: gPart });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const tGussets = new THREE.Mesh(tGussetsGeo, anodizedSteel);
-    tGussets.name = "BlanketArm_TSpreaderGussets";
-    straightBoomGroup.add(tGussets);
-
-    addInstancedM3Screws(
-      straightBoomGroup,
-      [
-        [-0.0165, -boomLen + 0.0092],
-        [0.0165, -boomLen + 0.0092],
-        [-0.0068, -boomLen + 0.0114],
-        [0.0068, -boomLen + 0.0114],
-      ],
-      0.0060,
-      chamferBright,
-      socketDark,
-    );
-
-    // Rigid brushed CNC aluminum lateral T-spreader crossbar (228 mm full blanket width)
+    // 3. Rear brushed CNC aluminum lateral blanket spreader crossbar & low-profile retention clamp (228 mm width)
     const spreaderWidth = 0.228;
     const tSpreaderBar = new THREE.Mesh(
       roundedBox(spreaderWidth, 0.0072, 0.0112, 0.0011, 2),
@@ -6626,7 +5707,6 @@ function* buildFreenovePyroBotSteps(
     tSpreaderBar.position.set(0, 0, -boomLen);
     straightBoomGroup.add(tSpreaderBar);
 
-    // Dual diamond-cut bright chamfer accent rails running full width along the T-spreader crossbar
     const spreaderBevelGeo = sharedRoundedBox(spreaderWidth - 0.002, 0.00072, 0.00072, 0.00020, 1);
     for (const sy of [-0.0035, 0.0035]) {
       for (const sz of [-0.0054, 0.0054]) {
@@ -6637,7 +5717,6 @@ function* buildFreenovePyroBotSteps(
       }
     }
 
-    // Dark high-friction elastomer grip pad along the T-spreader top saddle seating the fiberglass blanket hem
     const tSpreaderSaddle = new THREE.Mesh(
       sharedRoundedBox(0.224, 0.0006, 0.0086, 0.00018, 1),
       darkCnc,
@@ -6646,7 +5725,6 @@ function* buildFreenovePyroBotSteps(
     tSpreaderSaddle.userData.noShadow = true;
     straightBoomGroup.add(tSpreaderSaddle);
 
-    // Sleek low-profile beveled CNC aluminum T-bar clamp plate holding the pre-spread fiberglass blanket flat and taut
     const tClampPlate = new THREE.Mesh(
       roundedBox(0.226, 0.0022, 0.0096, 0.00055, 2),
       aluminum,
@@ -6663,103 +5741,23 @@ function* buildFreenovePyroBotSteps(
     tClampHighlight.userData.noShadow = true;
     straightBoomGroup.add(tClampHighlight);
 
-    // Matching low-profile anodized-steel underside clamp spine (faces UP toward camera when deployed 180° over the skillet)
-    const tUndersideSpine = new THREE.Mesh(
-      roundedBox(0.224, 0.0012, 0.0078, 0.00035, 2),
-      anodizedSteel,
-    );
-    tUndersideSpine.name = "BlanketArm_TBarUndersideSpine";
-    tUndersideSpine.position.set(0, -0.0040, -boomLen - 0.0004);
-    tUndersideSpine.userData.noShadow = true;
-    straightBoomGroup.add(tUndersideSpine);
-
-    // Twin anodized-steel end-clamp collars bridging the T-spreader crossbar and upper aluminum T-bar clamp + hex end bolts
     const endCapCollarGeo = roundedBox(0.0046, 0.0124, 0.0124, 0.0010, 2);
-    const endCapBoltGeo = useSharedGeo("cnc-spreader-end-bolt-v2", () => {
-      const geo = new THREE.CylinderGeometry(0.00185, 0.00192, 0.0015, 6);
-      geo.rotateZ(Math.PI / 2);
-      return geo;
-    });
-    const endCapHexGeo = useSharedGeo("cnc-spreader-end-hex-v1", () => {
-      const geo = new THREE.CylinderGeometry(0.00085, 0.00085, 0.0006, 6);
-      geo.rotateZ(Math.PI / 2);
-      return geo;
-    });
     for (const side of [-1, 1] as const) {
       const ex = side * (spreaderWidth * 0.5 + 0.0018);
       const collar = new THREE.Mesh(endCapCollarGeo, anodizedSteel);
       collar.position.set(ex, 0.0019, -boomLen - 0.0002);
       straightBoomGroup.add(collar);
-
-      const bolt = new THREE.Mesh(endCapBoltGeo, chamferBright);
-      bolt.position.set(ex + side * 0.00255, 0.0019, -boomLen - 0.0002);
-      bolt.userData.noShadow = true;
-      straightBoomGroup.add(bolt);
-
-      const hex = new THREE.Mesh(endCapHexGeo, socketDark);
-      hex.position.set(ex + side * 0.00315, 0.0019, -boomLen - 0.0002);
-      hex.userData.noShadow = true;
-      straightBoomGroup.add(hex);
     }
 
-    // 9× precision stainless M2.5 hex fasteners along both top T-bar clamp and deployed underside spine (2 InstancedMeshes)
-    const tClampFastenerXs = [-0.104, -0.078, -0.052, -0.026, 0, 0.026, 0.052, 0.078, 0.104];
-    const tClampHexHeadGeo = useSharedGeo("cnc-tbar-hex-fastener-v1", () => {
-      const washer = new THREE.CylinderGeometry(0.00215, 0.00222, 0.00042, seg(12, 8));
-      washer.translate(0, 0.00021, 0);
-      const hexHead = new THREE.CylinderGeometry(0.00168, 0.00176, 0.00118, 6);
-      hexHead.translate(0, 0.00095, 0);
-      const parts: Array<{ geo: THREE.BufferGeometry }> = [
-        { geo: washer },
-        { geo: hexHead },
-      ];
-      if (!mobile) {
-        const crown = new THREE.TorusGeometry(0.00142, 0.00018, 5, 6);
-        crown.rotateX(Math.PI / 2);
-        crown.translate(0, 0.00152, 0);
-        parts.push({ geo: crown });
-      }
-      return mergeStaticGeometries(parts);
-    });
-    const tClampHexSocketGeo = useSharedGeo("cnc-tbar-hex-socket-v1", () => {
-      const sock = new THREE.CylinderGeometry(0.00074, 0.00074, 0.00052, 6);
-      sock.translate(0, 0.00142, 0);
-      return sock;
-    });
-    const clampFastenerCount = tClampFastenerXs.length * 2;
-    const tClampHexInst = new THREE.InstancedMesh(
-      tClampHexHeadGeo,
-      chamferBright,
-      clampFastenerCount,
-    );
-    tClampHexInst.name = "BlanketArm_TBarHexFasteners_Instanced";
-    const tClampSocketInst = new THREE.InstancedMesh(
-      tClampHexSocketGeo,
-      socketDark,
-      clampFastenerCount,
-    );
-    tClampSocketInst.name = "BlanketArm_TBarHexSockets_Instanced";
-    for (let i = 0; i < tClampFastenerXs.length; i++) {
-      const fx = tClampFastenerXs[i];
-      // Top T-bar clamp hex bolt (+Y, visible when stowed)
-      writeInstTranslateFlipX(tClampHexInst, i * 2, fx, 0.00812, -boomLen - 0.0004, false);
-      writeInstTranslateFlipX(tClampSocketInst, i * 2, fx, 0.00812, -boomLen - 0.0004, false);
-      // Underside lock-nut hex bolt (-Y, flips UP to face camera when deployed 180° over the skillet)
-      writeInstTranslateFlipX(tClampHexInst, i * 2 + 1, fx, -0.0046, -boomLen - 0.0004, true);
-      writeInstTranslateFlipX(tClampSocketInst, i * 2 + 1, fx, -0.0046, -boomLen - 0.0004, true);
-    }
-    straightBoomGroup.add(
-      finalizeInstancedMesh(tClampHexInst, true, [0, 0.0018, -boomLen, 0.118]),
-      finalizeInstancedMesh(tClampSocketInst, true, [0, 0.0018, -boomLen, 0.118]),
-    );
-
-    // Flush queued perimeter screw bosses & shoulder servo horns
-    flushPerimeterScrewBosses();
-    flushMachinedServoHorns();
+    const tClampFastenerXs = [-0.104, -0.052, 0, 0.052, 0.104];
+    const tClampScrewCoords: Array<[number, number]> = tClampFastenerXs.map((fx) => [
+      fx,
+      -boomLen - 0.0004,
+    ]);
+    addInstancedM3Screws(straightBoomGroup, tClampScrewCoords, 0.00812, chamferBright, socketDark);
     yield { name: "blanket-arm:forearm", major: false };
 
-    // Preserve legacy sub-group properties as clean empty identity THREE.Group children of armShoulderGroup
-    // (zero claws, zero jaws, zero elbow/wrist joints; armElbowGroup marks straight-boom midpoint for hover pins)
+    // Preserve exported sub-group properties cleanly (zero servos, zero joints)
     armElbowGroup = new THREE.Group();
     armElbowGroup.name = "BlanketArm_Elbow";
     armElbowGroup.position.set(0, boomDy * 0.52, boomDz * 0.52);
@@ -6779,21 +5777,17 @@ function* buildFreenovePyroBotSteps(
 
     g.add(armShoulderGroup);
 
-    // 2 silhouette-tight, articulation-tracked hit proxies covering rotary turret/servo (g) and
-    // the straight CNC aluminum boom + T-spreader clamp crossbar (straightBoomGroup), cleanly clear of fire-blanket (>= 2.5 mm gap)
-    const armTurretHitGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.015, 16);
-    armTurretHitGeo.translate(0, 0.143, armBaseZ);
-    const armStanchionHitGeo = new THREE.BoxGeometry(0.056, 0.048, 0.040);
-    armStanchionHitGeo.translate(0, 0.172, armBaseZ);
-    addHitProxy(mergeProxyGeometries([armTurretHitGeo, armStanchionHitGeo]));
+    // Hit proxies covering the fixed deck anchor rail and passive rear AEGIS-DRAG carrier frame + spreader bar
+    const anchorRailHitGeo = new THREE.BoxGeometry(0.092, 0.052, 0.028);
+    anchorRailHitGeo.translate(0, 0.158, armBaseZ);
+    addHitProxy(anchorRailHitGeo);
 
-    const straightBarHitLen = boomLen - 0.012;
-    const straightBarHitGeo = new THREE.BoxGeometry(0.032, 0.018, straightBarHitLen);
-    straightBarHitGeo.translate(0, 0, -0.012 - straightBarHitLen * 0.5);
+    const carrierRailsHitGeo = new THREE.BoxGeometry(0.078, 0.016, railLen);
+    carrierRailsHitGeo.translate(0, 0, railMidZ);
     const tSpreaderHitGeo = new THREE.BoxGeometry(spreaderWidth + 0.008, 0.017, 0.015);
     tSpreaderHitGeo.translate(0, 0.0015, -boomLen);
     addHitProxy(
-      mergeProxyGeometries([straightBarHitGeo, tSpreaderHitGeo]),
+      mergeProxyGeometries([carrierRailsHitGeo, tSpreaderHitGeo]),
       [0, 0, 0],
       [0, 0, 0],
       straightBoomGroup,

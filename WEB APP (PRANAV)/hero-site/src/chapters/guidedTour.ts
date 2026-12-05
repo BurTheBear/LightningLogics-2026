@@ -412,7 +412,7 @@ export function createGuidedTourController(
     },
     {
       atMs: 3_800,
-      caption: "2/5 — What it is: local UNO Q vision, autonomous above 80% confidence",
+      caption: "2/5 — What it is: local UNO Q vision, autonomous above 50% confidence",
       run: () => {
         deps.setPendingHash("what-is-pyro");
         scrollToStepRatio(resolveChapterTarget("what-is-pyro"), 1.3);
@@ -420,7 +420,7 @@ export function createGuidedTourController(
     },
     {
       atMs: 7_400,
-      caption: "3/5 — How it’s built: 14 parts with 1 straight 180° pivoting blanket arm",
+      caption: "3/5 — How it’s built: 14 parts with passive AEGIS-DRAG blanket (0 arm motors)",
       run: () => {
         deps.setPendingHash("how-built");
         scrollToStepRatio(resolveBuildStageTarget("assembled"), 1.2);
@@ -440,7 +440,7 @@ export function createGuidedTourController(
     },
     {
       atMs: 15_000,
-      caption: "3/5 — Data flow: >80% vision to 180° straight blanket arm & instant E-stop loop",
+      caption: "3/5 — Data flow: >50% vision to passive AEGIS-DRAG 4WD pass & instant E-stop loop",
       run: () => {
         if (activatedXray) {
           activatedXray = false;
@@ -499,7 +499,7 @@ export function createGuidedTourController(
     },
     {
       atMs: 26_200,
-      caption: "4/5 — Scroll-triggered 180° swing: straight arm arcs the 14×14″ blanket over the pan",
+      caption: "4/5 — Scroll-triggered AEGIS-DRAG pass: 4WD chassis glides the 14×14″ blanket to 1.0 ft stop",
       run: () => {
         deps.setPendingHash("in-action");
         deps.setPendingActionMode(null);

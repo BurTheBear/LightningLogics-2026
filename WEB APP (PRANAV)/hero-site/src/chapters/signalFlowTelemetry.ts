@@ -121,24 +121,24 @@ const FLOW_STEP_INDEX_BUS: readonly (readonly ActiveSignalBusId[] | null)[] = [
 ];
 
 const SIGNAL_TELEMETRY_BUS_LABELS: Record<ActiveSignalBusId, string> = {
-  power: "7.4\u00A0V rail",
-  csi: "MIPI-CSI",
+  power: "Dual power rails",
+  csi: "Logitech C925e",
   ultrasonic: "HC-SR04",
   wifi: "Local Wi-Fi",
   estop: "Emergency Stop",
-  pwm: "180° arm PWM",
+  pwm: "4WD drive PWM",
 };
 
 const SIGNAL_BUS_TOOLTIPS: Record<ActiveSignalBusId, string> = {
-  csi: "MIPI-CSI front camera: on-device UNO Q vision (~18\u00A0ms); crossing 80% fire confidence triggers autonomous deployment.",
+  csi: "Logitech C925e elevated webcam mast: on-device UNO Q YOLO26n fire vision (~18\u00A0ms, ≤70% thermal cap); crossing >50% fire confidence locks dead-straight pursuit.",
   ultrasonic:
-    "HC-SR04 ultrasonic rangefinder: tracks 35–60\u00A0cm burner standoff during autonomous approach.",
-  wifi: "Local Wi-Fi link: streams live burner frames, fire confidence, and instant app Emergency Stop override to the line console.",
-  pwm: "STM32U585 PWM bus: autonomously swings the single straight 180° pivoting arm with its attached, pre-spread 14×14″ fire blanket above 80% confidence.",
+    "HC-SR04 fixed front ultrasonic rangefinder: calibrates the 1.0\u00A0ft (30.5\u00A0cm) standoff stop and <26\u00A0cm forward guard with zero moving parts.",
+  wifi: "Local Wi-Fi WebSockets (/ws/camera & /ws/control <50\u00A0ms): streams live frames, fire confidence, and instant app Emergency Stop override to the line console.",
+  pwm: "STM32U585 4WD PWM bus (D3–D6): symmetric left/right drive glides the 100% passive AEGIS-DRAG floor-dragging 14×14″ fire blanket to 1.0\u00A0ft (30.5\u00A0cm) with 0 arm motors.",
   power:
-    "7.4\u00A0V dual-18650 rail feeding 4WD drive motors and the 180° blanket arm through the normally closed Emergency Stop loop.",
+    "Isolated dual rails: 7.4\u00A0V 2×18650 drive pack + dedicated 2″×3″ 5\u00A0V USB-C power bank bay feeding UNO Q compute brownout-free through the NC Emergency Stop loop.",
   estop:
-    "Hardwired normally closed Emergency Stop: instant override cutting drive and 180° arm servo power in hardware (<1\u00A0ms).",
+    "Hardwired normally closed Emergency Stop: instant override cutting 4WD drive power in hardware (<1\u00A0ms) alongside the <15\u00A0ms /ws/control latch.",
 };
 
 interface SignalFlowCopySpec {
@@ -151,40 +151,40 @@ interface SignalFlowCopySpec {
 type SignalFlowStageKey = "vision" | "actuation" | "telemetry" | "safety";
 
 const LEGACY_FLOW_COPY_RE =
-  /\b(approval\s+required|human[- ]confirm\w*|requires?\s+(?:explicit\s+)?(?:human|operator)\s+(?:permission|confirmation|approval)|unfold\w*|folded|pouch|claw|gripper|dual[- ]servo)\b/i;
+  /\b(approval\s+required|human[- ]confirm\w*|requires?\s+(?:explicit\s+)?(?:human|operator)\s+(?:permission|confirmation|approval)|unfold\w*|folded|pouch|claw|gripper|dual[- ]servo|180°|80%|sg90|servo\s+arm|pivoting\s+arm)\b/i;
 
 const CANONICAL_FLOW_STAGE_COPY: Record<SignalFlowStageKey, SignalFlowCopySpec> = {
   vision: {
-    title: "Local vision to UNO Q",
-    channel: "MIPI-CSI + HC-SR04",
+    title: "Local YOLO26n vision to UNO Q",
+    channel: "Logitech C925e + HC-SR04",
     detail:
-      "Dragonwing QRB2210 scores burner frames locally (~18\u00A0ms, no cloud) alongside HC-SR04 standoff against the >80% auto-deploy threshold.",
+      "Dragonwing QRB2210 scores burner frames locally (~18\u00A0ms, ≤70% thermal cap, no cloud) alongside fixed HC-SR04 fusion to lock on at >50% fire confidence.",
     tooltip:
-      "On-device UNO Q vision over MIPI-CSI + HC-SR04 standoff tracking; triggers autonomous deployment above 80% fire confidence.",
+      "On-device UNO Q vision over Logitech C925e + fixed HC-SR04 standoff tracking; locks dead-straight pursuit above 50% fire confidence.",
   },
   actuation: {
-    title: "Autonomous >80% 180° arm swing",
-    channel: "STM32U585 PWM bus",
+    title: "Autonomous >50% AEGIS-DRAG pass",
+    channel: "STM32U585 4WD PWM (0 arm motors)",
     detail:
-      "Above 80% confidence, STM32 PWM automatically swings the single straight 180° arm and its attached, pre-spread 14×14″ fiberglass blanket straight onto the pan fire.",
+      "Above 50% confidence, symmetric 4WD PWM drives to 1.0\u00A0ft (30.5\u00A0cm) standoff and glides the 100% passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket across the fire with 0 arm motors.",
     tooltip:
-      "Autonomous STM32 PWM drive swinging the single straight 180° pivoting arm with its attached, pre-spread 14×14″ fire blanket.",
+      "Autonomous STM32 4WD PWM gliding the 100% passive AEGIS-DRAG floor-dragging 14×14″ fire blanket to 1.0\u00A0ft (30.5\u00A0cm) standoff (0 arm motors).",
   },
   telemetry: {
-    title: "Live line alert and app E-stop",
-    channel: "Local Wi-Fi telemetry",
+    title: "Sub-50\u00A0ms Wi-Fi & app E-stop",
+    channel: "/ws/camera & /ws/control",
     detail:
-      "Streams the live burner frame, station, and fire confidence to staff while keeping the instant app Emergency Stop and Hold override live.",
+      "Streams the live Logitech C925e frame, distance box, and fire confidence to staff under 50\u00A0ms while keeping instant app Emergency Stop and Hold live.",
     tooltip:
-      "Local Wi-Fi telemetry streaming live burner frames and instant app Emergency Stop override to the line console.",
+      "Sub-50\u00A0ms local Wi-Fi telemetry streaming live frames and instant app Emergency Stop override to the line console.",
   },
   safety: {
-    title: "7.4\u00A0V rail and hardware E-stop",
-    channel: "7.4\u00A0V rail + NC interlock",
+    title: "Dual power rails & NC E-stop",
+    channel: "2″×3″ USB-C bay + 7.4\u00A0V NC loop",
     detail:
-      "The hardwired normally closed mushroom Emergency Stop opens the 7.4\u00A0V kill loop in hardware (<1\u00A0ms), cutting drive and 180° arm power immediately.",
+      "Dedicated 2″×3″ USB-C power bank isolates UNO Q compute while the hardwired NC mushroom Emergency Stop cuts 7.4\u00A0V 4WD drive power in hardware (<1\u00A0ms).",
     tooltip:
-      "Hardwired normally closed Emergency Stop opening the 7.4\u00A0V drive and 180° arm rail in <1\u00A0ms.",
+      "Isolated 2″×3″ USB-C compute bay plus hardwired NC Emergency Stop opening the 7.4\u00A0V 4WD drive rail in <1\u00A0ms.",
   },
 };
 
@@ -222,8 +222,8 @@ function resolveSignalFlowStepCopy(
   const combined = `${step.title} ${step.channel} ${step.detail}`;
   const hasLegacyTerms = LEGACY_FLOW_COPY_RE.test(combined);
   const missingKeySpec =
-    (stageKey === "vision" && !/80%/.test(step.detail)) ||
-    (stageKey === "actuation" && (!/180°/.test(combined) || !/pre-spread/i.test(step.detail))) ||
+    (stageKey === "vision" && !/50%/.test(step.detail)) ||
+    (stageKey === "actuation" && !/aegis-?drag|passive/i.test(combined)) ||
     (stageKey === "telemetry" && !/(emergency\s*stop|e-?stop)/i.test(combined)) ||
     (stageKey === "safety" && !/(emergency\s*stop|e-?stop)/i.test(combined));
 
@@ -804,7 +804,7 @@ export function createSignalFlowTelemetryController(
         safety.className = "data-flow-safety";
         safety.textContent = formatTelemetryText(
           LEGACY_FLOW_COPY_RE.test(step.safetyLoop)
-            ? "Autonomous >80% fire deploy with instant hardware Emergency Stop override."
+            ? "Autonomous >50% AEGIS-DRAG fire lock with instant hardware Emergency Stop override."
             : step.safetyLoop,
         );
         copy.appendChild(safety);
@@ -1053,19 +1053,19 @@ export function createSignalFlowTelemetryController(
           ? "0.0\u00A0V, 0.0\u00A0W, E-stop open"
           : "7.42\u00A0V DC, 10.2\u00A0W";
       case "csi":
-        return `640×480, ~${Math.round(state.inferenceMs || 18)}\u00A0ms, >80% auto`;
+        return `720p MJPG, ~${Math.round(state.inferenceMs || 18)}\u00A0ms, >50% lock`;
       case "ultrasonic":
-        return `40\u00A0kHz, ${Math.round(state.standoffCm || 42)}\u00A0cm, 5\u00A0V`;
+        return `40\u00A0kHz, ${Math.round(state.standoffCm || 42)}\u00A0cm, 1.0\u00A0ft stop`;
       case "wifi":
-        return "UNO Q, 11\u00A0ms RTT, E-stop live";
+        return "UNO Q, <50\u00A0ms WS, E-stop live";
       case "estop":
         return state.manualStop
           ? "0.0\u00A0V, E-stop engaged"
           : "7.4\u00A0V NC, <1\u00A0ms override";
       case "pwm":
         return state.manualStop
-          ? "0.0\u00A0V, 180° arm cut"
-          : "50\u00A0Hz, 180° arm, >80% auto";
+          ? "0.0\u00A0V, 4WD drive cut"
+          : "4WD PWM, AEGIS-DRAG, >50% lock";
     }
   };
 

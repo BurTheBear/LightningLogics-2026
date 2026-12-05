@@ -37,9 +37,9 @@ const MOBILE_MAX_DPR = 1.35;
 const MAX_DT_SEC = 0.05;
 const MIN_FRAME_MS = 22;
 
-// Graceful slow 180° straight CNC arm preview cycle (0 -> 1.15 rad -> poised hold -> 0)
-const ARM_DEMO_PEAK_RAD = 1.15;
-const ARM_DEMO_REDUCED_RAD = 0.72;
+// Passive AEGIS-DRAG showcase turntable presentation cycle (0 arm servo rotation)
+const AEGIS_DEMO_YAW_RAD = 0.52;
+const AEGIS_DEMO_REDUCED_YAW_RAD = 0.34;
 const ARM_DEMO_RISE_SEC = 2.1;
 const ARM_DEMO_HOLD_END_SEC = 3.25;
 const ARM_DEMO_RETURN_END_SEC = 5.35;
@@ -93,17 +93,17 @@ function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
-function sampleArmDemoAngle(elapsedSec: number): number {
+function sampleAegisDemoYaw(elapsedSec: number): number {
   const phase = ((elapsedSec % ARM_DEMO_CYCLE_SEC) + ARM_DEMO_CYCLE_SEC) % ARM_DEMO_CYCLE_SEC;
   if (phase < ARM_DEMO_RISE_SEC) {
-    return ARM_DEMO_PEAK_RAD * easeInOutCubic(phase / ARM_DEMO_RISE_SEC);
+    return AEGIS_DEMO_YAW_RAD * easeInOutCubic(phase / ARM_DEMO_RISE_SEC);
   }
   if (phase < ARM_DEMO_HOLD_END_SEC) {
-    return ARM_DEMO_PEAK_RAD;
+    return AEGIS_DEMO_YAW_RAD;
   }
   if (phase < ARM_DEMO_RETURN_END_SEC) {
     const t = (phase - ARM_DEMO_HOLD_END_SEC) / (ARM_DEMO_RETURN_END_SEC - ARM_DEMO_HOLD_END_SEC);
-    return ARM_DEMO_PEAK_RAD * (1 - easeInOutCubic(t));
+    return AEGIS_DEMO_YAW_RAD * (1 - easeInOutCubic(t));
   }
   return 0;
 }
@@ -495,94 +495,73 @@ export function createPyroTalkStage(): PyroTalkStageController {
     const motion = reducedMotion ? 0 : 1;
 
     let targetRootYaw = 0;
-    let targetHeadYaw = 0;
+    const targetHeadYaw = 0;
     let targetCamTilt = 0.025;
-    let targetShoulderX = 0;
+    const targetShoulderX = 0;
 
     switch (currentMood) {
       case "idle":
         targetRootYaw = motion ? Math.sin(elapsed * 0.42) * 0.14 : 0.04;
-        targetHeadYaw = motion ? Math.sin(elapsed * 0.56 + 0.5) * 0.11 : 0;
         targetCamTilt = 0.025 + (motion ? Math.sin(elapsed * 0.48) * 0.018 : 0);
-        targetShoulderX = 0;
         break;
       case "listening":
-        targetRootYaw = -0.05 + (motion ? Math.sin(elapsed * 0.52) * 0.035 : 0);
-        // Ultrasonic head & AI camera turn gently toward viewer camera on front-left
-        targetHeadYaw = -0.44 + (motion ? Math.sin(elapsed * 1.1) * 0.045 : 0);
+        targetRootYaw = -0.08 + (motion ? Math.sin(elapsed * 0.52) * 0.035 : 0);
         targetCamTilt = -0.075 + (motion ? Math.sin(elapsed * 0.85) * 0.02 : 0);
-        targetShoulderX = 0;
         break;
       case "thinking":
-        targetRootYaw = motion ? Math.sin(elapsed * 0.35) * 0.07 : 0.02;
-        targetHeadYaw = -0.1 + (motion ? Math.sin(elapsed * 2.1) * 0.15 : 0);
+        targetRootYaw = motion ? Math.sin(elapsed * 0.35) * 0.09 : 0.02;
         targetCamTilt = 0.02 + (motion ? Math.sin(elapsed * 3.3 + 0.7) * 0.055 : 0);
-        targetShoulderX = 0;
         break;
       case "speaking":
-        targetRootYaw = -0.04 + (motion ? Math.sin(elapsed * 0.58) * 0.05 : 0);
-        targetHeadYaw = -0.34 + (motion ? Math.sin(elapsed * 1.3) * 0.06 : 0);
-        // Smooth confident nod on head/camera tilt
+        targetRootYaw = -0.06 + (motion ? Math.sin(elapsed * 0.58) * 0.05 : 0);
         targetCamTilt = -0.015 + (motion ? Math.sin(elapsed * 3.1) * 0.075 : 0);
-        targetShoulderX = 0;
         break;
       case "alert":
-        targetRootYaw = motion ? Math.sin(elapsed * 1.5) * 0.025 : 0;
-        targetHeadYaw = motion ? Math.sin(elapsed * 3.6) * 0.045 : 0;
+        targetRootYaw = motion ? Math.sin(elapsed * 1.5) * 0.03 : 0;
         targetCamTilt = 0.075;
-        targetShoulderX = 0;
         break;
       case "arm-demo":
+        // Passive AEGIS-DRAG showcase: gently turn chassis to show passive rear carrier frame (0 arm motors)
         armDemoElapsed += dt;
-        targetRootYaw = 0.14 + (motion ? Math.sin(elapsed * 0.45) * 0.045 : 0);
-        targetHeadYaw = -0.22;
+        targetRootYaw = reducedMotion
+          ? AEGIS_DEMO_REDUCED_YAW_RAD
+          : sampleAegisDemoYaw(armDemoElapsed);
         targetCamTilt = 0.04;
-        targetShoulderX = reducedMotion
-          ? ARM_DEMO_REDUCED_RAD
-          : sampleArmDemoAngle(armDemoElapsed);
         break;
     }
 
     const yawDamp = dampAlpha(3.4, dt);
     const headDamp = dampAlpha(7.5, dt);
-    const armDamp = dampAlpha(currentMood === "arm-demo" ? 5.2 : 4.2, dt);
+    const armDamp = dampAlpha(4.2, dt);
 
     currentRootYaw += (targetRootYaw - currentRootYaw) * yawDamp;
     currentHeadYaw += (targetHeadYaw - currentHeadYaw) * headDamp;
     currentCamTilt += (targetCamTilt - currentCamTilt) * headDamp;
     currentShoulderX += (targetShoulderX - currentShoulderX) * armDamp;
     if (Math.abs(targetShoulderX - currentShoulderX) < 1e-4) {
-      currentShoulderX = targetShoulderX;
+      currentShoulderX = 0;
     }
 
     robot.root.rotation.y = currentRootYaw;
-    robot.headPanGroup.rotation.y = currentHeadYaw;
+    // Fixed front HC-SR04 mast (no SG90 pan servo)
+    robot.headPanGroup.rotation.y = 0;
     robot.cameraTiltGroup.rotation.x = currentCamTilt;
 
-    // Single rigid straight 180° CNC arm: lock legacy elbow/wrist/jaw sub-groups to base
-    robot.armShoulderGroup.rotation.x = currentShoulderX;
+    // 100% passive AEGIS-DRAG blanket carrier frame: zero arm servo rotation
+    robot.armShoulderGroup.rotation.x = 0;
     robot.armElbowGroup.rotation.x = 0;
     robot.wristGroup.rotation.x = wristBaseX;
     robot.upperJawGroup.rotation.x = upperJawBaseX;
     robot.lowerJawGroup.rotation.x = lowerJawBaseX;
 
-    // Rigid single-pivot polar FK around (0, ARM_SHOULDER_Y, ARM_SHOULDER_Z) so the
-    // attached pre-spread 14×14″ fiberglass blanket tracks armShoulderGroup 1-to-1
+    // Keep attached pre-spread 14×14″ fiberglass blanket seated flush on the passive carrier frame
     if (
       robot.blanketPivotGroup &&
       robot.blanketPivotGroup.parent !== robot.armShoulderGroup &&
       robot.blanketPivotGroup.parent !== robot.armElbowGroup
     ) {
-      const rY = blanketPivotBasePos.y - armShoulderOrigin.y;
-      const rZ = blanketPivotBasePos.z - armShoulderOrigin.z;
-      const cosS = Math.cos(currentShoulderX);
-      const sinS = Math.sin(currentShoulderX);
-      robot.blanketPivotGroup.position.set(
-        blanketPivotBasePos.x,
-        armShoulderOrigin.y + (rY * cosS - rZ * sinS),
-        armShoulderOrigin.z + (rY * sinS + rZ * cosS),
-      );
-      robot.blanketPivotGroup.rotation.x = blanketPivotBaseRotX + currentShoulderX;
+      robot.blanketPivotGroup.position.copy(blanketPivotBasePos);
+      robot.blanketPivotGroup.rotation.x = blanketPivotBaseRotX;
     }
   };
 

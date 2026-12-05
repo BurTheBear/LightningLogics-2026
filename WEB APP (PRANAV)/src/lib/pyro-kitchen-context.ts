@@ -14,7 +14,7 @@ export function kitchenContext(user: DemoUser, live: Incident[] = []): string {
   const who =
     user.role === "Supervisor"
       ? `You are talking with ${user.name}, the Supervisor. They look after all stations and can change ` +
-        `robot settings, station zones and the confirm policy. Give a full picture when asked.`
+        `robot settings, station zones and clear an E-stop. Give a full picture when asked.`
       : user.role === "Guest"
         ? `You are talking with a Guest viewing the PyroBot dashboard. Give a clear, helpful overview of all stations; ` +
           `note that only ${supervisor?.firstName ?? "a supervisor"} can clear an E-stop or change robot settings.`

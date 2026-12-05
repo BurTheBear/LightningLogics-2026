@@ -3574,7 +3574,7 @@ const phoneConsoleOptions: ExtendedPhoneConsoleOptions = {
           servoChimeTimerId = window.setTimeout(() => {
             servoChimeTimerId = null;
             if (!isDisposed) {
-              foley.playChime("servo");
+              foley.playChime("cloth");
             }
           }, 140);
 

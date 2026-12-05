@@ -30,6 +30,8 @@ export type Telemetry = {
   confidence: number | null;
   batteryPct: number | null;
   ledBarOn: boolean | null;
+  motorLeftPct: number | null;
+  motorRightPct: number | null;
 };
 
 export type RobotAlert = { id: string; level: "fire" | "deploy" | "clear" | "estop" | "info"; message: string; timestamp: string };
@@ -61,7 +63,7 @@ type RobotApi = RobotState & {
   disconnect: () => void;
   estop: () => Promise<Result>;
   clearEstop: () => Promise<Result>;
-  drive: (throttle: number, steer: number, speedLimit?: number) => Promise<Result>;
+  drive: (throttle: number, steer: number, speedLimit?: number, durationMs?: number) => Promise<Result>;
   stopMotors: () => Promise<Result>;
   setLedBar: (on: boolean) => Promise<Result>;
   startSimulator: () => Promise<Result>;
@@ -77,6 +79,8 @@ const offlineTelemetry: Telemetry = {
   confidence: null,
   batteryPct: null,
   ledBarOn: null,
+  motorLeftPct: null,
+  motorRightPct: null,
 };
 
 const initial: RobotState = {
@@ -119,6 +123,7 @@ const wsUrlFor = (serverUrl: string, code: string) => {
 
 type PendingEntry = {
   reqId: string;
+  key: string;
   resolve: (r: Result & Record<string, unknown>) => void;
   cancel: () => void;
 };
@@ -131,11 +136,12 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   const pending = useRef(new Map<string, PendingEntry>());
 
   const flushPending = useCallback((reason: string) => {
-    for (const entry of pending.current.values()) {
+    const entries = new Set(pending.current.values());
+    pending.current.clear();
+    for (const entry of entries) {
       entry.cancel();
       entry.resolve({ ok: false, error: reason });
     }
-    pending.current.clear();
   }, []);
 
   const patch = useCallback((p: Partial<RobotState> | ((s: RobotState) => Partial<RobotState>)) => {
@@ -156,7 +162,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     let inFlight = false;
     const pollUnoQ = async () => {
-      if (!active || inFlight || ws.current) return;
+      if (!active || inFlight || ws.current || (typeof document !== "undefined" && document.hidden)) return;
       inFlight = true;
       let snap = null;
       try {
@@ -193,6 +199,8 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             confidence: Math.round((nav.confidence || 0) * 100),
             batteryPct: snap.battery?.measured && snap.battery.percent != null ? snap.battery.percent : null,
             ledBarOn: typeof explicitLedBar === "boolean" ? explicitLedBar : null,
+            motorLeftPct: typeof nav.motor_left_pct === "number" ? nav.motor_left_pct : null,
+            motorRightPct: typeof nav.motor_right_pct === "number" ? nav.motor_right_pct : null,
           },
           fireDetections: Array.isArray(snap.fire_detections) ? snap.fire_detections : [],
           obstacleDetections: Array.isArray(snap.obstacle_detections) ? snap.obstacle_detections : [],
@@ -242,11 +250,16 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
         });
       }
     };
+    const onVisibility = () => {
+      if (!document.hidden) void pollUnoQ();
+    };
     void pollUnoQ();
     const id = window.setInterval(() => void pollUnoQ(), 1200);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [patch]);
 
@@ -270,6 +283,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   const connect = useCallback(
     (serverUrl: string, pairingCode: string) => {
       flushPending("Reconnecting to the robot server.");
+      unoqOnline.current = false;
       const prevSock = ws.current;
       ws.current = null;
       prevSock?.close();
@@ -360,10 +374,10 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
           case "confirm_token": {
             const key = msg.type === "confirm_token" ? "confirm_token" : `cmd:${msg.cmd}`;
             const reqId = typeof msg.reqId === "string" ? msg.reqId : null;
-            const entry = (reqId && pending.current.get(reqId)) || pending.current.get(key);
+            const entry = reqId ? pending.current.get(reqId) : pending.current.get(key);
             if (entry) {
-              pending.current.delete(key);
-              if (reqId) pending.current.delete(reqId);
+              if (pending.current.get(entry.reqId) === entry) pending.current.delete(entry.reqId);
+              if (pending.current.get(entry.key) === entry) pending.current.delete(entry.key);
               entry.cancel();
               entry.resolve(msg as Result & Record<string, unknown>);
             }
@@ -413,7 +427,8 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       if (!sock || sock.readyState !== WebSocket.OPEN) return resolve({ ok: false, error: "Not connected to the robot." });
       const prev = pending.current.get(key);
       if (prev) {
-        pending.current.delete(key);
+        if (pending.current.get(prev.key) === prev) pending.current.delete(prev.key);
+        if (pending.current.get(prev.reqId) === prev) pending.current.delete(prev.reqId);
         prev.cancel();
         prev.resolve({ ok: false, error: "Superseded by a newer command." });
       }
@@ -422,13 +437,13 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       const t = window.setTimeout(() => {
         if (settled) return;
         settled = true;
-        if (pending.current.get(key)?.reqId === reqId) {
-          pending.current.delete(key);
-        }
+        if (pending.current.get(reqId) === entry) pending.current.delete(reqId);
+        if (pending.current.get(key) === entry) pending.current.delete(key);
         resolve({ ok: false, error: "The robot server didn't answer." });
       }, 5000);
       const entry: PendingEntry = {
         reqId,
+        key,
         cancel: () => window.clearTimeout(t),
         resolve: (r) => {
           if (settled) return;
@@ -437,6 +452,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
           resolve(r);
         },
       };
+      pending.current.set(reqId, entry);
       pending.current.set(key, entry);
       sock.send(JSON.stringify({ ...payload, reqId }));
     });
@@ -476,33 +492,37 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     return { ok: false, error: "Arduino UNO Q is offline." };
   }, [command, patch, pushAlert]);
 
-  const drive = useCallback(async (throttle: number, steer: number, speedLimit = 0.5): Promise<Result> => {
-    const sock = ws.current;
-    if (sock && sock.readyState === WebSocket.OPEN) {
-      sock.send(
-        JSON.stringify({
-          type: "command",
-          cmd: "drive",
+  const drive = useCallback(
+    async (throttle: number, steer: number, speedLimit = 0.5, durationMs?: number): Promise<Result> => {
+      const resolvedDurationMs = durationMs ?? 300;
+      const sock = ws.current;
+      if (sock && sock.readyState === WebSocket.OPEN) {
+        sock.send(
+          JSON.stringify({
+            type: "command",
+            cmd: "drive",
+            throttle,
+            steer,
+            speedLimit,
+            speed_limit: speedLimit,
+            duration_ms: resolvedDurationMs,
+          }),
+        );
+        return { ok: true };
+      }
+      if (unoqOnline.current) {
+        const res = await postUnoQCommand("/api/drive", {
           throttle,
           steer,
-          speedLimit,
           speed_limit: speedLimit,
-          duration_ms: 300,
-        }),
-      );
-      return { ok: true };
-    }
-    if (unoqOnline.current) {
-      const res = await postUnoQCommand("/api/drive", {
-        throttle,
-        steer,
-        speed_limit: speedLimit,
-        duration_ms: 300,
-      });
-      return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not send drive command to Arduino UNO Q." };
-    }
-    return { ok: false, error: "Arduino UNO Q is offline." };
-  }, []);
+          duration_ms: resolvedDurationMs,
+        });
+        return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not send drive command to Arduino UNO Q." };
+      }
+      return { ok: false, error: "Arduino UNO Q is offline." };
+    },
+    [],
+  );
 
   const stopMotors = useCallback(async (): Promise<Result> => {
     if (ws.current?.readyState === WebSocket.OPEN) return command("stop");
@@ -550,10 +570,18 @@ export function useRobot() {
   return v;
 }
 
-function pick(t: Partial<Telemetry>): Partial<Telemetry> {
+function pick(
+  t: Partial<Telemetry> & { motor_left_pct?: number | null; motor_right_pct?: number | null },
+): Partial<Telemetry> {
   const out: Partial<Telemetry> = {};
-  for (const k of ["status", "fireActive", "confidence", "batteryPct", "ledBarOn"] as const) {
+  for (const k of ["status", "fireActive", "confidence", "batteryPct", "ledBarOn", "motorLeftPct", "motorRightPct"] as const) {
     if (t[k] !== undefined) (out as Record<string, unknown>)[k] = t[k];
+  }
+  if (out.motorLeftPct === undefined && typeof t.motor_left_pct === "number") {
+    out.motorLeftPct = t.motor_left_pct;
+  }
+  if (out.motorRightPct === undefined && typeof t.motor_right_pct === "number") {
+    out.motorRightPct = t.motor_right_pct;
   }
   return out;
 }

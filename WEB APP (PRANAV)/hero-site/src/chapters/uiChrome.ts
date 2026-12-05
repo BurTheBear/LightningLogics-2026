@@ -213,43 +213,43 @@ interface BuildLogMilestoneMeta {
 // (aligned strictly with src/data/components.ts and SPEC §0 & §5).
 const BUILD_LOG_MILESTONES: Readonly<Record<string, BuildLogMilestoneMeta>> = {
   "1": {
-    title: "Chassis and 4WD drivetrain",
+    title: "Chassis, 4WD drivetrain & 2″×3″ power bay",
     hardwareContext:
-      "Modified Freenove 4WD laser-cut 4.5\u00A0mm matte black acrylic decks joined by 6×\u00A0M3×62\u00A0mm knurled brass standoffs, four 1:48 yellow TT geared DC motors on Ø65\u00A0mm ribbed rubber tires, Freenove H-bridge expansion shield, and a dual 18650 Li-Ion battery bay.",
+      "Modified Freenove 4WD Smart Car (FNK0041) laser-cut 4.5\u00A0mm matte black acrylic decks joined by 6×\u00A0M3×62\u00A0mm knurled brass standoffs, four 1:48 yellow TT geared DC motors on Ø65\u00A0mm ribbed rubber tires, FNK0041 H-bridge shield, dual 18650 drive pack, and a dedicated 2″×3″ USB-C power bank bay isolating compute.",
     specs: [
-      { label: "Platform", value: "Modified Freenove 4WD" },
-      { label: "Power rail", value: "2×\u00A018650 Li-Ion (7.4\u00A0V)" },
+      { label: "Platform", value: "Modified Freenove 4WD (FNK0041)" },
+      { label: "Power rails", value: "2×18650 (7.4\u00A0V) + 2″×3″ USB-C bay" },
       { label: "Prototype build", value: "14 parts (1,134\u00A0g)" },
     ],
   },
   "2": {
-    title: "On-device compute and sensing",
+    title: "On-device UNO Q & Logitech C925e mast",
     hardwareContext:
-      "Qualcomm Arduino UNO Q pairing a Dragonwing QRB2210 SoC and STM32U585 MCU for local pan-fire inference with no cloud dependency, wired to the front wide-angle MIPI-CSI camera, SG90-mounted HC-SR04 ultrasonic rangefinder, and front WS2812B LED bar with underside IR edge sensors.",
+      "Qualcomm Arduino UNO Q pairing a Dragonwing QRB2210 SoC and STM32U585 MCU for local YOLO26n fire inference under a 70% thermal cap with no cloud dependency, wired to the elevated Logitech C925e 720p webcam mast, fixed front HC-SR04 ultrasonic rangefinder (zero pan servo), and front WS2812B LED bar.",
     specs: [
-      { label: "Compute", value: "Qualcomm Arduino UNO Q" },
-      { label: "Perception", value: "Wide-angle MIPI-CSI, local AI" },
-      { label: "Standoff", value: "HC-SR04 40\u00A0kHz on SG90 pan" },
+      { label: "Compute", value: "Qualcomm Arduino UNO Q (≤70% cap)" },
+      { label: "Perception", value: "Logitech C925e elevated mast" },
+      { label: "Standoff", value: "Fixed HC-SR04 (1.0\u00A0ft / 30.5\u00A0cm stop)" },
     ],
   },
   "3": {
-    title: "180° blanket arm and NC E-stop loop",
+    title: "AEGIS-DRAG passive frame & NC E-stop loop",
     hardwareContext:
-      "Single straight 180° CNC 6061 aluminum blanket arm on one high-torque metal-gear pivot servo carrying the pre-spread 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket on its spreader rail, paired with a rear Ø40\u00A0mm hardwired normally-closed emergency stop switch wired in series to cut drive and servo power on one press.",
+      "100% passive floor-dragging 6061 aluminum AEGIS-DRAG blanket carrier frame bolted rigidly to the FNK0041 deck carrying the pre-spread 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket with 0 arm motors and <5\u00A0s reset, paired with a rear Ø40\u00A0mm hardwired normally-closed emergency stop cutting 4WD drive power on one press.",
     specs: [
       { label: "Blanket", value: "Pre-spread 14×14″ fiberglass" },
-      { label: "Actuation", value: "1×\u00A0180° pivot servo (6\u00A0V PWM)" },
+      { label: "Actuation", value: "AEGIS-DRAG passive (0 arm motors)" },
       { label: "Override", value: "Ø40\u00A0mm hardwired NC E-stop" },
     ],
   },
   "4": {
-    title: "Autonomous >80% smother bench test",
+    title: "Autonomous >50% AEGIS-DRAG bench test",
     hardwareContext:
-      "Bench test on a stainless counter verifying on-device pan-fire vision, ultrasonic stove standoff positioning, autonomous >80% confidence deployment of the single straight 180° blanket arm, hardwired NC E-stop override, and dry smothering for small contained kitchen pan fires only.",
+      "Bench test verifying on-device YOLO26n fire lock above 50% confidence, dead-straight 4WD pursuit to 1.0\u00A0ft (30.5\u00A0cm) standoff, passive floor-dragging AEGIS-DRAG smothering with 0 arm motors, hardwired NC E-stop override, and dry smothering for small contained kitchen pan fires only.",
     specs: [
-      { label: "Trigger", value: "Autonomous >80% confidence" },
-      { label: "Suppression", value: "Dry smother, zero water" },
-      { label: "Scope", value: "Small contained pan fires only" },
+      { label: "Trigger", value: "Autonomous >50% fire lock" },
+      { label: "Standoff", value: "1.0\u00A0ft (30.5\u00A0cm) stop" },
+      { label: "Suppression", value: "Passive dry drag, zero water" },
     ],
   },
 };
@@ -4517,8 +4517,8 @@ export function initUIChrome(options: UIChromeOptions): UIChromeController {
           activePlate.noteText;
         const secondaryNote = activePlate.noteText.trim();
         const noteAligned =
-          (activePlate.slot !== "3" || /180°|straight/i.test(secondaryNote)) &&
-          (activePlate.slot !== "4" || /80%|autonom/i.test(secondaryNote));
+          (activePlate.slot !== "3" || /aegis-?drag|passive|0\s+arm|zero/i.test(secondaryNote)) &&
+          (activePlate.slot !== "4" || /50%|autonom|aegis-?drag/i.test(secondaryNote));
         buildLogDetailNoteEl.textContent =
           secondaryNote &&
           noteAligned &&

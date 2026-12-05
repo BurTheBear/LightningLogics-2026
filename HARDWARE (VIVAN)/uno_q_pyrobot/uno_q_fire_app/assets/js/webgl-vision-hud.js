@@ -1190,6 +1190,12 @@ export function initVisionHud({
       c.fillText(leftText, fx + 22, labelY);
 
       // Right status readout
+      const isConfirmingFire = nav?.action === "CONFIRMING_FIRE";
+      const isStandoffReady =
+        Boolean(nav?.standoff_locked) ||
+        nav?.action === "DRAG_BLANKET_READY" ||
+        nav?.action === "FIRE_STANDOFF_HOLD" ||
+        isConfirmingFire;
       let statusText = "PATROL CLEAR";
       let statusColor = `rgba(${COLORS.obstacleRgb}, 0.85)`;
       if (isEstop) {
@@ -1198,8 +1204,11 @@ export function initVisionHud({
       } else if (isPersonHold) {
         statusText = "PERSON SAFETY HOLD";
         statusColor = COLORS.personBright;
-      } else if (nav?.ready_to_deploy) {
-        statusText = "DEPLOY LOCK READY";
+      } else if (isConfirmingFire) {
+        statusText = "CONFIRMING FIRE · 1 FT";
+        statusColor = COLORS.fireBright;
+      } else if (isStandoffReady) {
+        statusText = "1.0 FT · AEGIS-DRAG READY";
         statusColor = COLORS.fireBright;
       } else if (isFire) {
         statusText = "FIRE TRACKING";
@@ -1710,8 +1719,16 @@ export function initVisionHud({
           typeof dCm === "number" && Number.isFinite(dCm) && dCm > 0
             ? ` · ~${(dCm / 30.48).toFixed(1)}FT (${Math.round(dCm)}CM)`
             : "";
-        if (tr.isPrimary && nav?.ready_to_deploy) {
-          tag = `STOP 1FT · DEPLOY · ${confPct}%${distSuffix}`;
+        const isConfirming = nav?.action === "CONFIRMING_FIRE";
+        const isStandoffLock =
+          Boolean(nav?.standoff_locked) ||
+          nav?.action === "DRAG_BLANKET_READY" ||
+          nav?.action === "FIRE_STANDOFF_HOLD" ||
+          isConfirming;
+        if (tr.isPrimary && isConfirming) {
+          tag = `CONFIRMING FIRE · 1 FT · ${confPct}%${distSuffix}`;
+        } else if (tr.isPrimary && isStandoffLock) {
+          tag = `1.0 FT · AEGIS-DRAG READY · ${confPct}%${distSuffix}`;
         } else {
           tag += distSuffix;
         }

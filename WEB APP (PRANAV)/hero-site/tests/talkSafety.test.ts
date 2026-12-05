@@ -30,6 +30,8 @@ import {
 } from "../src/talk/pyroSafety.ts";
 import {
   buildKitchenContextBriefing,
+  fetchLivePyroSnapshot,
+  resetPyroSnapshotCooldown,
   type LivePyroSnapshot,
 } from "../src/talk/pyroKitchenContext.ts";
 
@@ -393,8 +395,16 @@ describe("Talk to Pyro — normal hardware, safety & live-status queries", () =>
   });
 
   it("3c. answerPyroInstant handles 'Is the kitchen clear?' honestly in both demo mode and live telemetry mode", () => {
-    // Offline / demo mode: never fabricates live sensor readings
+    // Offline / demo mode: never fabricates live sensor readings & states AEGIS-DRAG passive facts
     const demoBriefing = buildKitchenContextBriefing(null);
+    assert.match(demoBriefing, /aegis-?drag/i);
+    assert.match(demoBriefing, /0 arm motors/i);
+    assert.match(demoBriefing, />50%/i);
+    assert.doesNotMatch(demoBriefing, /180°\s*servo\s*arm|arm angle:/i);
+    assert.match(WATER_ANSWER, /aegis-?drag/i);
+    assert.match(WATER_ANSWER, /50%/i);
+    assert.match(WATER_ANSWER, /0 arm motors/i);
+    assert.doesNotMatch(WATER_ANSWER, /180°|80%/i);
     const demoReply = answerPyroInstant("Is the kitchen clear?", demoBriefing);
     assert.equal(demoReply.engine, "instant-kb");
     assert.equal(demoReply.safety, undefined);
@@ -484,5 +494,104 @@ describe("talk.html — required interactive DOM landmarks & navigation links", 
       /<script\b[^>]*type=["']module["'][^>]*src=["']\/src\/talk\/talkApp\.ts["'][^>]*>/i,
       "talk.html must load /src/talk/talkApp.ts as an ES module",
     );
+  });
+
+  it("5. fetchLivePyroSnapshot auto-fetches /api/pairing on loopback and falls back to /api/health on 401", async () => {
+    const prevFetch = globalThis.fetch;
+    const prevLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+    const prevStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+    const store = new Map<string, string>();
+    const calls: Array<{ url: string; code: string | null }> = [];
+
+    try {
+      Object.defineProperty(globalThis, "location", {
+        configurable: true,
+        value: { hostname: "127.0.0.1", protocol: "http:" },
+      });
+      Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            store.set(k, v);
+          },
+        },
+      });
+
+      // Case A: Loopback auto-fetches /api/pairing and succeeds on /api/state with discovered code
+      resetPyroSnapshotCooldown();
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        const hdrs = (init?.headers ?? {}) as Record<string, string>;
+        const code = hdrs["X-Pyro-Pairing-Code"] ?? null;
+        calls.push({ url, code });
+        if (url === "/api/pairing") {
+          return new Response(JSON.stringify({ ok: true, pairingCode: "ABC123" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (url === "/api/state" && code === "ABC123") {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              roverConnected: true,
+              telemetry: { status: "patrolling", fireActive: false, passiveDragReady: true },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: false }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }) as typeof globalThis.fetch;
+
+      const snapA = await fetchLivePyroSnapshot();
+      assert.equal(snapA.connected, true);
+      assert.equal(snapA.roverConnected, true);
+      assert.equal(store.get("pyro.pairingCode"), "ABC123");
+      assert.ok(calls.some((c) => c.url === "/api/pairing"));
+
+      // Case B: When /api/state still returns 401, falls back to /api/health
+      store.clear();
+      calls.length = 0;
+      resetPyroSnapshotCooldown();
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = String(input);
+        calls.push({ url, code: null });
+        if (url === "/api/pairing") {
+          return new Response(JSON.stringify({ ok: false }), {
+            status: 403,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (url === "/api/state") {
+          return new Response(JSON.stringify({ ok: false }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (url === "/api/health") {
+          return new Response(
+            JSON.stringify({ ok: true, service: "pyro-backend", roverConnected: false }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(null, { status: 404 });
+      }) as typeof globalThis.fetch;
+
+      const snapB = await fetchLivePyroSnapshot();
+      assert.equal(snapB.connected, true);
+      assert.equal(snapB.roverConnected, false);
+      assert.ok(calls.some((c) => c.url === "/api/health"));
+    } finally {
+      resetPyroSnapshotCooldown();
+      globalThis.fetch = prevFetch;
+      if (prevLocation) Object.defineProperty(globalThis, "location", prevLocation);
+      else delete (globalThis as Record<string, unknown>).location;
+      if (prevStorage) Object.defineProperty(globalThis, "sessionStorage", prevStorage);
+      else delete (globalThis as Record<string, unknown>).sessionStorage;
+    }
   });
 });

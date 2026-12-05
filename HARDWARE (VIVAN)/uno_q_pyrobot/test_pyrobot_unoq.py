@@ -1090,6 +1090,10 @@ class TestAuditBugRegressionsAndPassiveDrag(unittest.TestCase):
         self.assertEqual(rt.apply_manual_safety_guards(50, 50), (50, 50))
 
         # Verify api_distance clears latest_ultrasonic_cm when read_distance_cm returns None
+        orig_u_cm = unoq_main.runtime.latest_ultrasonic_cm
+        orig_u_ts = unoq_main.runtime._ultrasonic_last_ts
+        self.addCleanup(setattr, unoq_main.runtime, "latest_ultrasonic_cm", orig_u_cm)
+        self.addCleanup(setattr, unoq_main.runtime, "_ultrasonic_last_ts", orig_u_ts)
         unoq_main.runtime.latest_ultrasonic_cm = 22.0
         unoq_main.runtime._ultrasonic_last_ts = time.monotonic() - 5.0
         with mock.patch.object(unoq_main.runtime.stm32, "read_distance_cm", return_value=None):
@@ -1151,13 +1155,254 @@ class TestAuditBugRegressionsAndPassiveDrag(unittest.TestCase):
             async def json(self):
                 return {"throttle": 0.6, "steer": 0.0, "speed_limit": 0.5, "duration_ms": 300}
 
-        unoq_main.runtime.manual_stop = False
-        unoq_main.runtime._active_control_id = 42
+        rt_global = unoq_main.runtime
+        orig_state = (
+            rt_global.manual_stop,
+            rt_global._active_control_id,
+            rt_global._manual_drive_lr,
+            rt_global._manual_drive_until,
+            list(rt_global._smooth_lr),
+            dict(rt_global.latest_navigation),
+            list(rt_global.event_log),
+        )
+
+        def _restore_runtime() -> None:
+            (
+                rt_global.manual_stop,
+                rt_global._active_control_id,
+                rt_global._manual_drive_lr,
+                rt_global._manual_drive_until,
+                rt_global._smooth_lr,
+                rt_global.latest_navigation,
+                rt_global.event_log,
+            ) = orig_state
+
+        self.addCleanup(_restore_runtime)
+        rt_global.manual_stop = False
+        rt_global._active_control_id = 42
         before_threads = threading.active_count()
-        with mock.patch.object(unoq_main.runtime.stm32, "set_drive", return_value=True):
+        with mock.patch.object(rt_global.stm32, "set_drive", return_value=True):
             asyncio.run(unoq_main.api_manual_drive(_FakeReq()))
-        self.assertIsNone(unoq_main.runtime._active_control_id)
+        self.assertIsNone(rt_global._active_control_id)
         self.assertEqual(threading.active_count(), before_threads)
+
+    def test_dense_nms_per_class_and_sanitizes_invalid_outputs(self) -> None:
+        det = object.__new__(unoq_main.OnnxYoloDetector)
+        det.path = Path("fake_dense.onnx")
+        det.name = "fake_dense.onnx"
+        det.backend = "onnxruntime"
+        det.imgsz = 640
+        det.end2end = False
+        det.names = {0: "dangerous_fire", 1: "smoke", 2: "person"}
+        det.input_name = "images"
+        det.cv_net = None
+        det._lock = threading.Lock()
+
+        # Anchors: [cx, cy, w, h, cls0_fire, cls1_smoke, cls2_person]
+        # Overlapping fire, smoke, and person at the exact same box must NOT suppress each other;
+        # duplicate fire box should be suppressed; NaN, >1.0, and zero-area boxes must be filtered out.
+        anchors = np.array(
+            [
+                [320.0, 320.0, 120.0, 120.0, 0.92, 0.05, 0.02],  # fire (keep)
+                [322.0, 320.0, 120.0, 120.0, 0.80, 0.05, 0.02],  # duplicate fire (suppress)
+                [320.0, 320.0, 120.0, 120.0, 0.04, 0.88, 0.02],  # smoke at same box (keep!)
+                [320.0, 320.0, 120.0, 120.0, 0.02, 0.04, 0.85],  # person at same box (keep!)
+                [200.0, 200.0, 80.0, 80.0, np.nan, 0.01, 0.01],  # NaN score (drop)
+                [200.0, 200.0, 80.0, 80.0, 1.45, 0.01, 0.01],    # > 1.0 invalid score (drop)
+                [100.0, 100.0, 0.0, 50.0, 0.95, 0.01, 0.01],     # degenerate zero-width box (drop)
+                [50.0, 50.0, 20.0, 20.0, 0.10, 0.10, 0.10],      # below conf_th background anchor (ensures num_anchors > 4+C)
+            ],
+            dtype=np.float32,
+        )
+        raw_out = anchors.T[None, :, :]  # [1, 4+3, N]
+
+        class _FakeSession:
+            def run(self, *_args, **_kwargs):
+                return [raw_out]
+
+        det.session = _FakeSession()
+        img = np.zeros((640, 640, 3), dtype=np.uint8)
+        dets, _ = det.detect(img, conf_th=0.50, iou_th=0.45)
+        labels = [d["label"] for d in dets]
+        self.assertEqual(sorted(labels), ["dangerous_fire", "person", "smoke"])
+        self.assertTrue(all(0.50 <= d["confidence"] <= 1.0 for d in dets))
+        self.assertTrue(
+            all(d["bbox_xyxy"][2] > d["bbox_xyxy"][0] and d["bbox_xyxy"][3] > d["bbox_xyxy"][1] for d in dets)
+        )
+
+    def test_list_available_models_skips_dotfile_uploads(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+
+        class _FakeStat:
+            st_size = 2 * 1024 * 1024
+
+        class _FakePath:
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def stat(self):
+                return _FakeStat()
+
+            def __lt__(self, other: "_FakePath") -> bool:
+                return self.name < other.name
+
+        class _FakeModelsDir:
+            def glob(self, _pattern: str):
+                return [
+                    _FakePath(".upload-1234-999-PyroBot-Fire-Spotter-YOLO26n.onnx"),
+                    _FakePath(".hidden.onnx"),
+                    _FakePath("PyroBot-Fire-Spotter-YOLO26n.onnx"),
+                ]
+
+        with mock.patch.object(unoq_main, "MODELS_DIR", _FakeModelsDir()):
+            models = rt.list_available_models(force=True)
+        names = [m["name"] for m in models]
+        self.assertEqual(names, ["PyroBot-Fire-Spotter-YOLO26n.onnx"])
+
+    def test_opencv_dnn_fallback_sets_yolo26n_fire_spotter_class_names(self) -> None:
+        class _FakeCvNet:
+            def setPreferableBackend(self, *_args) -> None:
+                pass
+
+            def setPreferableTarget(self, *_args) -> None:
+                pass
+
+        fake_path = Path("PyroBot-Fire-Spotter-YOLO26n.onnx")
+        with (
+            mock.patch.object(unoq_main, "ort", None),
+            mock.patch.object(Path, "is_file", return_value=True),
+            mock.patch.object(cv2.dnn, "readNetFromONNX", return_value=_FakeCvNet()),
+        ):
+            det = unoq_main.OnnxYoloDetector(fake_path, unoq_main.UNIFIED_DEFAULT_NAMES, threads=2)
+        self.assertEqual(det.backend, "opencv_dnn")
+        self.assertEqual(det.imgsz, 416)
+        self.assertEqual(det.names, {0: "smoke", 1: "fire"})
+
+    def test_api_clear_estop_returns_503_when_connected_stm32_fails_clear(self) -> None:
+        rt_global = unoq_main.runtime
+        orig_state = (
+            rt_global.manual_stop,
+            rt_global._estop_clear_seq,
+            rt_global.stm32.connected,
+            list(rt_global.event_log),
+        )
+
+        def _restore() -> None:
+            rt_global.manual_stop, rt_global._estop_clear_seq, rt_global.stm32.connected, rt_global.event_log = orig_state
+
+        self.addCleanup(_restore)
+        rt_global.manual_stop = True
+        rt_global.stm32.connected = True
+        with mock.patch.object(rt_global.stm32, "clear_estop", return_value=False):
+            resp = asyncio.run(unoq_main.api_clear_estop())
+        self.assertEqual(resp.status_code, 503)
+        self.assertTrue(rt_global.manual_stop)
+
+    def test_manual_drive_force_and_zero_duration_immediate_brake(self) -> None:
+        drv = unoq_main.Stm32BridgeDriver()
+        _MockBridge.reset()
+        self.assertTrue(drv.set_drive(40, 40, force=False))
+        # Second non-force call within 30ms is throttled; force=True bypasses rate limiter
+        self.assertTrue(drv.set_drive(-65, 65, force=False))
+        self.assertEqual(len([c for c in _MockBridge.calls if c[0] == "set_drive"]), 1)
+        self.assertTrue(drv.set_drive(-65, 65, force=True))
+        self.assertEqual([args for fn, args in _MockBridge.calls if fn == "set_drive"], [(40, 40), (-65, 65)])
+
+        # duration_ms <= 0 with non-zero throttle must immediately brake (0, 0) instead of pulsing motors
+        class _ZeroDurReq:
+            async def json(self):
+                return {"throttle": 0.9, "steer": 0.0, "speed_limit": 0.8, "duration_ms": 0}
+
+        rt_global = unoq_main.runtime
+        orig_state = (
+            rt_global.manual_stop,
+            rt_global._active_control_id,
+            rt_global._manual_drive_lr,
+            rt_global._manual_drive_until,
+            list(rt_global._smooth_lr),
+            dict(rt_global.latest_navigation),
+            list(rt_global.event_log),
+        )
+
+        def _restore_zero() -> None:
+            (
+                rt_global.manual_stop,
+                rt_global._active_control_id,
+                rt_global._manual_drive_lr,
+                rt_global._manual_drive_until,
+                rt_global._smooth_lr,
+                rt_global.latest_navigation,
+                rt_global.event_log,
+            ) = orig_state
+
+        self.addCleanup(_restore_zero)
+        rt_global.manual_stop = False
+        with mock.patch.object(rt_global.stm32, "set_drive", return_value=True) as mock_set_drive:
+            asyncio.run(unoq_main.api_manual_drive(_ZeroDurReq()))
+        mock_set_drive.assert_called_once_with(0, 0, force=True)
+        self.assertEqual(rt_global._manual_drive_lr, (0, 0))
+        self.assertEqual(rt_global._manual_drive_until, 0.0)
+
+    def test_sketch_zephyr_mutex_and_rollover_safe_watchdog(self) -> None:
+        sketch_path = SCRIPT_DIR / "uno_q_fire_app" / "sketch" / "sketch.ino"
+        src = sketch_path.read_text(encoding="utf-8")
+        self.assertIn("K_MUTEX_DEFINE(g_motorMutex)", src)
+        self.assertIn("#include <zephyr/kernel.h>", src)
+        self.assertIn("(uint32_t)(nowMs - lastDriveMs) > DEADMAN_WATCHDOG_MS", src)
+        self.assertNotIn("nowMs >= lastDriveMs", src)
+
+    def test_status_snapshot_uses_cached_battery_when_poll_thread_alive(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+
+        class _FakeAliveThread:
+            def is_alive(self) -> bool:
+                return True
+
+        rt._battery_poll_thread = _FakeAliveThread()  # type: ignore[assignment]
+        rt._battery_last_ts = 0.0
+        with mock.patch.object(rt.stm32, "read_battery_mv", side_effect=AssertionError("Should not block on ADC RPC")):
+            snap = rt.status_snapshot()
+        self.assertIn("battery", snap)
+
+    def test_vision_detect_end2end_class_id_rounding_and_no_torch_import(self) -> None:
+        vd_path = REPO_ROOT / "AI VISION (ATHARV)" / "vision_detect.py"
+        src = vd_path.read_text(encoding="utf-8")
+        self.assertNotIn("import torch", src)
+        spec = importlib.util.spec_from_file_location("pyrobot_vision_detect_under_test", vd_path)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        vd_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vd_mod)
+
+        det = object.__new__(vd_mod.Detector)
+        det.width = 416
+        det.height = 416
+        det.input_name = "images"
+        det.end_to_end = True
+        det.classes = {0: "smoke", 1: "fire"}
+        det.threshold = 0.50
+
+        preds = np.array(
+            [
+                [
+                    [10.0, 10.0, 100.0, 100.0, 0.91, 0.99999994],  # float jitter -> class 1 ("fire")
+                    [10.0, 10.0, 100.0, 100.0, 0.88, np.nan],      # non-finite class_id (ignored)
+                    [10.0, 10.0, 100.0, 100.0, 0.77, np.inf],      # inf class_id (ignored)
+                ]
+            ],
+            dtype=np.float32,
+        )
+
+        class _FakeOrt:
+            def run(self, *_args, **_kwargs):
+                return [preds]
+
+        det.session = _FakeOrt()
+        scores = det.predict(np.zeros((240, 320, 3), dtype=np.uint8))
+        self.assertEqual(list(scores.keys()), ["fire"])
+        self.assertAlmostEqual(scores["fire"], 0.91, places=3)
 
     def test_bug25_bridge_imgsz_and_shlex_quote(self) -> None:
         self.assertEqual(bridge_mod._infer_export_imgsz(Path("PyroBot-Fire-Spotter-YOLO26n.pt")), 416)

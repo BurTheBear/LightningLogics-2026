@@ -149,7 +149,7 @@ export default function OverviewPage() {
     let active = true;
     let inFlight = false;
     const tick = async () => {
-      if (!active || inFlight) return;
+      if (!active || inFlight || (typeof document !== "undefined" && document.hidden)) return;
       inFlight = true;
       let data: UnoQLiveSnapshot | null = null;
       try {
@@ -162,11 +162,16 @@ export default function OverviewPage() {
       setUnoqUrl(getSavedUnoQUrl());
       setCheckedOnce(true);
     };
+    const onVisibility = () => {
+      if (!document.hidden) void tick();
+    };
     void tick();
     const id = window.setInterval(() => void tick(), 1500);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [isSample]);
 
@@ -186,6 +191,8 @@ export default function OverviewPage() {
           : robot.telemetry.fireActive
             ? "STOP_AND_DEPLOY_BLANKET"
             : "PATROL_CLEAR",
+        motor_left_pct: robot.telemetry.motorLeftPct ?? 0,
+        motor_right_pct: robot.telemetry.motorRightPct ?? 0,
         standoff_cm: robot.standoffCm,
         is_dangerous_fire: robot.telemetry.fireActive,
       },
@@ -197,11 +204,13 @@ export default function OverviewPage() {
     robot.frameSize,
     robot.manualStop,
     robot.telemetry.fireActive,
+    robot.telemetry.motorLeftPct,
+    robot.telemetry.motorRightPct,
     robot.standoffCm,
     robot.obstacleDetections,
   ]);
 
-  const sampleRecent = sampleIncidents.filter((i) => i.day === "Today");
+  const sampleRecent = [...liveIncidents, ...sampleIncidents].filter((i) => i.day === "Today");
 
   const online = snap !== null;
   const models = snap ? getActiveUnoQModels(snap) : null;
@@ -232,16 +241,6 @@ export default function OverviewPage() {
             ? { tone: "warn", text: `${nav.action} · Obstacle watch` }
             : { tone: "ok", text: `Arduino UNO Q Online · ${nav?.action ?? "Idle"}` };
 
-  const liveActivityItems: ActivityItem[] = liveIncidents.map((inc, idx): ActivityItem => ({
-    id: `live-${inc.id}`,
-    time: `${inc.day} · ${inc.time}`,
-    zone: inc.zone,
-    title: `${inc.kind}: ${inc.action}`,
-    detail: `Checked by ${inc.confirmedBy} · ${Math.round(inc.confidence * 100)}% confidence`,
-    tone: inc.kind === "Fire" ? "alert" : "warn",
-    sortMs: Number.MAX_SAFE_INTEGER - idx,
-  }));
-
   const unoqActivityItems: ActivityItem[] = (snap?.event_log ?? [])
     .map((ev, idx): ActivityItem => {
       const parsed = Date.parse(ev.timestamp);
@@ -266,7 +265,7 @@ export default function OverviewPage() {
     })
     .sort((a, b) => b.sortMs - a.sortMs);
 
-  const activityItems: ActivityItem[] = [...liveActivityItems, ...unoqActivityItems].slice(0, 8);
+  const activityItems: ActivityItem[] = unoqActivityItems.slice(0, 8);
 
   const blanketStatusText =
     online || robot.roverConnected
@@ -1148,35 +1147,37 @@ function OverviewHeroStage({
             className="h-[300px] rounded-none border-0 lg:h-full lg:min-h-[340px]"
           />
 
-          <div className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-[#02070a]/72 px-3 py-1 font-mono text-[11px] font-medium tracking-[0.02em] text-ink backdrop-blur-xl">
-            <span className={cn("size-1.5 rounded-full", dotClass)} />
-            <span>{twinActionLabel}</span>
-          </div>
+          <div className="absolute right-3 top-3 z-10 flex flex-col items-end gap-1.5">
+            <div
+              role="group"
+              aria-label="3D camera preset"
+              className="obsidian-bar inline-flex items-center gap-0.5 rounded-full p-1 text-[11.5px] font-medium"
+            >
+              {TWIN_PRESETS.map((preset) => {
+                const active = twinPreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onSelectPreset(preset.id)}
+                    aria-pressed={active}
+                    className={cn(
+                      "press rounded-full px-2.5 py-1 transition-[color,background-color,box-shadow] duration-150",
+                      active
+                        ? "bg-brand font-semibold text-on-brand shadow-[0_4px_14px_-4px_rgba(2,151,222,0.72)]"
+                        : "text-ink-2 hover:text-ink",
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
 
-          <div
-            role="group"
-            aria-label="3D camera preset"
-            className="obsidian-bar absolute right-3 top-3 z-10 inline-flex items-center gap-0.5 rounded-full p-1 text-[11.5px] font-medium"
-          >
-            {TWIN_PRESETS.map((preset) => {
-              const active = twinPreset === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectPreset(preset.id)}
-                  aria-pressed={active}
-                  className={cn(
-                    "press rounded-full px-2.5 py-1 transition-[color,background-color,box-shadow] duration-150",
-                    active
-                      ? "bg-brand font-semibold text-on-brand shadow-[0_4px_14px_-4px_rgba(2,151,222,0.72)]"
-                      : "text-ink-2 hover:text-ink",
-                  )}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
+            <div className="pointer-events-none inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-[#02070a]/72 px-3 py-1 font-mono text-[11px] font-medium tracking-[0.02em] text-ink backdrop-blur-xl">
+              <span className={cn("size-1.5 rounded-full", dotClass)} />
+              <span>{twinActionLabel}</span>
+            </div>
           </div>
         </div>
       </div>

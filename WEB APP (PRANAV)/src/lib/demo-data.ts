@@ -50,7 +50,7 @@ export type Incident = {
 
 export const incidents: Incident[] = [
   { id: "INC-1041", time: "7:18 pm", day: "Today", kind: "Smoke", zone: "Grill", action: "Alert sent to grill station", confirmedBy: "Priya S.", confidence: 0.71, status: "Watching" },
-  { id: "INC-1040", time: "6:05 pm", day: "Today", kind: "Fire", zone: "Grill", action: "Fire blanket laid over pan", confirmedBy: "Dana K.", confidence: 0.97, status: "Resolved" },
+  { id: "INC-1040", time: "6:05 pm", day: "Today", kind: "Fire", zone: "Grill", action: "Fire blanket dragged across flames (AEGIS-DRAG)", confirmedBy: "Dana K.", confidence: 0.97, status: "Resolved" },
   { id: "INC-1038", time: "8:27 pm", day: "Yesterday", kind: "Smoke", zone: "Pass", action: "Dismissed — steam from a plate warmer, not smoke", confirmedBy: "Dana K.", confidence: 0.58, status: "Dismissed" },
   { id: "INC-1037", time: "12:14 pm", day: "Tue", kind: "Smoke", zone: "Fryers", action: "Alert sent to fryer station", confirmedBy: "Dana K.", confidence: 0.66, status: "Resolved" },
 ];
