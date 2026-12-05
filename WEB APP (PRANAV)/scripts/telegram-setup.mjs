@@ -3,12 +3,12 @@
  * One-command Telegram alerts setup for PyroBot.
  *   cd "WEB APP (PRANAV)" && npm run telegram:setup
  *
- * Before running: make the bot with @BotFather, make the "PyroBot Alerts"
- * group, add the bot, and send any message in the group.
+ * Before running: make the bot with @BotFather (/newbot) and copy its token.
+ * The script gives you a link that adds the bot to your team's group.
  *
  * This script:
  *   1. asks for the bot token (hidden, never saved to git)
- *   2. finds the group's chat id by itself (getUpdates)
+ *   2. adds the bot to a group via a link and finds the chat id by itself
  *   3. makes a random PYRO_ALERT_KEY
  *   4. puts all 3 secrets on Cloudflare (wrangler pages secret put)
  *   5. deploys the site so the secrets take effect
@@ -63,39 +63,71 @@ async function telegram(token, method, body) {
   return data.result;
 }
 
-function findGroups(updates) {
-  const groups = new Map();
-  for (const u of updates) {
-    const msg = u.message || u.edited_message || u.channel_post || u.my_chat_member;
-    const chat = msg?.chat;
-    if (chat && (chat.type === "group" || chat.type === "supergroup")) groups.set(chat.id, chat.title || "");
-  }
-  return [...groups].map(([id, title]) => ({ id, title }));
+function ask(question) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
 }
 
-async function findChatId(token) {
+/** Keeps track of the groups the bot is in, from every kind of update. */
+function trackGroups(groups, updates) {
+  for (const u of updates) {
+    const member = u.my_chat_member;
+    const msg = u.message || u.edited_message;
+    const chat = member?.chat || msg?.chat;
+    if (!chat || (chat.type !== "group" && chat.type !== "supergroup")) continue;
+    if (member && ["left", "kicked"].includes(member.new_chat_member?.status)) {
+      groups.delete(chat.id); // bot was removed
+      continue;
+    }
+    if (msg?.migrate_to_chat_id) {
+      // group became a supergroup: it has a new id from now on
+      groups.delete(chat.id);
+      groups.set(msg.migrate_to_chat_id, chat.title || "");
+      continue;
+    }
+    if (msg?.migrate_from_chat_id) groups.delete(msg.migrate_from_chat_id);
+    groups.set(chat.id, chat.title || "");
+  }
+}
+
+async function findChatId(token, botUsername) {
   // A webhook blocks getUpdates; this bot is send-only, so remove any.
   await telegram(token, "deleteWebhook").catch(() => {});
-  const deadline = Date.now() + 3 * 60_000;
-  let warned = false;
+  const groups = new Map();
+  let offset = 0;
+  let shownLink = false;
+  const deadline = Date.now() + 10 * 60_000;
   while (Date.now() < deadline) {
-    const groups = findGroups(await telegram(token, "getUpdates", { timeout: 20 }));
-    // A group upgraded to a supergroup gets a new id; the -100… one is current.
-    groups.sort((a, b) => String(b.id).length - String(a.id).length);
-    const named = groups.find((g) => g.title.toLowerCase() === GROUP_NAME.toLowerCase());
-    const pick = named || (groups.length === 1 ? groups[0] : null);
-    if (pick) return pick;
-    if (groups.length > 1) {
-      fail(`The bot is in several groups (${groups.map((g) => g.title).join(", ")}). Name yours "${GROUP_NAME}" and run again.`);
+    const updates = await telegram(token, "getUpdates", { timeout: shownLink ? 20 : 1, offset });
+    if (updates.length) offset = updates[updates.length - 1].update_id + 1;
+    trackGroups(groups, updates);
+
+    const list = [...groups].map(([id, title]) => ({ id, title }));
+    if (list.length === 1) return list[0];
+    if (list.length > 1) {
+      const named = list.filter((g) => g.title.toLowerCase() === GROUP_NAME.toLowerCase());
+      if (named.length === 1) return named[0];
+      say("The bot is in more than one group:");
+      list.forEach((g, i) => say(`  ${i + 1}. ${g.title} (${g.id})`));
+      const n = Number(await ask("Which one gets the alerts? Type its number: "));
+      if (list[n - 1]) return list[n - 1];
+      fail("That number isn't on the list. Run again.");
     }
-    if (!warned) {
-      say(`⏳ Waiting for a message in the "${GROUP_NAME}" group (up to 3 min)...`);
-      say("   Send any message there now. If nothing happens, in @BotFather send");
-      say("   /setprivacy → your bot → Disable, then send another message.");
-      warned = true;
+    if (!shownLink) {
+      say("\n👉 Add the bot to your team's group. Open this link on your phone or computer:");
+      say(`\n     https://t.me/${botUsername}?startgroup=pyro\n`);
+      say(`   Pick "Create a new group" (name it "${GROUP_NAME}") or an existing group, then add your team.`);
+      say("   Already added it? Send any message in that group.");
+      say("⏳ Waiting for the bot to join (up to 10 min)...");
+      shownLink = true;
     }
   }
-  fail(`Never saw a message in a group. Check the bot is in "${GROUP_NAME}", then run again.`);
+  fail(`The bot never joined a group. Run \`npm run telegram:setup\` again and open the link.`);
 }
 
 function wrangler(wranglerArgs, input) {
@@ -131,7 +163,12 @@ if (!/^\d+:[\w-]{30,}$/.test(token)) fail("That doesn't look like a BotFather to
 const me = await telegram(token, "getMe").catch((e) => fail(`Telegram rejected the token: ${e.message}`));
 say(`✅ Token works: @${me.username}`);
 
-const group = await findChatId(token);
+const saved = fs.existsSync(CONFIG_FILE) ? JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")) : {};
+// Re-running? Reuse the group from last time if the bot is still in it.
+const savedChat = saved.chatId ? await telegram(token, "getChat", { chat_id: saved.chatId }).catch(() => null) : null;
+const group = savedChat
+  ? { id: savedChat.id, title: savedChat.title || "" }
+  : await findChatId(token, me.username);
 say(`✅ Found group "${group.title}" (chat id ${group.id})`);
 
 await telegram(token, "setMyDescription", {
@@ -139,7 +176,6 @@ await telegram(token, "setMyDescription", {
 }).catch(() => {});
 await telegram(token, "setMyShortDescription", { short_description: "Kitchen fire alerts from PyroBot" }).catch(() => {});
 
-const saved = fs.existsSync(CONFIG_FILE) ? JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")) : {};
 const alertKey = saved.alertKey || crypto.randomBytes(24).toString("hex");
 fs.writeFileSync(CONFIG_FILE, JSON.stringify({ alertKey, url: ALERT_URL, chatId: group.id }, null, 2) + "\n", { mode: 0o600 });
 say(`✅ Alert key saved in .pyro-telegram.json (git-ignored)`);
@@ -176,4 +212,4 @@ if (result.status !== 200) {
 say(`\n🎉 Done! Check "${group.title}" in Telegram for the test message.`);
 say("   Alerts now send automatically whenever the Pyro Connect server runs on this computer");
 say('   (it reads .pyro-telegram.json). Sample fire alert: npm run telegram:test -- --fire');
-say("   Last manual step: @BotFather → /setuserpic → your bot → send the PyroBot logo.");
+say("   Optional: @BotFather → /setuserpic → your bot → send the PyroBot logo.");

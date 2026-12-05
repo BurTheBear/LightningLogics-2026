@@ -39,23 +39,19 @@ server hook `forwardAlertToTelegram` in `hero-site/server/index.mjs` · setup `s
 
 ## One-time setup (~10 min)
 
-**In Telegram (on your phone):**
-1. Message **@BotFather** → `/newbot`, name it **PyroBot**. Copy the token. Don't paste it in chat or git.
-2. BotFather → `/setuserpic` → PyroBot → send the logo.
-3. BotFather → `/setprivacy` → PyroBot → **Disable** (so the setup can find the group).
-4. Make a group **PyroBot Alerts**, add the team and the bot, and send any message in it.
+1. Telegram → message **@BotFather** → `/newbot`, name it **PyroBot**, copy the token.
+2. On the team laptop:
+   ```bash
+   cd "WEB APP (PRANAV)" && npm install && npm run telegram:setup
+   ```
+   Paste the token (hidden). The script prints a `t.me/...?startgroup` link: open it, pick
+   "Create a new group" named **PyroBot Alerts** (or an existing group), and add the team.
+   The script finds the group by itself, makes the alert key, puts all 3 secrets on Cloudflare
+   (log in if a browser opens), deploys the site, and sends "✅ PyroBot is connected" to the group.
 
-**On the team laptop (one command):**
-```bash
-cd "WEB APP (PRANAV)"
-npm install
-npm run telegram:setup
-```
-Paste the token when asked (it's hidden). The script then finds the group's chat id by itself,
-makes the alert key, puts all 3 secrets on Cloudflare (log in if a browser opens), deploys the site,
-and sends a test message to the group. The key is saved in `WEB APP (PRANAV)/.pyro-telegram.json`
-(git-ignored); the Pyro Connect server reads it, so after this, alerts just work whenever the server runs
-on that laptop (e.g. `cd hero-site && npm run pair -- --sim`).
+The key is saved in `WEB APP (PRANAV)/.pyro-telegram.json` (git-ignored). The Pyro Connect server
+reads it, so alerts just work whenever the server runs on that laptop. Running setup again reuses the same group and key.
+Optional: @BotFather → `/setuserpic` → the logo.
 
 - Sample fire alert: `npm run telegram:test -- --fire`
 - Already deployed some other way? `npm run telegram:setup -- --no-deploy`
