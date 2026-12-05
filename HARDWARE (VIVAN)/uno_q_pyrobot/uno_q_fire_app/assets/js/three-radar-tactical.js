@@ -42,6 +42,9 @@ function polarToXZ(bearingDeg, distCm, out) {
 }
 
 function inferFrameWidth(state, detections) {
+  if (state && Array.isArray(state.frame_size) && Number(state.frame_size[0]) > 0) {
+    return Number(state.frame_size[0]);
+  }
   if (state && typeof state.frame_width === "number" && state.frame_width > 0) {
     return state.frame_width;
   }
@@ -79,7 +82,10 @@ function mapObstacleToPolar(det, frameWidth) {
   const isPerson = label === "person";
   const isPet = label === "dynamic_pet";
   const k = isPerson ? 23.0 : isPet ? 19.0 : 24.5;
-  const distCm = clamp(k / Math.sqrt(areaRatio), 24, 204);
+  const rawDist = Number(det?.distance_cm);
+  const distCm = Number.isFinite(rawDist) && rawDist > 0
+    ? clamp(rawDist, 24, 204)
+    : clamp(k / Math.sqrt(areaRatio), 24, 204);
 
   return {
     label,

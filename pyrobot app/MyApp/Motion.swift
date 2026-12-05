@@ -250,11 +250,7 @@ struct FireProgressCard: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color.amber)
                     }
-                    if !store.personClear {
-                        Text("HOLD — Person detected nearby. Blanket blocked.")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.stopRed)
-                    } else if !store.movementGuidance.isEmpty {
+                    if !store.movementGuidance.isEmpty {
                         Text(store.movementGuidance)
                             .font(.caption)
                             .foregroundStyle(Color.ink3)

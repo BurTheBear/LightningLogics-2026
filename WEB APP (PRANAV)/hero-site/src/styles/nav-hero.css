@@ -485,7 +485,7 @@
   font-weight: 600;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 4px 16px rgba(252, 115, 77, 0.32);
+    0 4px 14px rgba(0, 0, 0, 0.46);
 }
 
 #hud-top[data-chapter] #nav-dashboard-cta:hover {
@@ -494,7 +494,7 @@
   color: #02070a;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 6px 22px rgba(252, 115, 77, 0.5);
+    0 6px 20px rgba(0, 0, 0, 0.54);
 }
 
 #hud-top[data-chapter] #nav-dashboard-cta:active {

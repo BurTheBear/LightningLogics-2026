@@ -5,13 +5,11 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Radio, Cpu, ArrowUpRight, VideoOff } from "lucide-react";
 import { useRobot, statusLabel, type RobotAlert } from "@/lib/robot";
 import { useDataMode } from "@/lib/data-mode";
-import { getSavedUnoQUrl, getDefaultUnoQUrl } from "@/lib/uno-q-live";
+import { getSavedUnoQUrl, getDefaultUnoQUrl, subscribeUnoQUrl } from "@/lib/uno-q-live";
 import { ZeroLagCamera } from "@/components/dashboard/zero-lag-camera";
 import { AnalogJoystick } from "@/components/dashboard/analog-joystick";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
-
-const noopSubscribe = () => () => {};
 
 /**
  * Arduino UNO Q robot control (defaults to Live hardware mode; supports switching to Sample preview mode):
@@ -22,7 +20,7 @@ export function RobotControl() {
   const robot = useRobot();
   const { dataMode, setDataMode } = useDataMode();
   const { isSupervisor } = useDemoUser();
-  const unoqUrl = useSyncExternalStore(noopSubscribe, getSavedUnoQUrl, () => "");
+  const unoqUrl = useSyncExternalStore(subscribeUnoQUrl, getSavedUnoQUrl, () => "");
   const unoqBaseUrl = unoqUrl || getDefaultUnoQUrl();
   const [note, setNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
@@ -127,7 +125,13 @@ export function RobotControl() {
           </div>
         ) : (
           <button
-            onClick={() => run("Pyro is stopped", robot.estop)}
+            onClick={() => {
+              if (isSample) {
+                setNote({ tone: "err", text: "Sample preview mode — switch to Live UNO Q to send hardware E-STOP." });
+                return;
+              }
+              void run("Pyro is stopped", robot.estop);
+            }}
             className="press flex h-24 w-full items-center justify-center gap-3 rounded-full bg-estop text-[22px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_12px_32px_-10px_rgba(229,72,77,0.75),inset_0_1px_0_rgba(255,255,255,0.22)] hover:brightness-110"
           >
             <OctagonX className="size-8" strokeWidth={2.2} /> Stop Pyro
@@ -287,11 +291,13 @@ function CameraPanel({
   const robot = useRobot();
   const [now, setNow] = useState(0);
   useEffect(() => {
+    if (isSample) return;
     const id = window.setInterval(() => setNow(Date.now()), 2000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isSample]);
   const fresh = Boolean(robot.camera.at && (now === 0 || now - robot.camera.at < 6000));
   const showFeed = !isSample && Boolean(robot.roverConnected && robot.camera.src);
+  const isRelayDataFrame = Boolean(robot.camera.src?.startsWith("data:"));
   const fpsLabel = showFeed && robot.camera.fps != null && robot.camera.fps > 0 ? ` · ${robot.camera.fps.toFixed(1)} fps` : "";
 
   return (
@@ -301,7 +307,12 @@ function CameraPanel({
           // eslint-disable-next-line @next/next/no-img-element
           <img src="/images/demo-detect.jpg" alt="Sample preview of PyroBot camera" className="absolute inset-0 size-full object-cover opacity-80" />
         ) : showFeed ? (
-          <ZeroLagCamera baseUrl={unoqBaseUrl} objectFit="cover" />
+          isRelayDataFrame ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={robot.camera.src!} alt="Live camera feed from PyroBot relay" className="absolute inset-0 size-full object-cover" />
+          ) : (
+            <ZeroLagCamera baseUrl={unoqBaseUrl} objectFit="cover" />
+          )
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2.5 px-6 text-center text-white/80">
             <VideoOff className="size-8 text-white/50" />
@@ -416,7 +427,7 @@ function ConnectionPanel() {
           >
             <Plug className="size-4" /> {robot.link === "connecting" ? "Connecting…" : "Connect relay"}
           </button>
-          {robot.link === "connected" && (
+          {robot.relayConnected && (
             <button
               type="button"
               onClick={robot.disconnect}

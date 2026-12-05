@@ -2751,7 +2751,17 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
   }
 
   function update(state: PyroBotTwinStatus | null) {
-    if (!state) return;
+    if (!state) {
+      live.motorLeftPct = 0;
+      live.motorRightPct = 0;
+      live.isDangerousFire = false;
+      live.readyToDeploy = false;
+      live.deploying = false;
+      live.stm32Connected = false;
+      live.action = "PATROL_CLEAR";
+      obstaclePool.syncDetections([]);
+      return;
+    }
     const nav = state.navigation;
     const safety = state.safety;
 
@@ -3085,8 +3095,13 @@ export function PyroBotTwin3D({ status, cameraPreset = "hero", className }: Pyro
     controllerRef.current?.update(status);
   }, [status]);
 
+  const didMountPresetRef = useRef(false);
   useEffect(() => {
     initialPresetRef.current = cameraPreset;
+    if (!didMountPresetRef.current) {
+      didMountPresetRef.current = true;
+      return;
+    }
     controllerRef.current?.setCameraPreset(cameraPreset);
   }, [cameraPreset]);
 

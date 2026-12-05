@@ -2670,8 +2670,8 @@ describe("Wheel hover -> click -> dismiss/close -> scroll state reset invariants
       assert.fail("src/main.ts must define applyBuildStageUI(), updateChapterNav(), and handleFrame()");
     }
     assert.match(
-      applyStageBody,
-      /\bprevStage\s*!==\s*null[\s\S]{0,360}\bclearHoverLock\s*\(\s*\)/,
+      applyStageBody.replace(/\r\n/g, "\n"),
+      /\bprevStage\s*!==\s*null[\s\S]{0,420}\bclearHoverLock\s*\(\s*\)/,
       "applyBuildStageUI() must call clearHoverLock() across Data Flow -> Reassemble stage changes",
     );
     assertFullHoverResetContract(

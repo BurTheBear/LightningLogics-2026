@@ -14,7 +14,8 @@ import os from "node:os";
 import qrcode from "qrcode-terminal";
 import { createPyroBackend } from "./index.mjs";
 
-const PORT = Number(process.env.PYRO_SERVER_PORT || 8787);
+const rawPort = Number(process.env.PYRO_SERVER_PORT || 8787);
+const PORT = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 8787;
 const withSim = process.argv.includes("--sim");
 
 /** This laptop's Wi-Fi address, e.g. 192.168.1.20 (prefers en0 / wlan0). */
@@ -32,7 +33,12 @@ if (!ip) {
   process.exit(1);
 }
 
-const backend = createPyroBackend({ host: "0.0.0.0", port: PORT, exposeLocalPairing: false });
+const backend = createPyroBackend({
+  host: "0.0.0.0",
+  port: PORT,
+  exposeLocalPairing: false,
+  allowedOrigins: [`http://${ip}:4173`, `http://${ip}:${PORT}`],
+});
 const { port } = await backend.start();
 const code = backend.getPairingCode();
 const host = `${ip}:${port}`;

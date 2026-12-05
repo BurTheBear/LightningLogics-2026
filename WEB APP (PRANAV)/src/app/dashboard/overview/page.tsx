@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -72,10 +72,19 @@ export default function OverviewPage() {
   const [checkedOnce, setCheckedOnce] = useState(false);
   const [unoqUrl, setUnoqUrl] = useState<string>("");
   const [refreshing, setRefreshing] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const pollNow = useCallback(async () => {
     setRefreshing(true);
-    const data = await fetchUnoQSnapshot(900);
+    const data = await fetchUnoQSnapshot(3200);
+    if (!mountedRef.current) return;
     setSnap(data);
     setUnoqUrl(getSavedUnoQUrl());
     setCheckedOnce(true);
@@ -89,15 +98,19 @@ export default function OverviewPage() {
     const tick = async () => {
       if (!active || inFlight) return;
       inFlight = true;
-      const data = await fetchUnoQSnapshot(900);
-      inFlight = false;
+      let data: UnoQLiveSnapshot | null = null;
+      try {
+        data = await fetchUnoQSnapshot(3200);
+      } finally {
+        inFlight = false;
+      }
       if (!active) return;
       setSnap(data);
       setUnoqUrl(getSavedUnoQUrl());
       setCheckedOnce(true);
     };
     void tick();
-    const id = window.setInterval(() => void tick(), 1000);
+    const id = window.setInterval(() => void tick(), 1500);
     return () => {
       active = false;
       window.clearInterval(id);
@@ -265,7 +278,7 @@ export default function OverviewPage() {
         time: formatClock(ev.timestamp),
         zone: snap?.config.zone || "Arduino UNO Q",
         title: ev.message,
-        detail: `${snap?.board || "Qualcomm Arduino UNO Q"} · ${ev.level.toUpperCase()}`,
+        detail: `${snap?.board || "Qualcomm Arduino UNO Q"} · ${(ev.level || "info").toUpperCase()}`,
         tone,
         sortMs: Number.isNaN(parsed) ? idx : parsed,
       };
@@ -438,7 +451,7 @@ export default function OverviewPage() {
                       <Eye className="size-4 text-ink-2" /> Live detections
                     </h3>
                     <span className="tabular text-[12.5px] text-ink-3">
-                      Frame #{snap.frame_count} · {snap.fps.toFixed(1)} FPS
+                      Frame #{snap.frame_count} · {(snap.fps ?? 0).toFixed(1)} FPS
                     </span>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -605,24 +618,31 @@ export default function OverviewPage() {
                   value={`${snap.config.motors_armed ? "Armed" : "Disarmed"} · ${snap.config.auto_deploy_enabled ? "Auto on" : "Manual"}`}
                 />
               )}
-              {robot.telemetry.batteryPct !== null && (
-                <div className="py-3">
-                  <div className="flex items-center justify-between">
-                    <dt className="flex items-center gap-2.5 text-ink-2">
-                      <BatteryMedium className="size-4" /> Battery
-                    </dt>
-                    <dd className="tabular font-medium text-ink">
-                      {Math.round(robot.telemetry.batteryPct)}%
-                    </dd>
+              {(() => {
+                const liveBatteryPct =
+                  snap?.battery?.measured && snap.battery.percent != null
+                    ? snap.battery.percent
+                    : robot.telemetry.batteryPct;
+                if (liveBatteryPct === null) return null;
+                return (
+                  <div className="py-3">
+                    <div className="flex items-center justify-between">
+                      <dt className="flex items-center gap-2.5 text-ink-2">
+                        <BatteryMedium className="size-4" /> Battery
+                      </dt>
+                      <dd className="tabular font-medium text-ink">
+                        {Math.round(liveBatteryPct)}%
+                      </dd>
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-fill">
+                      <div
+                        className="h-full rounded-full bg-brand"
+                        style={{ width: `${Math.max(0, Math.min(100, liveBatteryPct))}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-fill">
-                    <div
-                      className="h-full rounded-full bg-brand"
-                      style={{ width: `${Math.max(0, Math.min(100, robot.telemetry.batteryPct))}%` }}
-                    />
-                  </div>
-                </div>
-              )}
+                );
+              })()}
             </dl>
           </section>
 

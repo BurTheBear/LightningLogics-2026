@@ -124,6 +124,17 @@ export type UnoQCommandResult = {
 
 export const PUBLIC_UNOQ_TUNNEL_URL = "https://irrigation-cingular-bedrooms-alot.trycloudflare.com";
 export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
+export const UNOQ_URL_CHANGE_EVENT = "pyro-unoq-url-change";
+
+export function subscribeUnoQUrl(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", onChange);
+  window.addEventListener(UNOQ_URL_CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(UNOQ_URL_CHANGE_EVENT, onChange);
+  };
+}
 
 export function getDefaultUnoQUrl(): string {
   if (typeof process !== "undefined" && process.env.NEXT_PUBLIC_UNO_Q_URL) {
@@ -138,7 +149,11 @@ export function getDefaultUnoQUrl(): string {
 export function saveUnoQUrl(url: string): string {
   const clean = url.trim().replace(/\/+$/, "") || getDefaultUnoQUrl();
   try {
+    const prev = window.localStorage.getItem(UNOQ_STORAGE_KEY);
     window.localStorage.setItem(UNOQ_STORAGE_KEY, clean);
+    if (prev !== clean) {
+      window.dispatchEvent(new Event(UNOQ_URL_CHANGE_EVENT));
+    }
   } catch {
     // ignore storage errors
   }
@@ -174,8 +189,35 @@ export function getSavedUnoQUrl(): string {
   return getDefaultUnoQUrl();
 }
 
-/** Instant parallel auto-discovery: connects anyone on wormhole Wi-Fi OR any HTTPS browser with zero USB setup! */
-export async function discoverUnoQUrl(timeoutMs = 3500): Promise<string | null> {
+function isValidSnapshot(data: unknown): data is UnoQLiveSnapshot {
+  return Boolean(
+    data &&
+      typeof data === "object" &&
+      "navigation" in data &&
+      "safety" in data &&
+      (data as UnoQLiveSnapshot).navigation &&
+      (data as UnoQLiveSnapshot).safety,
+  );
+}
+
+async function probeUnoQEndpoint(baseUrl: string, timeoutMs: number): Promise<UnoQLiveSnapshot | null> {
+  const ctrl = new AbortController();
+  const tid = window.setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
+    window.clearTimeout(tid);
+    if (!res.ok) return null;
+    const data: unknown = await res.json().catch(() => null);
+    return isValidSnapshot(data) ? data : null;
+  } catch {
+    window.clearTimeout(tid);
+    return null;
+  }
+}
+
+async function discoverUnoQWithSnapshot(
+  timeoutMs = 3500,
+): Promise<{ url: string; snapshot: UnoQLiveSnapshot } | null> {
   if (typeof window === "undefined") return null;
   const isHttpsPage = window.location.protocol === "https:";
   const saved = getSavedUnoQUrl();
@@ -197,17 +239,9 @@ export async function discoverUnoQUrl(timeoutMs = 3500): Promise<string | null> 
     ),
   );
   const probes = candidates.map(async (url) => {
-    const ctrl = new AbortController();
-    const tid = window.setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${url}/api/status`, { cache: "no-store", signal: ctrl.signal });
-      window.clearTimeout(tid);
-      if (!res.ok) throw new Error("not ok");
-      return saveUnoQUrl(url);
-    } catch {
-      window.clearTimeout(tid);
-      throw new Error("unreachable");
-    }
+    const snapshot = await probeUnoQEndpoint(url, timeoutMs);
+    if (!snapshot) throw new Error("unreachable");
+    return { url: saveUnoQUrl(url), snapshot };
   });
   try {
     return await Promise.any(probes);
@@ -216,25 +250,18 @@ export async function discoverUnoQUrl(timeoutMs = 3500): Promise<string | null> 
   }
 }
 
-export async function fetchUnoQSnapshot(timeoutMs = 3200): Promise<UnoQLiveSnapshot | null> {
+/** Instant parallel auto-discovery: connects anyone on wormhole Wi-Fi OR any HTTPS browser with zero USB setup! */
+export async function discoverUnoQUrl(timeoutMs = 3500): Promise<string | null> {
+  const found = await discoverUnoQWithSnapshot(timeoutMs);
+  return found ? found.url : null;
+}
+
+export async function fetchUnoQSnapshot(timeoutMs = 3500): Promise<UnoQLiveSnapshot | null> {
   if (typeof window === "undefined") return null;
-  const probe = async (baseUrl: string, ms: number): Promise<UnoQLiveSnapshot | null> => {
-    const ctrl = new AbortController();
-    const tid = window.setTimeout(() => ctrl.abort(), ms);
-    try {
-      const res = await fetch(`${baseUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
-      window.clearTimeout(tid);
-      if (!res.ok) return null;
-      return (await res.json()) as UnoQLiveSnapshot;
-    } catch {
-      window.clearTimeout(tid);
-      return null;
-    }
-  };
-  const primary = await probe(getSavedUnoQUrl(), Math.min(timeoutMs, 2400));
+  const primary = await probeUnoQEndpoint(getSavedUnoQUrl(), timeoutMs);
   if (primary) return primary;
-  const discovered = await discoverUnoQUrl(timeoutMs);
-  return discovered ? probe(discovered, timeoutMs) : null;
+  const discovered = await discoverUnoQWithSnapshot(timeoutMs);
+  return discovered ? discovered.snapshot : null;
 }
 
 const INFORMATIONAL_QUESTION =
@@ -275,7 +302,7 @@ export function isUnoQLiveStatusQuery(text: string): boolean {
   const t = text.trim();
   if (!t || NON_LIVE_DOC_QUERY.test(t)) return false;
   return (
-    /(is there (a |any )?fire|any fire|do you see (a )?fire|does (the )?(camera|pyro) see|detect(ing|ed)?.*(fire|smoke|human|person|obstacle)|fire status|fire level|scene (class|verifier|status)|dangerous fire|kitchen clear|kitchen status|is the kitchen (safe|clear|okay|ok)|what.*camera|camera.*see|what (do you|does pyro) see|live (feed|camera|snapshot|status)|show.*camera|(any )?(human|humans|person|people|obstacle|obstacles|pet).*(camera|path|ahead|nearby|detected|see|way|clear)|(is|are) (there )?(any )?(human|humans|person|people|obstacle|obstacles)|path clear|(ai |uno ?q |atharv )?model(s)? (status|loaded|active|running|info)|which model|what model|active model|verifier (status|model)|uno ?q status|where.*(pyro|robot|should).*(move|go|drive|head|turn|steer)|movement guidance|navigation status|robot.*(moving|heading|steering|navigation)|hay fuego|ves fuego|nivel de fuego|estado de la cocina|cocina.*despejada|c[aá]mara|hay (personas|humanos|obst[aá]culos)|estado del modelo|modelos activos|d[oó]nde debe moverse|navegaci[oó]n)/i.test(
+    /(is there (a |any )?fire|any fire|do you see (a )?fire|does (the )?(camera|pyro) see|detect(ing|ed)?.*(fire|smoke|human|person|obstacle)|fire status|fire level|scene (class|verifier|status)|dangerous fire|kitchen clear|kitchen status|is the kitchen (safe|clear|okay|ok)|what.*camera|camera.*see|what (do you|does pyro) see|live (feed|camera|snapshot|status)|show.*camera|(any )?(human|humans|person|people|obstacle|obstacles|pet).*(camera|path|ahead|nearby|detected|see|way|clear)|(is|are) (there )?(any )?(human|humans|person|people|obstacle|obstacles)|path clear|(ai |uno ?q |atharv )?model(s)? (status|loaded|active|running|info)|which model|what model|active model|verifier (status|model)|uno ?q status|where.*(pyro|robot|should).*(move|go|drive|head|turn|steer)|movement guidance|navigation status|robot.*(moving|heading|steering|navigation)|check battery|battery (status|level|percent|voltage|%)|estado de (la )?bater[ií]a|revisar bater[ií]a|hay fuego|ves fuego|nivel de fuego|estado de la cocina|cocina.*despejada|c[aá]mara|hay (personas|humanos|obst[aá]culos)|estado del modelo|modelos activos|d[oó]nde debe moverse|navegaci[oó]n)/i.test(
       t,
     )
   );
@@ -444,11 +471,15 @@ export async function executeUnoQChatCommand(
   return null;
 }
 
-export async function postUnoQCommand(path: string, payload: Record<string, unknown> = {}): Promise<UnoQCommandResult> {
+export async function postUnoQCommand(
+  path: string,
+  payload: Record<string, unknown> = {},
+  timeoutMs = 4000,
+): Promise<UnoQCommandResult> {
   if (typeof window === "undefined") return { ok: false, error: "Browser environment unavailable" };
   const baseUrl = getSavedUnoQUrl();
   const ctrl = new AbortController();
-  const tid = window.setTimeout(() => ctrl.abort(), 1800);
+  const tid = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${baseUrl}${path}`, {
       method: "POST",
@@ -548,8 +579,8 @@ export function buildLiveFireReply(
     {
       icon: safety.manual_stop ? "warn" : safety.stm32_bridge_connected ? "ok" : "warn",
       text: safety.manual_stop
-        ? `E-STOP ACTIVE — motors & arm locked · Camera ${snap.fps.toFixed(1)} FPS`
-        : `Camera: ${snap.camera_source} (${snap.fps.toFixed(1)} FPS) · STM32 ${safety.stm32_bridge_connected ? "connected" : "standby"} · Blanket ${safety.arm_angle_deg}° (${safety.blanket_loaded ? "loaded" : "deployed"})`,
+        ? `E-STOP ACTIVE — motors & arm locked · Camera ${(snap.fps ?? 0).toFixed(1)} FPS`
+        : `Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS) · STM32 ${safety.stm32_bridge_connected ? "connected" : "standby"} · Blanket ${safety.arm_angle_deg}° (${safety.blanket_loaded ? "loaded" : "deployed"})`,
     },
   ];
 
@@ -775,10 +806,21 @@ export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
           .map((e) => `  * [${e.level}] ${e.message} (${e.timestamp})`)
       : ["  * none recorded yet"];
 
+  const batteryLine =
+    snap.battery?.measured && snap.battery.percent != null
+      ? `${snap.battery.percent}%${snap.battery.voltage_v != null ? ` (${snap.battery.voltage_v.toFixed(2)}V)` : ""} via ${snap.battery.source}${snap.battery.low_battery ? " — LOW BATTERY" : ""}`
+      : snap.battery?.note || "external/USB power (pack voltage sensor not wired on pin A1)";
+  const pose = snap.triangulation?.robot_pose;
+  const triangulationLine = snap.triangulation
+    ? `mode=${snap.triangulation.mode}${pose ? `, pose=(${pose.x_m.toFixed(2)}m, ${pose.y_m.toFixed(2)}m, ${Math.round(pose.heading_deg)}deg)` : ""}${snap.triangulation.external_camera?.connected ? ", dual-cam active" : ""}`
+    : null;
+
   return [
     "LIVE ARDUINO UNO Q HARDWARE TELEMETRY (authoritative real-time state from the robot right now — NEVER fabricate or cite simulated demo incidents or stations):",
     `- Board: ${snap.board} | STM32 motor/servo bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}`,
-    `- Camera: ${snap.camera_source} (${snap.fps.toFixed(1)} FPS, ${snap.frame_count} frames)`,
+    `- Battery/Power: ${batteryLine}`,
+    `- Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS, ${snap.frame_count} frames)`,
+    ...(triangulationLine ? [`- 3D Triangulation: ${triangulationLine}`] : []),
     `- Atharv Fire Detector model: ${fireModelLine}`,
     `- Atharv Obstacle/Human Detector model: ${obstacleModelLine}`,
     `- Atharv v5 Scene Verifier model: ${verifierModelLine}`,

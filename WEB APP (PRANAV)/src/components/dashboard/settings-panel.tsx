@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lock, Check, Pause, Play } from "lucide-react";
 import { zones, stationName } from "@/lib/demo-data";
 import { useDemoUser } from "@/lib/demo-user";
@@ -10,11 +10,20 @@ const levels = ["Low", "Medium", "High"] as const;
 
 export function SettingsPanel() {
   const { user, isSupervisor } = useDemoUser();
+  const isGuest = user.role === "Guest";
   const [saved, setSaved] = useState(false);
+  const saveTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    };
+  }, []);
 
   function save() {
     setSaved(true);
-    window.setTimeout(() => setSaved(false), 2200);
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => setSaved(false), 2200);
   }
 
   return (
@@ -22,19 +31,23 @@ export function SettingsPanel() {
       <p className="text-[14px] text-ink-2">
         {isSupervisor
           ? `${user.firstName}, as supervisor you set how Pyro behaves across the whole kitchen.`
-          : `${user.firstName}, these settings are for your station (${stationName(user.station)}). Kitchen-wide settings belong to the supervisor.`}
+          : isGuest
+            ? "You're viewing in Guest mode. Switch to Dana (Supervisor) in the top bar to adjust kitchen-wide settings, or Priya (Chef) for station controls."
+            : `${user.firstName}, these settings are for your station (${stationName(user.station)}). Kitchen-wide settings belong to the supervisor.`}
       </p>
 
-      {isSupervisor ? <SupervisorSettings /> : <ChefSettings />}
+      {isSupervisor ? <SupervisorSettings /> : isGuest ? <GuestSettings /> : <ChefSettings />}
 
-      <div className="sticky bottom-0 mt-8 flex items-center justify-end gap-3 border-t border-line bg-surface/95 py-4 backdrop-blur">
-        <span aria-live="polite" className={cn("flex items-center gap-1.5 text-[13.5px] text-ok transition-opacity", saved ? "opacity-100" : "opacity-0")}>
-          <Check className="size-4" /> Saved (demo only, not sent to the robot)
-        </span>
-        <button onClick={save} className="press rounded-full bg-ink px-5 py-2 text-[14px] font-medium text-on-ink hover:bg-ink/85">
-          Save changes
-        </button>
-      </div>
+      {!isGuest && (
+        <div className="sticky bottom-0 mt-8 flex items-center justify-end gap-3 border-t border-line bg-surface/95 py-4 backdrop-blur">
+          <span aria-live="polite" className={cn("flex items-center gap-1.5 text-[13.5px] text-ok transition-opacity", saved ? "opacity-100" : "opacity-0")}>
+            <Check className="size-4" /> Saved (demo only, not sent to the robot)
+          </span>
+          <button onClick={save} className="press rounded-full bg-ink px-5 py-2 text-[14px] font-medium text-on-ink hover:bg-ink/85">
+            Save changes
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -128,6 +141,23 @@ function SupervisorSettings() {
       </Section>
 
     </>
+  );
+}
+
+function GuestSettings() {
+  return (
+    <Section title="Safety (view-only)" desc="Kitchen-wide settings require the Supervisor role.">
+      <Row label="Pyro lays the blanket on its own" hint="Above 80% fire confidence. Anyone can hit Stop Pyro or the red E-stop.">
+        <Toggle defaultOn locked label="Pyro lays the blanket on its own" />
+      </Row>
+      {zones.map((z) => (
+        <Row key={z.id} label={z.name}>
+          <span className="rounded-full border border-line bg-fill px-3 py-1 text-[12.5px] font-medium text-ink-2">
+            {z.id === "grill" || z.id === "fryers" ? "High" : "Medium"}
+          </span>
+        </Row>
+      ))}
+    </Section>
   );
 }
 

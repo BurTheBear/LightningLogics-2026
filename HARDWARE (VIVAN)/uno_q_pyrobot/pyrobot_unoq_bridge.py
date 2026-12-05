@@ -242,9 +242,10 @@ def deploy_to_uno_q(
         check=False,
     )
 
-    # 2. Push Atharv's local ONNX AI models onto the Arduino UNO Q
+    # 2. Push Atharv's local ONNX AI models (+ bundled nav policy) onto the Arduino UNO Q
     models_to_push: list[Path] = []
-    for m in [fire_model, obstacle_model, verifier_model, *extra_models]:
+    bundled_policy = APP_SRC_DIR / "models" / "pyrobot_nav_policy.onnx"
+    for m in [fire_model, obstacle_model, verifier_model, bundled_policy, *extra_models]:
         if m is not None and m.is_file() and m not in models_to_push:
             models_to_push.append(m)
             meta_file = m.with_suffix(".meta.json")
@@ -362,9 +363,13 @@ class _LiveHdFrameHub:
 
     def wait_next(self, last_seq: int, timeout: float = 1.0) -> tuple[int, bytes | None]:
         with self._cond:
-            if self.seq == last_seq:
+            if self.seq == last_seq or (last_seq < 0 and self.latest_jpg is None):
                 self._cond.wait(timeout=timeout)
             return self.seq, self.latest_jpg
+
+    def wake_all(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
 
 
 def _start_local_hd_stream_server(hub: _LiveHdFrameHub, port: int) -> ThreadingHTTPServer:
@@ -416,8 +421,10 @@ def _start_local_hd_stream_server(hub: _LiveHdFrameHub, port: int) -> ThreadingH
                 return
 
             if path == "/stream.mjpg":
+                self.close_connection = True
                 self.send_response(200)
                 self._send_cors()
+                self.send_header("Connection", "close")
                 self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
                 self.end_headers()
                 last_seq = -1
@@ -606,7 +613,10 @@ def run_webcam_bridge(
         print("\n[bridge] Stopped by user.")
     finally:
         stop_evt.set()
+        hub.wake_all()
+        pusher_thread.join(timeout=2.0)
         hd_server.shutdown()
+        hd_server.server_close()
         cap.release()
         print(f"[bridge] Session ended ({hub.seq} HD frames captured, {sent_counter[0]} sent to Arduino UNO Q).")
 

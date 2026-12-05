@@ -7,7 +7,7 @@ struct EventsView: View {
     @State private var filter: Incident.Kind? = nil
 
     private var shown: [Incident] {
-        store.incidents.filter { filter == nil || $0.kind == filter }
+        store.displayedIncidents.filter { filter == nil || $0.kind == filter }
     }
 
     var body: some View {
@@ -18,7 +18,7 @@ struct EventsView: View {
                                selection: $filter)
                         .padding(.bottom, 6)
 
-                    if store.link == .connecting {
+                    if store.link == .connecting && !store.isSampleMode {
                         ForEach(0..<4, id: \.self) { _ in IncidentRowSkeleton() }
                     } else if shown.isEmpty {
                         ContentUnavailableView("No events here yet", systemImage: "flame",
@@ -40,7 +40,7 @@ struct EventsView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
                 .animation(.spring(duration: 0.35, bounce: 0.15), value: filter)
-                .animation(.spring(duration: 0.4, bounce: 0.15), value: store.incidents.map(\.id))
+                .animation(.spring(duration: 0.4, bounce: 0.15), value: store.displayedIncidents.map(\.id))
                 .animation(.easeOut(duration: 0.3), value: store.link)
             }
             .pyroScreen("Events")
@@ -137,10 +137,17 @@ struct PairingView: View {
     @State private var code = ""
 
     private var canConnect: Bool {
-        let h = host.trimmingCharacters(in: .whitespaces)
+        let h = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !h.isEmpty else { return false }
-        let looksLikeUnoQ = h.hasPrefix("http") || h.hasSuffix(":7000") || h.contains("q.local") || h.contains(".trycloudflare.com")
-        return looksLikeUnoQ || code.trimmingCharacters(in: .whitespaces).count >= 4
+        let lower = h.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let looksLikeUnoQ = lower.hasPrefix("http://")
+            || lower.hasPrefix("https://")
+            || lower.hasSuffix(":7000")
+            || lower.contains("q.local")
+            || lower.contains(".trycloudflare.com")
+            || lower.contains(".lhr.life")
+            || lower.contains(".serveousercontent.com")
+        return looksLikeUnoQ || code.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
     }
 
     var body: some View {

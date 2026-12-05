@@ -402,7 +402,10 @@ class UnoQBridge:
         if mtype == "command":
             cmd = str(msg.get("cmd", "")).lower()
             if cmd == "estop":
-                await self.trigger_estop(str(msg.get("reason", "Operator manual E-stop")))
+                if msg.get("engaged") is False:
+                    await self.clear_estop()
+                else:
+                    await self.trigger_estop(str(msg.get("reason", "Operator manual E-stop")))
                 return
             if cmd == "clear_estop":
                 await self.clear_estop()
@@ -448,11 +451,14 @@ class UnoQBridge:
                     await self.emit_telemetry()
             elif cmd == "drive":
                 self._write_serial(msg)
-                thr = float(msg.get("throttle", 0.0))
-                st = float(msg.get("steer", 0.0))
-                lim = float(msg.get("speedLimit", 0.65))
-                self.telemetry["motorLeftPct"] = int(max(-1, min(1, (thr + st * 0.7) * lim)) * 100)
-                self.telemetry["motorRightPct"] = int(max(-1, min(1, (thr - st * 0.7) * lim)) * 100)
+                thr = max(-1.0, min(1.0, float(msg.get("throttle", 0.0))))
+                st = max(-1.0, min(1.0, float(msg.get("steer", 0.0))))
+                lim = max(0.2, min(1.0, float(msg.get("speedLimit", 0.65))))
+                raw_l = thr + st * 0.7
+                raw_r = thr - st * 0.7
+                peak = max(1.0, abs(raw_l), abs(raw_r))
+                self.telemetry["motorLeftPct"] = int(round((raw_l / peak) * lim * 100))
+                self.telemetry["motorRightPct"] = int(round((raw_r / peak) * lim * 100))
             else:
                 self._write_serial(msg)
             return

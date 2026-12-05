@@ -63,35 +63,41 @@ export function ZeroLagCamera({
 
     const connect = () => {
       if (cancelled) return;
+      let sock: WebSocket;
       try {
-        ws = new WebSocket(wsUrl);
-        ws.binaryType = "blob";
+        sock = new WebSocket(wsUrl);
+        sock.binaryType = "blob";
+        ws = sock;
       } catch {
+        setLiveBadge(null);
         setFailedWsUrl(key);
         return;
       }
 
-      // If a tunnel proxy stalls or blocks WebSocket upgrade, fall back to live MJPEG within 1.5s!
+      // If a tunnel proxy stalls or blocks WebSocket upgrade, fall back to live MJPEG within 3.5s
       if (firstFrameTimer) window.clearTimeout(firstFrameTimer);
       firstFrameTimer = window.setTimeout(() => {
-        if (!cancelled && !gotFirstFrame) {
+        if (!cancelled && ws === sock && !gotFirstFrame) {
           try {
-            ws?.close();
+            sock.close();
           } catch {
             // ignore
           }
+          setLiveBadge(null);
           setFailedWsUrl(key);
           onStatsRef.current?.({ fps: 0, rttMs: 0, transport: "mjpeg" });
         }
-      }, 1500);
+      }, 3500);
 
-      ws.onopen = () => {
+      sock.onopen = () => {
+        if (cancelled || ws !== sock) return;
         failCount = 0;
         lastAckSent = performance.now();
       };
 
-      ws.onmessage = (ev) => {
-        if (cancelled) return;
+      sock.onmessage = (ev) => {
+        if (cancelled || ws !== sock) return;
+        if (!(ev.data instanceof Blob) && !(ev.data instanceof ArrayBuffer)) return;
         if (!gotFirstFrame) {
           gotFirstFrame = true;
           if (firstFrameTimer) {
@@ -106,7 +112,7 @@ export function ZeroLagCamera({
         // Immediately request next freshest frame once decoded (strictly <=2 frames in flight = 0 bufferbloat!)
         void createImageBitmap(blob)
           .then((bmp) => {
-            if (cancelled) {
+            if (cancelled || ws !== sock) {
               bmp.close();
               return;
             }
@@ -123,9 +129,9 @@ export function ZeroLagCamera({
             }
             bmp.close();
 
-            if (ws && ws.readyState === WebSocket.OPEN) {
+            if (ws === sock && sock.readyState === WebSocket.OPEN) {
               lastAckSent = performance.now();
-              ws.send("n");
+              sock.send("n");
             }
 
             const tNow = performance.now();
@@ -141,19 +147,27 @@ export function ZeroLagCamera({
             }
           })
           .catch(() => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
+            if (!cancelled && ws === sock && sock.readyState === WebSocket.OPEN) {
               lastAckSent = performance.now();
-              ws.send("n");
+              sock.send("n");
             }
           });
       };
 
-      ws.onerror = () => {
-        ws?.close();
+      sock.onerror = () => {
+        if (ws === sock) {
+          try {
+            sock.close();
+          } catch {
+            // ignore
+          }
+        }
       };
 
-      ws.onclose = () => {
-        if (cancelled) return;
+      sock.onclose = () => {
+        if (cancelled || ws !== sock) return;
+        ws = null;
+        setLiveBadge(null);
         failCount += 1;
         if (failCount >= 2) {
           setFailedWsUrl(key);
@@ -170,11 +184,14 @@ export function ZeroLagCamera({
       cancelled = true;
       if (retryTimer) window.clearTimeout(retryTimer);
       if (firstFrameTimer) window.clearTimeout(firstFrameTimer);
+      const sock = ws;
+      ws = null;
       try {
-        ws?.close();
+        sock?.close();
       } catch {
         // ignore
       }
+      setLiveBadge(null);
     };
   }, [baseUrl, canUseWs, streamNonce, wsUrl]);
 

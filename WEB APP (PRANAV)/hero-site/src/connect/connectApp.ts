@@ -1744,11 +1744,16 @@ function initConnectConsole(): void {
       if (type === "command_ack") {
         const cmd = String(msg.cmd || "").toLowerCase();
         if (cmd === "estop") {
+          const isExplicitClear = msg.engaged === false || msg.manualStop === false;
           if (msg.ok === true || msg.delivered === true || msg.manualStop === true) {
             clearPendingEstop();
             applyManualStopUI(
-              true,
-              typeof msg.reason === "string" ? msg.reason : "Operator emergency stop",
+              !isExplicitClear,
+              !isExplicitClear
+                ? typeof msg.reason === "string"
+                  ? msg.reason
+                  : "Operator emergency stop"
+                : null,
             );
           } else if (!serialConnected) {
             failEstopDelivery();

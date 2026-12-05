@@ -30,7 +30,7 @@ export function ProductFrame() {
           <div className="mt-auto flex items-center gap-2 rounded-xl border border-line px-3 py-2">
             <Plus className="size-4 text-ink-3" />
             <span className="flex-1 text-[13px] text-ink-3">Ask Pyro anything…</span>
-            <span className="grid size-6 place-items-center rounded-full bg-ink text-white"><ArrowUp className="size-3.5" /></span>
+            <span className="grid size-6 place-items-center rounded-full bg-ink text-on-ink"><ArrowUp className="size-3.5" /></span>
           </div>
         </div>
         <div className="p-5">

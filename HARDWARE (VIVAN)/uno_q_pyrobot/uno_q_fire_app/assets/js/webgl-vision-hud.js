@@ -254,6 +254,7 @@ export function initVisionHud({
   let wsReconnectTimer = null;
   let wsFailCount = 0;
   let wsStartedAt = performance.now();
+  let lastWsFrameTs = performance.now();
   let wsDeliveredCurrentConn = false;
   let wsPendingAck = false;
   let pendingRevokeObjectUrl = null;
@@ -479,12 +480,20 @@ export function initVisionHud({
       const prevUrl = activeObjectUrl;
       activeObjectUrl = nextUrl;
 
+      // If a prior frame was superseded before onload fired, return its credit so server never stalls
+      if (wsPendingAck && wsCamera === ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send("n");
+        } catch (_) {}
+      }
+
       revokePendingObjectUrl();
       if (prevUrl) {
         pendingRevokeObjectUrl = prevUrl;
       }
 
       wsPendingAck = true;
+      lastWsFrameTs = performance.now();
       imgEl.src = nextUrl;
     };
 
@@ -732,7 +741,12 @@ export function initVisionHud({
       const hasLiveFrames = lastSeenFrameCount > 0;
 
       if (transportMode === "ws") {
-        if (hasLiveFrames && !wsDeliveredCurrentConn && now - wsStartedAt > 4500) {
+        const wsSilentStall =
+          hasLiveFrames &&
+          now - lastFrameCountAdvanceTs < 4500 &&
+          wsDeliveredCurrentConn &&
+          now - lastWsFrameTs > 5000;
+        if ((hasLiveFrames && !wsDeliveredCurrentConn && now - wsStartedAt > 4500) || wsSilentStall) {
           if (wsCamera) {
             try {
               wsCamera.close();
@@ -2162,6 +2176,11 @@ export function initVisionHud({
 
     mode = normalized;
     syncModeButtonsUI();
+
+    const videoWrap = imgEl?.closest?.(".video-wrap") || canvasEl?.closest?.(".video-wrap");
+    if (videoWrap) {
+      videoWrap.dataset.hudMode = mode;
+    }
 
     if (canvasEl) {
       if (mode === "raw") {

@@ -269,10 +269,12 @@ function getModelHint(name, role) {
 }
 
 function normalizeRole(model) {
+  const low = String(model.name || "").toLowerCase();
+  if (model.role === "policy" || low.includes("policy") || low.includes("nav_policy")) return "policy";
   if (model.role === "verifier" || isVerifierFilename(model.name)) return "verifier";
   if (model.active_obstacle && !model.active_fire) return "obstacle";
   if (model.active_fire && !model.active_obstacle) return "fire";
-  if (model.role === "obstacle" || String(model.name || "").toLowerCase().includes("obstacle")) {
+  if (model.role === "obstacle" || low.includes("obstacle")) {
     return "obstacle";
   }
   return "fire";
@@ -282,7 +284,8 @@ function roleSortOrder(role) {
   if (role === "fire") return 0;
   if (role === "obstacle") return 1;
   if (role === "verifier") return 2;
-  return 3;
+  if (role === "policy") return 3;
+  return 4;
 }
 
 function normalizeModels(models, activeVerifierName = null) {
@@ -298,6 +301,7 @@ function normalizeModels(models, activeVerifierName = null) {
         (Boolean(m.active_verifier) ||
           Boolean(m.active) ||
           (Boolean(activeVerifierName) && m.name === activeVerifierName));
+      const active_policy = role === "policy" && (Boolean(m.active_policy) || Boolean(m.active));
       return {
         name: m.name,
         role,
@@ -305,6 +309,7 @@ function normalizeModels(models, activeVerifierName = null) {
         active_fire,
         active_obstacle,
         active_verifier,
+        active_policy,
       };
     })
     .sort((a, b) => {
@@ -551,7 +556,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     if (!force && document.activeElement === sel) return;
     if (!force && sig === lastFireSelectKey) return;
 
-    const fireOpts = models.filter((m) => m.role !== "verifier" && (m.role === "fire" || m.active_fire));
+    const fireOpts = models.filter((m) => m.role !== "verifier" && m.role !== "policy" && (m.role === "fire" || m.active_fire));
     const active = fireOpts.find((m) => m.active_fire)?.name || "";
     renderSelectOptions(sel, fireOpts, "No fire .onnx model loaded yet", active);
     lastFireSelectKey = sig;
@@ -563,7 +568,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     if (!force && document.activeElement === sel) return;
     if (!force && sig === lastObsSelectKey) return;
 
-    const obsOpts = models.filter((m) => m.role !== "verifier" && (m.role === "obstacle" || m.active_obstacle));
+    const obsOpts = models.filter((m) => m.role !== "verifier" && m.role !== "policy" && (m.role === "obstacle" || m.active_obstacle));
     const active = obsOpts.find((m) => m.active_obstacle)?.name || "";
     renderSelectOptions(sel, obsOpts, "None (fire model only)", active);
     lastObsSelectKey = sig;
@@ -590,7 +595,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     }
 
     for (const m of models) {
-      const isActive = m.active_fire || m.active_obstacle || m.active_verifier;
+      const isActive = m.active_fire || m.active_obstacle || m.active_verifier || m.active_policy;
       const isLoading = switchingModelName === m.name;
       const hint = getModelHint(m.name, m.role);
 
@@ -641,7 +646,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
         activePill.className = "model-active-pill";
         activePill.textContent = "ACTIVE";
         actions.appendChild(activePill);
-      } else if (m.role === "verifier") {
+      } else if (m.role === "verifier" || m.role === "policy") {
         const standbyPill = document.createElement("span");
         standbyPill.className = "model-standby-pill";
         standbyPill.textContent = "STANDBY";

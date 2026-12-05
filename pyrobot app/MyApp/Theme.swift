@@ -288,6 +288,9 @@ struct StepPicker<Value: Hashable>: View {
                     Text(option.label)
                         .font(.subheadline.weight(on ? .semibold : .medium))
                         .foregroundStyle(on ? Color.night : Color.ink2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 4)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .background {
                             if on {

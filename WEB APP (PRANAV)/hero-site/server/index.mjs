@@ -31,9 +31,9 @@ const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const VALID_ALERT_LEVELS = new Set(["fire", "deploy", "clear", "estop", "info"]);
 
-function clamp(n, min, max) {
+function clamp(n, min, max, fallback = min) {
   const num = Number(n);
-  if (!Number.isFinite(num)) return min;
+  if (!Number.isFinite(num)) return Math.max(min, Math.min(max, fallback));
   return Math.max(min, Math.min(max, num));
 }
 
@@ -319,12 +319,26 @@ export function createPyroBackend(options = {}) {
   }
 
   function appendAlert(input = {}) {
-    const rawLevel = sanitizeString(String(input.level || "info"), 24).toLowerCase();
-    const level = VALID_ALERT_LEVELS.has(rawLevel) ? rawLevel : "info";
-    const code = sanitizeString(String(input.code || ""), 48) || undefined;
+    const src = input && typeof input === "object" ? input : {};
+    const code = sanitizeString(String(src.code || src.event || (typeof src.alert === "string" ? src.alert : "") || ""), 48) || undefined;
+    const rawLevel = sanitizeString(String(src.level || src.severity || ""), 24).toLowerCase();
+    let level;
+    if (VALID_ALERT_LEVELS.has(rawLevel)) {
+      level = rawLevel;
+    } else if (code && /(estop|emergency_stop|manual_stop)/i.test(code)) {
+      level = "estop";
+    } else if (code && /(deploy)/i.test(code)) {
+      level = "deploy";
+    } else if (code && /(smother|clear|extinguish)/i.test(code)) {
+      level = "clear";
+    } else if (rawLevel === "critical" || rawLevel === "danger" || rawLevel === "warning" || rawLevel === "warn" || (code && /fire/i.test(code))) {
+      level = "fire";
+    } else {
+      level = "info";
+    }
     const timestamp =
-      typeof input.timestamp === "string" && input.timestamp.trim()
-        ? sanitizeString(input.timestamp, 48)
+      typeof src.timestamp === "string" && src.timestamp.trim()
+        ? sanitizeString(src.timestamp, 48)
         : nowIso();
 
     if (code === "estop_engaged" || code === "estop_cleared") {
@@ -339,22 +353,26 @@ export function createPyroBackend(options = {}) {
     }
 
     const rawConf =
-      typeof input.confidence === "number" && Number.isFinite(input.confidence)
-        ? Math.round(clamp(input.confidence, 0, 100) * 10) / 10
+      typeof src.confidence === "number" && Number.isFinite(src.confidence)
+        ? Math.round(clamp(src.confidence, 0, 100) * 10) / 10
         : state.telemetry.confidence;
 
+    const fallbackTitle = code
+      ? code.replace(/[_-]+/g, " ").replace(/^\w/, (ch) => ch.toUpperCase())
+      : "Pyro alert";
+
     const alert = {
-      id: sanitizeString(String(input.id || ""), 64) || crypto.randomUUID(),
+      id: sanitizeString(String(src.id || ""), 64) || crypto.randomUUID(),
       ...(code ? { code } : {}),
       level,
-      title: sanitizeString(String(input.title || "Pyro alert"), 160) || "Pyro alert",
-      detail: sanitizeString(String(input.detail || ""), 500),
+      title: sanitizeString(String(src.title || fallbackTitle), 160) || "Pyro alert",
+      detail: sanitizeString(String(src.detail || src.message || ""), 500),
       fireDetected:
-        typeof input.fireDetected === "boolean"
-          ? input.fireDetected
-          : Boolean(state.telemetry.fireActive),
+        typeof src.fireDetected === "boolean"
+          ? src.fireDetected
+          : level === "fire" || Boolean(state.telemetry.fireActive),
       confidence: rawConf,
-      autonomous: Boolean(input.autonomous),
+      autonomous: Boolean(src.autonomous || (code && /auto/i.test(code))),
       timestamp,
     };
 
@@ -680,21 +698,21 @@ export function createPyroBackend(options = {}) {
       t.standoffCm = Math.round(clamp(raw.standoffCm ?? raw.standoff_cm, 5, 400));
     }
     if (typeof raw.xOffsetCm === "number" || typeof raw.x_offset_cm === "number") {
-      t.xOffsetCm = Math.round(clamp(raw.xOffsetCm ?? raw.x_offset_cm, -200, 200) * 10) / 10;
+      t.xOffsetCm = Math.round(clamp(raw.xOffsetCm ?? raw.x_offset_cm, -200, 200, 0) * 10) / 10;
     }
     if (typeof raw.deployProgress === "number" || typeof raw.deploy_progress === "number") {
       t.deployProgress =
-        Math.round(clamp(raw.deployProgress ?? raw.deploy_progress, 0, 1) * 1000) / 1000;
+        Math.round(clamp(raw.deployProgress ?? raw.deploy_progress, 0, 1, 0) * 1000) / 1000;
     }
     if (typeof raw.ledBarOn === "boolean" || typeof raw.led_bar_on === "boolean") {
       t.ledBarOn = Boolean(raw.ledBarOn ?? raw.led_bar_on);
       state.actuators.ledBarOn = t.ledBarOn;
     }
     if (typeof raw.throttle === "number") {
-      t.throttle = Math.round(clamp(raw.throttle, -1, 1) * 1000) / 1000;
+      t.throttle = Math.round(clamp(raw.throttle, -1, 1, 0) * 1000) / 1000;
     }
     if (typeof raw.steer === "number") {
-      t.steer = Math.round(clamp(raw.steer, -1, 1) * 1000) / 1000;
+      t.steer = Math.round(clamp(raw.steer, -1, 1, 0) * 1000) / 1000;
     }
     if (typeof raw.inferenceMs === "number" || typeof raw.inference_ms === "number") {
       t.inferenceMs = Math.round(clamp(raw.inferenceMs ?? raw.inference_ms, 1, 2000) * 10) / 10;
@@ -709,10 +727,10 @@ export function createPyroBackend(options = {}) {
       t.wifiRssi = Math.round(clamp(raw.wifiRssi ?? raw.wifi_rssi, -100, -10));
     }
     if (typeof raw.motorLeftPct === "number" || typeof raw.motor_l === "number") {
-      t.motorLeftPct = Math.round(clamp(raw.motorLeftPct ?? raw.motor_l, -100, 100));
+      t.motorLeftPct = Math.round(clamp(raw.motorLeftPct ?? raw.motor_l, -100, 100, 0));
     }
     if (typeof raw.motorRightPct === "number" || typeof raw.motor_r === "number") {
-      t.motorRightPct = Math.round(clamp(raw.motorRightPct ?? raw.motor_r, -100, 100));
+      t.motorRightPct = Math.round(clamp(raw.motorRightPct ?? raw.motor_r, -100, 100, 0));
     }
     if (typeof raw.armAngleDeg === "number" || typeof raw.arm_angle === "number") {
       t.armAngleDeg = Math.round(clamp(raw.armAngleDeg ?? raw.arm_angle, 0, 180));
@@ -888,10 +906,10 @@ export function createPyroBackend(options = {}) {
     if (cmd === "drive") {
       const speedLimit =
         payload.speedLimit !== undefined
-          ? clamp(payload.speedLimit, 0.2, 1.0)
+          ? clamp(payload.speedLimit, 0.2, 1.0, state.drive.speedLimit)
           : state.drive.speedLimit;
-      const throttle = clamp(payload.throttle ?? 0, -1, 1);
-      const steer = clamp(payload.steer ?? 0, -1, 1);
+      const throttle = clamp(payload.throttle ?? 0, -1, 1, 0);
+      const steer = clamp(payload.steer ?? 0, -1, 1, 0);
       state.drive.speedLimit = speedLimit;
       state.drive.throttle = throttle;
       state.drive.steer = steer;
@@ -1102,7 +1120,15 @@ export function createPyroBackend(options = {}) {
       if (simulator) {
         await stopSimulator();
       }
-      const wsUrl = `ws://${host}:${actualPort}/ws?role=rover&sim=1&name=PyroBot%204WD%20Sim%20(UNO%20Q)`;
+      const connectHost =
+        host === "0.0.0.0"
+          ? "127.0.0.1"
+          : host === "::" || host === "[::]"
+            ? "[::1]"
+            : host.includes(":") && !host.startsWith("[")
+              ? `[${host}]`
+              : host;
+      const wsUrl = `ws://${connectHost}:${actualPort}/ws?role=rover&sim=1&name=PyroBot%204WD%20Sim%20(UNO%20Q)`;
       const sim = createRoverSimulator({ wsUrl, pairingCode });
       simulator = sim;
       state.simulationRunning = true;
@@ -1419,7 +1445,7 @@ export function createPyroBackend(options = {}) {
         }
       }
       activeRover = ws;
-      const isSimConn = parsedUrl.searchParams.get("sim") === "1" || Boolean(simulator);
+      const isSimConn = parsedUrl.searchParams.get("sim") === "1";
       state.roverConnected = true;
       state.roverInfo = {
         name: sanitizeString(parsedUrl.searchParams.get("name") || "PyroBot 4WD (UNO Q)", 80),
@@ -1472,7 +1498,7 @@ export function createPyroBackend(options = {}) {
         }
 
         if (msg.type === "alert") {
-          appendAlert(msg.alert || msg);
+          appendAlert(msg.alert && typeof msg.alert === "object" ? msg.alert : msg);
           return;
         }
 
@@ -1557,7 +1583,8 @@ export function createPyroBackend(options = {}) {
       }
       if (msg.type === "command") {
         const result = handleOperatorCommand(msg, { fromWs: true });
-        safeSendJson(ws, { type: "command_ack", cmd: msg.cmd, ...result });
+        const ackCmd = sanitizeString(String(msg.cmd ?? result.cmd ?? ""), 48).toLowerCase();
+        safeSendJson(ws, { type: "command_ack", ...result, cmd: ackCmd });
         return;
       }
       if (msg.type === "ai_message" && typeof msg.text === "string") {

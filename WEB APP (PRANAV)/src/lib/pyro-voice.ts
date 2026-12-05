@@ -186,7 +186,9 @@ export function pyroSpeak(text: string, lang: string = "en", override?: { voiceU
   const voices = state.voices.length ? state.voices : synth.getVoices();
   const voice = (override?.voiceURI && voices.find((v) => v.voiceURI === override.voiceURI)) || pickVoice(l);
   const { rate, pitch, volume } = { ...state.prefs, ...override };
-  const parts = chunks(forSpeech(text));
+  const clean = forSpeech(text);
+  if (!clean) return;
+  const parts = chunks(clean);
   parts.forEach((part, i) => {
     const u = new SpeechSynthesisUtterance(part);
     if (voice) u.voice = voice;
@@ -209,7 +211,13 @@ export function pyroSpeak(text: string, lang: string = "en", override?: { voiceU
       emit();
     };
     u.onend = done;
-    u.onerror = done;
+    u.onerror = () => {
+      if (my !== token) return;
+      if (i === parts.length - 1 || (!synth.speaking && !synth.pending)) {
+        state = { ...state, speaking: false };
+        emit();
+      }
+    };
     synth.speak(u);
   });
 }

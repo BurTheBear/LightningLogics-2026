@@ -1946,7 +1946,7 @@ describe("PyroBot architectural & semantic invariants", () => {
         return;
       }
       const noQuery = ref.split(/[?#]/)[0];
-      if (!noQuery) return;
+      if (!noQuery || noQuery === "/dashboard") return;
 
       const cleanRel = noQuery.replace(/^\.?\//, "");
       const resolvedPath =
@@ -2496,7 +2496,7 @@ describe("PyroBot architectural & semantic invariants", () => {
 
   it("29. src/scene/environment.ts keeps studio reflector mobile-skipped and flameLightSlot LOD-0 safe", () => {
     const stripTsComments = (src: string): string =>
-      src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+      src.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 
     const envSrc = stripTsComments(readUtf8(ENVIRONMENT_TS_PATH));
 
@@ -3069,35 +3069,35 @@ describe("PyroBot architectural & semantic invariants", () => {
       '#hud-top must carry data-chapter="meet-pyro" in initial HTML so the quiet bordered surface nav CTA renders on Frame 0 before JS runs',
     );
 
-    // 35b. nav-hero.css styles #hud-top Hero [data-chapter="meet-pyro"] #btn-toggle-command as a quiet bordered surface pill
+    // 35b. nav-hero.css styles #hud-top[data-chapter] #nav-dashboard-cta as the brand cantaloupe Dashboard pill
     const navHeroCss = stripCssComments(readUtf8(NAV_HERO_CSS_PATH));
     const navRules = extractCssRuleBlocks(navHeroCss);
     const heroNavCtaBaseRules = navRules.filter(
       (rule) =>
         /#hud-top\b/.test(rule.selector) &&
-        /\[data-chapter=["']meet-pyro["']\]/.test(rule.selector) &&
-        /#btn-toggle-command\b/.test(rule.selector) &&
+        /\[data-chapter\b[^\]]*\]/.test(rule.selector) &&
+        /#nav-dashboard-cta\b/.test(rule.selector) &&
         !/:(?:hover|active|focus|before|after)\b/.test(rule.selector),
     );
     assert.ok(
       heroNavCtaBaseRules.length >= 1,
-      'src/styles/nav-hero.css must define a base rule styling #hud-top[data-chapter="meet-pyro"] #btn-toggle-command',
+      'src/styles/nav-hero.css must define a base rule styling #hud-top[data-chapter] #nav-dashboard-cta',
     );
     const heroNavCtaBody = heroNavCtaBaseRules.map((r) => r.body).join("\n");
     assert.match(
       heroNavCtaBody,
-      /\bbackground(?:-color)?\s*:\s*[^;]*var\(\s*--surface\b/i,
-      "Hero nav CTA rule must use a dark --surface background (never bright solid white duplicating the centered Hero CTA)",
+      /\bbackground(?:-color)?\s*:\s*#fc734d\b/i,
+      "Dashboard nav CTA rule must use the brand cantaloupe #fc734d background",
     );
     assert.match(
       heroNavCtaBody,
-      /\bborder(?:-color)?\s*:\s*[^;]*var\(\s*--line/i,
-      "Hero nav CTA rule must apply a subtle bordered token (--line / --line-strong)",
+      /\bborder(?:-color)?\s*:\s*#fc734d\b/i,
+      "Dashboard nav CTA rule must use matching #fc734d border",
     );
     assert.match(
       heroNavCtaBody,
-      /\bcolor\s*:\s*var\(\s*--ink\s*\)/i,
-      "Hero nav CTA rule must render light --ink text on the quiet surface pill",
+      /\bcolor\s*:\s*#02070a\b/i,
+      "Dashboard nav CTA rule must render dark #02070a text on the cantaloupe pill",
     );
 
     // 35c. #shortcuts-modal documents all active AI Action Film shortcuts (Space/K, ←/→, 1–3, S, M, F)
@@ -4011,18 +4011,16 @@ describe("PyroBot architectural & semantic invariants", () => {
     }
   });
 
-  it("45. Header nav exposes all 6 items including #nav-talk-pyro (href='./talk.html'), #mobile-nav-talk-pyro lives in #mobile-nav-sheet, and connect.html links to ./talk.html", () => {
+  it("45. Header nav exposes the 4 canonical chapters + #nav-dashboard-cta (href='/dashboard'), footer links to ./connect.html and ./talk.html, and connect.html links to ./talk.html", () => {
     const html = stripHtmlComments(readUtf8(INDEX_HTML_PATH));
     const expectedNavLabels = [
       "What it is",
       "How it's built",
       "In action",
       "Why it matters",
-      "Connect your Pyro",
-      "Talk to Pyro",
     ] as const;
 
-    // 45a. Desktop .chapter-nav inside #hud-top exposes all 6 navigation items including #nav-talk-pyro -> ./talk.html
+    // 45a. Desktop .chapter-nav inside #hud-top exposes the 4 canonical chapter links + #nav-dashboard-cta
     const hudTopHtml = extractElementById(html, "hud-top");
     const chapterNavs = extractElementsByClass(hudTopHtml, "chapter-nav");
     assert.equal(chapterNavs.length, 1, "Expected a single .chapter-nav inside #hud-top in index.html");
@@ -4031,8 +4029,8 @@ describe("PyroBot architectural & semantic invariants", () => {
     const navItemMatches = chapterNavHtml.match(/<(?:button|a)\b[^>]*>[\s\S]*?<\/(?:button|a)>/gi) ?? [];
     assert.equal(
       navItemMatches.length,
-      6,
-      `Expected 6 header nav items in .chapter-nav, found ${navItemMatches.length}`,
+      4,
+      `Expected 4 header nav items in .chapter-nav, found ${navItemMatches.length}`,
     );
     const navLabels = navItemMatches.map((item) =>
       stripTags(item).replace(/[\u2019\u2018]|&rsquo;/gi, "'"),
@@ -4040,23 +4038,28 @@ describe("PyroBot architectural & semantic invariants", () => {
     assert.deepEqual(
       navLabels,
       [...expectedNavLabels],
-      `Expected .chapter-nav items to match the 6 canonical labels, got ${JSON.stringify(navLabels)}`,
+      `Expected .chapter-nav items to match the 4 canonical labels, got ${JSON.stringify(navLabels)}`,
     );
 
-    const navTalkEl = extractElementById(chapterNavHtml, "nav-talk-pyro");
+    const dashboardCtaEl = extractElementById(hudTopHtml, "nav-dashboard-cta");
     assert.match(
-      navTalkEl,
-      /^<a\b[^>]*\bhref=["']\.\/talk\.html["'][^>]*>/i,
-      'index.html #nav-talk-pyro must be an <a> link with href="./talk.html"',
+      dashboardCtaEl,
+      /^<a\b[^>]*\bhref=["']\/dashboard["'][^>]*>/i,
+      'index.html #nav-dashboard-cta must be an <a> link with href="/dashboard"',
     );
 
-    // 45b. Mobile #mobile-nav-sheet includes #mobile-nav-talk-pyro linking to ./talk.html
-    const mobileNavSheetHtml = extractElementById(html, "mobile-nav-sheet");
-    const mobileTalkEl = extractElementById(mobileNavSheetHtml, "mobile-nav-talk-pyro");
+    // 45b. Footer exposes links to ./connect.html (#nav-connect-pyro) and ./talk.html
+    const footerHtml = extractElementById(html, "site-footer");
+    const footerConnectEl = extractElementById(footerHtml, "nav-connect-pyro");
     assert.match(
-      mobileTalkEl,
-      /^<a\b[^>]*\bhref=["']\.\/talk\.html["'][^>]*>/i,
-      'index.html #mobile-nav-talk-pyro inside #mobile-nav-sheet must link to href="./talk.html"',
+      footerConnectEl,
+      /^<a\b[^>]*\bhref=["']\.\/connect\.html["'][^>]*>/i,
+      'index.html footer #nav-connect-pyro must link to href="./connect.html"',
+    );
+    assert.match(
+      footerHtml,
+      /<a\b[^>]*\bhref=["']\.\/talk\.html["'][^>]*>/i,
+      'index.html footer must include an <a href="./talk.html"> link',
     );
 
     // 45c. connect.html links to ./talk.html

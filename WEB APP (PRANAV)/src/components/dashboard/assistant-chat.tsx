@@ -161,7 +161,9 @@ function buildLiveOperatorContext(user: DemoUser, live: Incident[]): string {
   const who =
     user.role === "Supervisor"
       ? `Operator: ${user.name} (Supervisor — can clear E-STOP and adjust robot settings).`
-      : `Operator: ${user.name} (Chef at ${stationName(user.station)} — keep answers concise).`;
+      : user.role === "Guest"
+        ? "Operator: Guest (viewing the PyroBot dashboard — only a supervisor can clear E-STOP or change robot settings)."
+        : `Operator: ${user.name} (Chef at ${stationName(user.station)} — keep answers concise).`;
   const sessionEvents =
     live.length > 0
       ? live
@@ -399,11 +401,28 @@ export function AssistantChat() {
   const robot = useRobot();
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyRef = useRef<HTMLDivElement>(null);
   const [savedChats, setSavedChats] = useState<SavedChat<Message>[]>([]);
   const [proactive, setProactiveState] = useState(true);
   const [alertActive, setAlertActive] = useState(false);
   const [unoqLive, setUnoqLive] = useState<UnoQLiveSnapshot | null>(null);
   const say = (text: string, l: string = speechLang(lang)) => speak(text, l);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!historyRef.current?.contains(e.target as Node)) setHistoryOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHistoryOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [historyOpen]);
 
   function setProactive(on: boolean) {
     setProactiveState(on);
@@ -418,6 +437,9 @@ export function AssistantChat() {
   useEffect(() => {
     // Read browser storage after mount (the static HTML has no storage).
     const restore = window.setTimeout(() => {
+      window.clearTimeout(timer.current);
+      setThinking(false);
+      setLoadStatus(null);
       setProactiveState(readProactive());
       const chats = loadChats<Message>(user.id);
       setSavedChats(chats);
@@ -480,8 +502,16 @@ export function AssistantChat() {
   const seenUnoQFire = useRef(false);
   useEffect(() => {
     let active = true;
+    let inFlight = false;
     const poll = async () => {
-      const snap = await fetchUnoQSnapshot(750);
+      if (!active || inFlight) return;
+      inFlight = true;
+      let snap: UnoQLiveSnapshot | null = null;
+      try {
+        snap = await fetchUnoQSnapshot(3200);
+      } finally {
+        inFlight = false;
+      }
       if (!active) return;
       setUnoqLive(snap);
       if (!snap) {
@@ -514,7 +544,7 @@ export function AssistantChat() {
       }
     };
     void poll();
-    const id = window.setInterval(poll, 2500);
+    const id = window.setInterval(() => void poll(), 2500);
     return () => {
       active = false;
       window.clearInterval(id);
@@ -585,7 +615,7 @@ export function AssistantChat() {
                 report: buildOwnerReport(
                   lang,
                   isSample ? [...getLiveIncidents(), ...demoIncidents] : getLiveIncidents(),
-                  robot.telemetry.batteryPct ?? (isSample ? demoRobot.battery : 0),
+                  robot.telemetry.batteryPct ?? (isSample ? demoRobot.battery : null),
                 ),
                 lang,
               }
@@ -642,7 +672,9 @@ export function AssistantChat() {
     setThinking(true);
     if (isSample && scriptId && scriptId !== "kitchen-clear") {
       // Sample mode scripted reply (only enabled when user switches to Sample mode)
+      const gen = chatGen.current;
       timer.current = window.setTimeout(() => {
+        if (gen !== chatGen.current) return;
         setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: sampleScript[scriptId].reply, demo: true }]);
         setThinking(false);
         if (spoken || speakAllEnabled()) say(sampleScript[scriptId].reply.paragraphs[0], "en-US");
@@ -676,7 +708,7 @@ export function AssistantChat() {
       safety = hit !== null;
 
       if (!safety) {
-        const unoq = await fetchUnoQSnapshot(850);
+        const unoq = await fetchUnoQSnapshot(3500);
         if (current()) setUnoqLive(unoq);
 
         // Direct hardware robot commands from Abhi's chatbot (drive, turn, reverse, pause, deploy/reload blanket, E-STOP)
@@ -936,7 +968,7 @@ export function AssistantChat() {
             )}
           </div>
           {historyOpen && (
-            <div className="obsidian-popover absolute right-5 top-full z-30 mt-2.5 w-[min(390px,92vw)] space-y-4 rounded-2xl p-5">
+            <div ref={historyRef} className="obsidian-popover absolute right-5 top-full z-30 mt-2.5 w-[min(390px,92vw)] space-y-4 rounded-2xl p-5">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-ink-3">{t.recent}</p>
                 {savedChats.length === 0 ? (
@@ -959,8 +991,10 @@ export function AssistantChat() {
                         </button>
                         <button
                           onClick={() => {
+                            const wasCurrent = c.id === chatId.current;
                             deleteChat(user.id, c.id);
                             setSavedChats(loadChats<Message>(user.id));
+                            if (wasCurrent) newChat();
                           }}
                           aria-label={`Delete ${c.title}`}
                           className="press grid size-7 place-items-center rounded-full text-ink-3 hover:bg-white/[0.06] hover:text-ink"

@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var tab: AppTab = .home
     @State private var showSettings = false
     @State private var showPairing = false
+    @State private var pendingPairing = false
     @State private var showIntro = true
 
     var body: some View {
@@ -62,8 +63,13 @@ struct ContentView: View {
                     .zIndex(1)
             }
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsView(showPairing: $showPairing)
+        .sheet(isPresented: $showSettings, onDismiss: {
+            if pendingPairing {
+                pendingPairing = false
+                showPairing = true
+            }
+        }) {
+            SettingsView(showPairing: $pendingPairing)
         }
         .sheet(isPresented: $showPairing) {
             PairingView()

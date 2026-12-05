@@ -216,7 +216,7 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     }
 
     if (dom.btnReload) {
-      dom.btnReload.disabled = pending.has("reload") || deploying;
+      dom.btnReload.disabled = pending.has("reload") || manualStop || deploying;
     }
 
     if (dom.chkMotors) {
@@ -458,6 +458,7 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
             : `${boardShort} Link: online`
       );
       dom.pillBoardLink.classList.toggle("ok", !isOffline);
+      dom.pillBoardLink.classList.toggle("offline", isOffline);
       dom.pillBoardLink.dataset.status = isOffline ? "offline" : isEstop ? "estop" : "online";
       dom.pillBoardLink.title = state.board
         ? `${state.board}${state.timestamp ? ` · ${state.timestamp}` : ""}`
@@ -493,7 +494,10 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
       dom.heroModelName.title = tooltipParts.join(" | ");
     }
 
-    // 3. Movement Guidance Card
+    // 3. Movement Guidance Card & global E-STOP viewport frame
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("estop-active", isEstop);
+    }
     if (dom.moveCard) {
       dom.moveCard.classList.toggle("fire-active", isDangerousFire);
       dom.moveCard.classList.toggle("estop-active", isEstop);

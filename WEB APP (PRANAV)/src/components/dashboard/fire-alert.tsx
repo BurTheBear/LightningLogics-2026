@@ -96,12 +96,16 @@ export function FireAlert({
   const [stage, setStage] = useState<Stage>("alert");
   const [by, setBy] = useState("Pyro");
   const timers = useRef<number[]>([]);
+  const finishedRef = useRef(false);
   const zoneLabel = lang === "es" ? ZONE_ES[zone] ?? zone : zones.find((z) => z.id === zone)?.name ?? zone;
   const t = strings(lang, zoneLabel, by);
 
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
   function finish(outcome: AlertOutcome, name: string) {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
     timers.current.forEach((id) => window.clearTimeout(id));
+    timers.current = [];
     setStage(outcome);
     logLiveFire(zone, outcome, name, CONFIDENCE);
     if (narrate) speak(strings(lang, zoneLabel, name).said[outcome], speechLang(lang));
@@ -109,10 +113,11 @@ export function FireAlert({
   }
 
   function deploy() {
+    if (finishedRef.current) return;
     const name = "Pyro";
     setStage("deploying");
     if (narrate) speak(strings(lang, zoneLabel, name).said.deploying, speechLang(lang));
-    timers.current.push(window.setTimeout(() => setStage("smothering"), 1800));
+    timers.current.push(window.setTimeout(() => !finishedRef.current && setStage("smothering"), 1800));
     timers.current.push(window.setTimeout(() => finish("out", name), 3800));
   }
 
@@ -132,7 +137,7 @@ export function FireAlert({
   const working = stage === "deploying" || stage === "smothering";
 
   return (
-    <BorderBeam active={stage === "alert" || working} size="md" colorVariant="sunset" theme="light" strength={0.9} className="rounded-2xl">
+    <BorderBeam active={stage === "alert" || working} size="md" colorVariant="sunset" theme="dark" strength={0.9} className="rounded-2xl">
       <div className="overflow-hidden rounded-2xl border border-ember/30 bg-surface">
         <div className={cn("grid gap-0", !stacked && "sm:grid-cols-[220px_1fr]")}>
           <div className={cn("relative aspect-video bg-[#101012]", !stacked && "sm:aspect-auto")}>

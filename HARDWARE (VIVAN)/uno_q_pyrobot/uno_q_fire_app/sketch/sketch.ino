@@ -48,20 +48,21 @@ static constexpr int ALERT_DEPLOYING     = 3;
 static constexpr int ALERT_PERSON_HOLD   = 4;
 static constexpr int ALERT_ESTOP         = 5;
 
-volatile bool g_estopLatched = false;
-int g_leftPct                = 0;
-int g_rightPct               = 0;
-int g_armAngleDeg            = 0;
-int g_alertState             = ALERT_CLEAR;
-int g_distanceCm             = -1;
-bool g_servoActive           = false;
+volatile bool g_estopLatched        = false;
+volatile int g_leftPct              = 0;
+volatile int g_rightPct             = 0;
+volatile int g_armAngleDeg          = 0;
+volatile int g_alertState           = ALERT_CLEAR;
+volatile int g_distanceCm           = -1;
+volatile bool g_servoActive         = false;
 
-unsigned long g_lastDriveMs      = 0;
-unsigned long g_servoActiveUntil = 0;
-unsigned long g_lastServoPulseUs = 0;
-unsigned long g_lastBlinkMs      = 0;
-unsigned long g_lastSonicMs      = 0;
-bool g_blinkPhase                = false;
+volatile unsigned long g_lastDriveMs      = 0;
+volatile unsigned long g_servoStartMs     = 0;
+volatile bool g_servoPulseImmediate       = false;
+unsigned long g_lastServoPulseUs          = 0;
+unsigned long g_lastBlinkMs               = 0;
+unsigned long g_lastSonicMs               = 0;
+bool g_blinkPhase                         = false;
 
 static void cutMotorsNow() {
   analogWrite(PIN_MOTOR_PWM_LEFT, 0);
@@ -107,9 +108,9 @@ bool set_drive(int leftPct, int rightPct) {
   if (rightPct > 100) rightPct = 100;
   if (rightPct < -100) rightPct = -100;
 
+  g_lastDriveMs = millis();
   g_leftPct     = leftPct;
   g_rightPct    = rightPct;
-  g_lastDriveMs = millis();
 
   if (leftPct == 0 && rightPct == 0) {
     cutMotorsNow();
@@ -130,11 +131,12 @@ bool set_arm(int angleDeg) {
     return false;
   }
   if (angleDeg < 0) angleDeg = 0;
-  if (angleDeg > 180) angleDeg = 180;
+  if (angleDeg > blocked) angleDeg = blocked;
 
-  g_armAngleDeg      = angleDeg;
-  g_servoActive      = true;
-  g_servoActiveUntil = millis() + SERVO_HOLD_MS;
+  g_armAngleDeg         = angleDeg;
+  g_servoStartMs        = millis();
+  g_servoPulseImmediate = true;
+  g_servoActive         = true;
   return true;
 }
 
@@ -170,7 +172,6 @@ int get_arm_angle() {
 }
 
 int get_battery_mv() {
-  pinMode(PIN_BATTERY_ADC, INPUT);
   long sum = 0;
   for (int i = 0; i < 8; i++) {
     sum += analogRead(PIN_BATTERY_ADC);
@@ -191,6 +192,15 @@ int get_distance_cm() {
 }
 
 static void sampleUltrasonicOnce() {
+  // Bail cleanly if echo line is still HIGH from a prior pulse or wiring fault
+  unsigned long waitLow = micros();
+  while (digitalRead(PIN_SONIC_ECHO) == HIGH) {
+    if (micros() - waitLow > 1000UL) {
+      g_distanceCm = -1;
+      return;
+    }
+  }
+
   // Bounded microsecond echo measurement (max 10 ms = ~170 cm) so Zephyr Bridge never stalls
   digitalWrite(PIN_SONIC_TRIG, LOW);
   delayMicroseconds(2);
@@ -255,18 +265,24 @@ void loop() {
   unsigned long nowMs = millis();
   unsigned long nowUs = micros();
 
-  // 1. 650 ms dead-man motor watchdog
-  if ((g_leftPct != 0 || g_rightPct != 0) && (nowMs - g_lastDriveMs > DEADMAN_WATCHDOG_MS)) {
+  // 1. 650 ms dead-man motor watchdog (unsigned wraparound-safe)
+  unsigned long lastDriveMs = g_lastDriveMs;
+  if ((g_leftPct != 0 || g_rightPct != 0) && (nowMs - lastDriveMs > DEADMAN_WATCHDOG_MS)) {
     cutMotorsNow();
   }
 
   // 2. 50 Hz servo pulse generation while blanket arm is positioning
   if (g_servoActive && !g_estopLatched) {
-    if ((long)(nowMs - g_servoActiveUntil) >= 0) {
+    unsigned long servoStartMs = g_servoStartMs;
+    if (nowMs - servoStartMs >= SERVO_HOLD_MS) {
       cutServoNow();
-    } else if (nowUs - g_lastServoPulseUs >= SERVO_PERIOD_US) {
-      g_lastServoPulseUs = nowUs;
-      unsigned long pulseUs = 500UL + (static_cast<unsigned long>(g_armAngleDeg) * 2000UL) / 180UL;
+    } else if (g_servoPulseImmediate || (nowUs - g_lastServoPulseUs >= SERVO_PERIOD_US)) {
+      g_servoPulseImmediate = false;
+      g_lastServoPulseUs    = nowUs;
+      int angle             = g_armAngleDeg;
+      if (angle < 0) angle = 0;
+      if (angle > blocked) angle = blocked;
+      unsigned long pulseUs = 500UL + (static_cast<unsigned long>(angle) * 2000UL) / 180UL;
       digitalWrite(PIN_BLANKET_SERVO, HIGH);
       delayMicroseconds(pulseUs);
       digitalWrite(PIN_BLANKET_SERVO, LOW);
@@ -308,4 +324,7 @@ void loop() {
         break;
     }
   }
+
+  // Yield 1 ms to Zephyr scheduler so Arduino_RouterBridge RPCs are never starved
+  delay(1);
 }

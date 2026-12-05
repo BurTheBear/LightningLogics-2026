@@ -28,15 +28,28 @@ function subscribe(onChange: () => void) {
     window.removeEventListener(CHANGE_EVENT, onChange);
   };
 }
-const readSaved = () => window.localStorage.getItem(STORAGE_KEY) ?? fallback.id;
-const readServer = () => fallback.id; // static HTML is always built as Dana
+let memoryUserId: string | null = null;
+
+function readSaved() {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) ?? memoryUserId ?? fallback.id;
+  } catch {
+    return memoryUserId ?? fallback.id;
+  }
+}
+const readServer = () => fallback.id; // static HTML is always built as Guest
 
 export function DemoUserProvider({ children }: { children: React.ReactNode }) {
   const userId = useSyncExternalStore(subscribe, readSaved, readServer);
 
   const setUser = useCallback((id: string) => {
     if (!demoUsers.some((u) => u.id === id)) return;
-    window.localStorage.setItem(STORAGE_KEY, id);
+    memoryUserId = id;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, id);
+    } catch {
+      // private mode / blocked storage: still switch in-memory
+    }
     window.dispatchEvent(new Event(CHANGE_EVENT));
   }, []);
 

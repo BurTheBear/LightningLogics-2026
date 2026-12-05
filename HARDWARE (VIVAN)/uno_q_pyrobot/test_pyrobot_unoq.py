@@ -99,6 +99,13 @@ class _MockFastAPIApp:
 
         return _dec
 
+    def websocket(self, path: str, **_: Any):
+        def _dec(fn: Any) -> Any:
+            self.routes[("WS", path)] = fn
+            return fn
+
+        return _dec
+
 
 class _MockWebUI:
     """Clean mock of `arduino.app_bricks.web_ui.WebUI`."""
@@ -145,6 +152,8 @@ class _MockBridge:
         cls.calls.append((fn, args))
         if fn == "get_estop":
             return cls.hardware_estop
+        if fn in ("get_battery_mv", "get_distance_cm"):
+            return -1
         return True
 
 

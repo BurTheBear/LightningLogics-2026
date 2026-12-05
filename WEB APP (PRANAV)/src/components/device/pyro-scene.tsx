@@ -107,7 +107,17 @@ function Robot({
     [],
   );
 
-  // Chassis is 2.1 long (x, front = +x), 1.2 wide (z)
+  useEffect(() => {
+    return () => {
+      shell.dispose();
+      graphite.dispose();
+      rubber.dispose();
+      steel.dispose();
+      glass.dispose();
+      blanket.dispose();
+      ember.dispose();
+    };
+  }, [shell, graphite, rubber, steel, glass, blanket, ember]);
   const wheelSpots: [number, number][] = [
     [0.68, 0.68],
     [0.68, -0.68],
@@ -260,6 +270,13 @@ function PanFire({
     [],
   );
 
+  useEffect(() => {
+    return () => {
+      flameMat.dispose();
+      coreMat.dispose();
+    };
+  }, [flameMat, coreMat]);
+
   useFrame((state) => {
     const t = state.clock.elapsedTime;
     const p = progress?.current ?? 0;
@@ -325,11 +342,12 @@ function PanFire({
 function FitStoryCamera({ look }: { look: [number, number, number] }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const [lx, ly, lz] = look;
   useEffect(() => {
     const aspect = size.width / size.height;
     const k = aspect < 1.4 ? Math.min(3, 1.1 / aspect) : 1;
-    camera.position.set(look[0] + (k > 1 ? 0.3 : 0), 2.3 * Math.sqrt(k), 7.4 * k);
-    camera.lookAt(...look);
-  }, [camera, size, look]);
+    camera.position.set(lx + (k > 1 ? 0.3 : 0), 2.3 * Math.sqrt(k), 7.4 * k);
+    camera.lookAt(lx, ly, lz);
+  }, [camera, size, lx, ly, lz]);
   return null;
 }

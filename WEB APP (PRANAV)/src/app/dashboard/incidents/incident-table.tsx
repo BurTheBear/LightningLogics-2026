@@ -82,12 +82,13 @@ export function IncidentTable() {
   const [checkedOnce, setCheckedOnce] = useState(false);
 
   const myStation = stationName(user.station);
+  const hasSingleStation = user.station !== "all";
   // The filter choice belongs to one user; switching people resets it to their default.
   const [choice, setChoice] = useState<{
     userId: string;
     mine: boolean;
   } | null>(null);
-  const mineOnly = choice?.userId === user.id ? choice.mine : !isSupervisor;
+  const mineOnly = hasSingleStation ? (choice?.userId === user.id ? choice.mine : !isSupervisor) : false;
   const setMineOnly = (mine: boolean) => setChoice({ userId: user.id, mine });
 
   useEffect(() => {
@@ -97,8 +98,12 @@ export function IncidentTable() {
     const poll = async () => {
       if (!active || inFlight) return;
       inFlight = true;
-      const data = await fetchUnoQSnapshot(900);
-      inFlight = false;
+      let data: UnoQLiveSnapshot | null = null;
+      try {
+        data = await fetchUnoQSnapshot(3200);
+      } finally {
+        inFlight = false;
+      }
       if (!active) return;
       setSnap(data);
       setCheckedOnce(true);
@@ -184,7 +189,7 @@ export function IncidentTable() {
   return (
     <>
       <div className="mx-auto mb-4 flex max-w-[1200px] flex-wrap items-center justify-between gap-3">
-        {!isSupervisor ? (
+        {hasSingleStation ? (
           <div
             role="tablist"
             aria-label="Which incidents"
@@ -318,6 +323,12 @@ export function IncidentTable() {
           </table>
         </div>
       )}
+
+      <p className="mx-auto mt-4 max-w-[1200px] text-[13px] text-ink-3">
+        {isSample
+          ? "Sample mode data. Switch to Live UNO Q in the top bar for real Arduino UNO Q hardware events."
+          : "Live mode shows real incidents from this session and live events from your Arduino UNO Q."}
+      </p>
     </>
   );
 }

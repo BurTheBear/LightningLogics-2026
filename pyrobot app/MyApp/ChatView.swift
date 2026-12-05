@@ -13,7 +13,7 @@ struct ChatView: View {
     ]
 
     private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespaces).isEmpty && !store.isPyroTyping
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isPyroTyping
     }
 
     var body: some View {

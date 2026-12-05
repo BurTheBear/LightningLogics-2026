@@ -36,23 +36,25 @@ struct HomeView: View {
 
     // MARK: Hero
 
+    private var showLiveFire: Bool { !store.isSampleMode && store.fireActive }
+
     private var headline: String {
+        if store.isSampleMode { return "Kitchen is clear" }
         if store.manualStop { return "Pyro is stopped" }
         if store.firePhase != .none { return store.firePhase == .blanketDown ? "Blanket is down" : "Fire in the kitchen" }
-        if !store.personClear { return "Hold — person nearby" }
         return "Kitchen is clear"
     }
 
     private var badge: String {
+        if store.isSampleMode { return "Sample" }
         if store.firePhase == .laying { return "Laying blanket" }
         if store.fireActive { return "Fire now" }
-        if store.canControl && !store.personClear { return "Person hold" }
         if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
         return "Sample"
     }
 
     private var heat: Double {
-        if store.fireActive { return 1 }
+        if showLiveFire { return 1 }
         return store.canControl ? 0.4 : 0.15
     }
 
@@ -65,9 +67,9 @@ struct HomeView: View {
                     .frame(width: 92, height: 92)
                     .padding(22)
                     .glassEffect(.regular.tint(Color.pyroOrange.opacity(0.25)), in: .rect(cornerRadius: 34))
-                    .shadow(color: Color.ember.opacity(store.fireActive ? 0.9 : 0.5), radius: store.fireActive ? 44 : 30, y: 10)
-                    .phaseAnimator([false, true], trigger: store.fireActive) { logo, lifted in
-                        logo.scaleEffect(lifted || !store.fireActive ? 1 : 1.06)
+                    .shadow(color: Color.ember.opacity(showLiveFire ? 0.9 : 0.5), radius: showLiveFire ? 44 : 30, y: 10)
+                    .phaseAnimator([false, true], trigger: showLiveFire) { logo, lifted in
+                        logo.scaleEffect(lifted || !showLiveFire ? 1 : 1.06)
                     } animation: { _ in .spring(duration: 0.35, bounce: 0.5) }
                     .padding(.bottom, 24)
                     .riseIn()
@@ -75,7 +77,7 @@ struct HomeView: View {
                 HeroBadge(text: badge)
                     .contentTransition(.interpolate)
                     .riseIn(delay: 0.08)
-                HeroTitle(text: headline, color: store.fireActive ? .amber : .ink)
+                HeroTitle(text: headline, color: showLiveFire ? .amber : .ink)
                     .riseIn(delay: 0.14)
                 StatusLine()
                     .riseIn(delay: 0.2)
@@ -89,10 +91,10 @@ struct HomeView: View {
                     VStack(spacing: 4) {
                         Text(summary)
                             .font(.subheadline)
-                            .foregroundStyle(store.fireActive || !store.personClear ? Color.amber : Color.ink2)
+                            .foregroundStyle(showLiveFire ? Color.amber : Color.ink2)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
-                        if let ver = store.sceneVerifier, store.fireActive || ver.sceneClass != "no_fire" {
+                        if let ver = store.sceneVerifier, showLiveFire || ver.sceneClass != "no_fire" {
                             Text("\(ver.readableClass) · \(ver.readableLevel) · \(ver.dangerPct)% danger")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color.ink2)
@@ -124,12 +126,17 @@ struct HomeView: View {
 
     @ViewBuilder
     private var mainButton: some View {
-        if store.link == .notPaired {
+        if store.isSampleMode {
+            Button { store.dataMode = .live } label: {
+                Label("Switch to Live", systemImage: "dot.radiowaves.left.and.right")
+            }
+            .buttonStyle(.pyro(.brand))
+        } else if store.link == .notPaired {
             Button { showPairing = true } label: {
                 Label("Pair the robot", systemImage: "qrcode.viewfinder")
             }
             .buttonStyle(.pyro(.primary))
-        } else if store.fireActive {
+        } else if showLiveFire {
             Button { tab = .control } label: {
                 Label("Go to controls", systemImage: "flame.fill")
             }
@@ -183,10 +190,10 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    if store.link == .connecting {
+                    if store.link == .connecting && !store.isSampleMode {
                         ForEach(0..<3, id: \.self) { _ in EventCardSkeleton() }
                     } else {
-                        ForEach(Array(store.incidents.prefix(6).enumerated()), id: \.element.id) { index, incident in
+                        ForEach(Array(store.displayedIncidents.prefix(6).enumerated()), id: \.element.id) { index, incident in
                             EventCard(incident: incident)
                                 .riseIn(delay: 0.4 + Double(index) * 0.06)
                                 .scrollTransition(axis: .horizontal) { card, phase in

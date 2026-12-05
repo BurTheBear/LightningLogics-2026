@@ -13,7 +13,7 @@
  * estop / command_ack / confirm_token.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { fetchUnoQSnapshot, getSavedUnoQUrl, sendUnoQCommand } from "@/lib/uno-q-live";
+import { fetchUnoQSnapshot, getSavedUnoQUrl, postUnoQCommand } from "@/lib/uno-q-live";
 
 export type RobotMode = "demo" | "live";
 export type LinkState = "idle" | "connecting" | "connected" | "error";
@@ -37,6 +37,7 @@ export type RobotState = {
   link: LinkState;
   error: string | null;
   roverConnected: boolean;
+  relayConnected: boolean;
   simulationRunning: boolean;
   manualStop: boolean;
   manualStopReason: string | null;
@@ -82,6 +83,7 @@ const initial: RobotState = {
   link: "connecting",
   error: null,
   roverConnected: false,
+  relayConnected: false,
   simulationRunning: false,
   manualStop: false,
   manualStopReason: null,
@@ -116,6 +118,13 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   const unoqOnline = useRef(false);
   const pending = useRef(new Map<string, (r: Result & Record<string, unknown>) => void>());
 
+  const flushPending = useCallback((reason: string) => {
+    for (const resolve of pending.current.values()) {
+      resolve({ ok: false, error: reason });
+    }
+    pending.current.clear();
+  }, []);
+
   const patch = useCallback((p: Partial<RobotState> | ((s: RobotState) => Partial<RobotState>)) => {
     setState((s) => ({ ...s, ...(typeof p === "function" ? p(s) : p) }));
   }, []);
@@ -136,8 +145,12 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     const pollUnoQ = async () => {
       if (!active || inFlight || ws.current) return;
       inFlight = true;
-      const snap = await fetchUnoQSnapshot(3200);
-      inFlight = false;
+      let snap = null;
+      try {
+        snap = await fetchUnoQSnapshot(3200);
+      } finally {
+        inFlight = false;
+      }
       if (!active || ws.current) return;
       if (snap) {
         unoqOnline.current = true;
@@ -157,6 +170,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
           link: "connected",
           error: null,
           roverConnected: true,
+          relayConnected: false,
           simulationRunning: false,
           manualStop: safety.manual_stop,
           manualStopReason: safety.manual_stop ? "Arduino UNO Q E-STOP latched" : null,
@@ -178,16 +192,23 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
         }));
       } else {
         unoqOnline.current = false;
-        patch({
-          mode: "live",
-          link: "idle",
-          error: null,
-          roverConnected: false,
-          simulationRunning: false,
-          manualStop: false,
-          manualStopReason: null,
-          telemetry: offlineTelemetry,
-          camera: { src: null, fps: null, at: null },
+        setState((s) => {
+          if (!s.roverConnected && !s.relayConnected && s.link === "idle" && s.telemetry.status === "disconnected" && !s.manualStop) {
+            return s;
+          }
+          return {
+            ...s,
+            mode: "live",
+            link: "idle",
+            error: null,
+            roverConnected: false,
+            relayConnected: false,
+            simulationRunning: false,
+            manualStop: false,
+            manualStopReason: null,
+            telemetry: offlineTelemetry,
+            camera: { src: null, fps: null, at: null },
+          };
         });
       }
     };
@@ -218,40 +239,60 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
 
   const connect = useCallback(
     (serverUrl: string, pairingCode: string) => {
+      flushPending("Reconnecting to the robot server.");
       ws.current?.close();
       let url: string;
       try {
         url = wsUrlFor(serverUrl, pairingCode);
       } catch {
-        patch({ link: "error", error: "That server address doesn't look right." });
+        patch({ link: "error", relayConnected: false, error: "That server address doesn't look right." });
         return;
       }
       try {
         localStorage.setItem(STORAGE, JSON.stringify({ serverUrl, pairingCode }));
       } catch {}
-      patch({ link: "connecting", error: null, serverUrl, pairingCode });
+      patch({ link: "connecting", relayConnected: false, error: null, serverUrl, pairingCode });
       const sock = new WebSocket(url);
+      let opened = false;
       ws.current = sock;
-      sock.onopen = () => patch({ mode: "live", link: "connected", error: null, camera: { src: null, fps: null, at: null } });
+      sock.onopen = () => {
+        if (ws.current !== sock) return;
+        opened = true;
+        patch({ mode: "live", link: "connected", relayConnected: true, error: null, camera: { src: null, fps: null, at: null } });
+      };
       sock.onclose = (e) => {
         if (ws.current !== sock) return;
         ws.current = null;
+        flushPending("Connection to the robot server closed.");
+        const failedToOpen = !opened && e.code !== 4401 && !e.wasClean;
         patch({
           mode: "live",
-          link: e.code === 4401 ? "error" : "idle",
-          error: e.code === 4401 ? "Wrong pairing code." : e.wasClean ? null : "Lost the connection to the robot server.",
+          link: e.code === 4401 || failedToOpen ? "error" : "idle",
+          relayConnected: false,
+          error:
+            e.code === 4401
+              ? "Wrong pairing code."
+              : failedToOpen
+                ? "Couldn't reach the robot server. Is it running, and does it allow this site? (see Connect help)"
+                : e.wasClean
+                  ? null
+                  : "Lost the connection to the robot server.",
           telemetry: offlineTelemetry,
           manualStop: false,
           roverConnected: false,
           camera: { src: null, fps: null, at: null },
         });
       };
-      sock.onerror = () =>
+      sock.onerror = () => {
+        if (ws.current !== sock) return;
         patch({
           link: "error",
+          relayConnected: false,
           error: "Couldn't reach the robot server. Is it running, and does it allow this site? (see Connect help)",
         });
+      };
       sock.onmessage = (ev) => {
+        if (ws.current !== sock) return;
         let msg: Record<string, unknown>;
         try {
           msg = JSON.parse(String(ev.data));
@@ -289,28 +330,40 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
         }
       };
     },
-    [applyStatus, patch, pushAlert],
+    [applyStatus, flushPending, patch, pushAlert],
   );
 
   const disconnect = useCallback(() => {
     const s = ws.current;
     ws.current = null;
+    flushPending("Disconnected from the robot server.");
     s?.close(1000);
-    patch({ mode: "live", link: "idle", error: null, roverConnected: false, telemetry: offlineTelemetry, manualStop: false, camera: { src: null, fps: null, at: null } });
-  }, [patch]);
+    patch({ mode: "live", link: "idle", relayConnected: false, error: null, roverConnected: false, telemetry: offlineTelemetry, manualStop: false, camera: { src: null, fps: null, at: null } });
+  }, [flushPending, patch]);
 
-  useEffect(() => () => ws.current?.close(), []);
+  useEffect(
+    () => () => {
+      flushPending("Component unmounted.");
+      ws.current?.close();
+    },
+    [flushPending],
+  );
 
   /** Send over the socket and wait for the server's ack (or time out). */
   const sendLive = useCallback((payload: Record<string, unknown>, key: string): Promise<Result & Record<string, unknown>> => {
     return new Promise((resolve) => {
       const sock = ws.current;
       if (!sock || sock.readyState !== WebSocket.OPEN) return resolve({ ok: false, error: "Not connected to the robot." });
+      let settled = false;
       const t = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
         pending.current.delete(key);
         resolve({ ok: false, error: "The robot server didn't answer." });
       }, 5000);
       pending.current.set(key, (r) => {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(t);
         resolve(r);
       });
@@ -323,26 +376,31 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
 
   const estop = useCallback(async (): Promise<Result> => {
     if (ws.current?.readyState === WebSocket.OPEN) return command("estop", { reason: "Dashboard E-stop" });
-    if (unoqOnline.current) {
-      const ok = await sendUnoQCommand("/api/estop");
-      if (ok) {
-        patch({ manualStop: true, manualStopReason: "Dashboard E-stop" });
-        pushAlert(alert("estop", "E-STOP latched on Arduino UNO Q. Motors & arm locked."));
-      }
-      return ok ? { ok: true } : { ok: false, error: "Could not reach Arduino UNO Q for E-STOP." };
+    // Always attempt direct UNO Q E-STOP even if the last poll briefly blipped
+    const res = await postUnoQCommand("/api/estop");
+    if (res.ok) {
+      unoqOnline.current = true;
+      patch({ manualStop: true, manualStopReason: "Dashboard E-stop" });
+      pushAlert(alert("estop", "E-STOP latched on Arduino UNO Q. Motors & arm locked."));
+      return { ok: true };
     }
-    return { ok: false, error: "Arduino UNO Q is offline. Use the physical red E-STOP switch on the robot." };
+    return {
+      ok: false,
+      error: unoqOnline.current
+        ? res.error || "Could not reach Arduino UNO Q for E-STOP."
+        : "Arduino UNO Q is offline. Use the physical red E-STOP switch on the robot.",
+    };
   }, [command, patch, pushAlert]);
 
   const clearEstop = useCallback(async (): Promise<Result> => {
     if (ws.current?.readyState === WebSocket.OPEN) return command("clear_estop");
     if (unoqOnline.current) {
-      const ok = await sendUnoQCommand("/api/clear_estop");
-      if (ok) {
+      const res = await postUnoQCommand("/api/clear_estop");
+      if (res.ok) {
         patch({ manualStop: false, manualStopReason: null });
         pushAlert(alert("info", "E-STOP cleared on Arduino UNO Q."));
       }
-      return ok ? { ok: true } : { ok: false, error: "Could not clear E-STOP on Arduino UNO Q." };
+      return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not clear E-STOP on Arduino UNO Q." };
     }
     return { ok: false, error: "Arduino UNO Q is offline." };
   }, [command, patch, pushAlert]);
@@ -350,9 +408,9 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   const stopMotors = useCallback(async (): Promise<Result> => {
     if (ws.current?.readyState === WebSocket.OPEN) return command("stop");
     if (unoqOnline.current) {
-      const ok = await sendUnoQCommand("/api/drive", { throttle: 0, steer: 0, duration_ms: 0 });
-      if (ok) pushAlert(alert("info", "Drive motors stopped on Arduino UNO Q."));
-      return ok ? { ok: true } : { ok: false, error: "Could not stop motors on Arduino UNO Q." };
+      const res = await postUnoQCommand("/api/drive", { throttle: 0, steer: 0, duration_ms: 0 });
+      if (res.ok) pushAlert(alert("info", "Drive motors stopped on Arduino UNO Q."));
+      return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not stop motors on Arduino UNO Q." };
     }
     return { ok: false, error: "Arduino UNO Q is offline." };
   }, [command, pushAlert]);
@@ -372,9 +430,11 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       return command("deploy_blanket", { confirmationToken: tok.token });
     }
     if (unoqOnline.current) {
-      const ok = await sendUnoQCommand("/api/deploy_blanket");
-      if (ok) pushAlert(alert("deploy", "Deploying 180° fire blanket on Arduino UNO Q."));
-      return ok ? { ok: true } : { ok: false, error: "Could not deploy blanket — verify E-STOP is clear and blanket is loaded." };
+      const res = await postUnoQCommand("/api/deploy_blanket");
+      if (res.ok) pushAlert(alert("deploy", "Deploying 180° fire blanket on Arduino UNO Q."));
+      return res.ok
+        ? { ok: true }
+        : { ok: false, error: res.error || "Could not deploy blanket — verify E-STOP is clear and blanket is loaded." };
     }
     return { ok: false, error: "Arduino UNO Q is offline." };
   }, [sendLive, command, pushAlert]);
@@ -382,9 +442,9 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   const reloadBlanket = useCallback(async (): Promise<Result> => {
     if (ws.current?.readyState === WebSocket.OPEN) return command("reload_blanket");
     if (unoqOnline.current) {
-      const ok = await sendUnoQCommand("/api/reload_blanket");
-      if (ok) pushAlert(alert("info", "Fire blanket reloaded (arm stowed at 0°) on Arduino UNO Q."));
-      return ok ? { ok: true } : { ok: false, error: "Could not reload blanket on Arduino UNO Q." };
+      const res = await postUnoQCommand("/api/reload_blanket");
+      if (res.ok) pushAlert(alert("info", "Fire blanket reloaded (arm stowed at 0°) on Arduino UNO Q."));
+      return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not reload blanket on Arduino UNO Q." };
     }
     return { ok: false, error: "Arduino UNO Q is offline." };
   }, [command, pushAlert]);

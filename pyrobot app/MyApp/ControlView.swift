@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Direct robot controls. Every button goes through PyroStore, which shows a
 /// "Can't control Pyro right now" toast until the robot is paired and online.
@@ -72,20 +77,24 @@ struct ControlView: View {
         store.link == .connecting || (store.canControl && cameraImage == nil && !store.isSimulator)
     }
 
-    /// The robot camera as a picture (nil until a real JPEG frame arrives; the simulator sends drawings).
+    /// The robot camera as a pre-decoded picture (hidden in Sample preview mode).
     private var cameraImage: Image? {
-        store.cameraFrame.flatMap { Image(jpeg: $0) }
+        store.isSampleMode ? nil : store.cameraImage
     }
 
     private var hero: some View {
         ZStack(alignment: .bottom) {
             if let image = cameraImage {
-                image
-                    .resizable()
-                    .scaledToFill()
+                Color.night
                     .frame(height: 520)
+                    .overlay {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    }
                     .clipped()
                     .overlay { DetectionBoxes() }
+                    .clipped()
                     .overlay {
                         LinearGradient(stops: [
                             .init(color: .black.opacity(0.35), location: 0),
@@ -139,10 +148,15 @@ struct ControlView: View {
         .animation(.easeOut(duration: 0.4), value: cameraImage == nil)
     }
 
-    /// No robot: pair it. Running: stop it. Stopped: start it again.
+    /// No robot: pair it. Sample mode: switch to Live. Running: stop it. Stopped: start it again.
     @ViewBuilder
     private var mainButton: some View {
-        if !store.canControl {
+        if store.isSampleMode {
+            Button { store.dataMode = .live } label: {
+                Label("Switch to Live", systemImage: "dot.radiowaves.left.and.right")
+            }
+            .buttonStyle(.pyro(.brand))
+        } else if !store.canControl {
             Button { showPairing = true } label: {
                 Label("Pair the robot", systemImage: "qrcode.viewfinder")
             }
@@ -255,13 +269,13 @@ struct ControlView: View {
                         .foregroundStyle(Color.ink)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(Color.surface, in: .capsule)
+                        .background(Color.panelHigh, in: .capsule)
                         .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
             .padding(12)
-            .background(Color.card.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         }
     }
@@ -330,7 +344,7 @@ struct ControlView: View {
                     .buttonStyle(.pyro(store.fireOutConfirmed ? .brand : .quiet))
                 } else {
                     Button {
-                        if store.canControl && !store.manualStop && store.personClear {
+                        if store.canControl && !store.manualStop && !store.isGuest {
                             confirmBlanket = true
                         } else {
                             store.deployBlanket()
@@ -386,6 +400,7 @@ struct ControlView: View {
 /// directional vector glow, haptic spring-back, and live throttle/steer telemetry.
 private struct AnalogJoystickView: View {
     @Environment(PyroStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
 
     private let padSize: CGFloat = 216
     private let knobSize: CGFloat = 72
@@ -398,9 +413,11 @@ private struct AnalogJoystickView: View {
     @State private var liveSteer: Double = 0
     @State private var grabCount = 0
     @State private var releaseCount = 0
+    @State private var pulseTask: Task<Void, Never>?
 
     private var isLocked: Bool { store.canControl && store.manualStop }
-    private var isReady: Bool { store.canControl && !store.manualStop }
+    private var isGuestLocked: Bool { store.canControl && !store.manualStop && store.isGuest }
+    private var isReady: Bool { store.canControl && !store.manualStop && !store.isGuest }
     private var vectorLength: CGFloat { sqrt(knobOffset.width * knobOffset.width + knobOffset.height * knobOffset.height) }
 
     private var rimColor: Color {
@@ -418,7 +435,9 @@ private struct AnalogJoystickView: View {
 
     private var readoutText: String {
         if isLocked { return "E-STOP ENGAGED · CONTROLS LOCKED" }
+        if store.isSampleMode { return "SAMPLE MODE · SWITCH TO LIVE" }
         if !store.canControl { return "OFFLINE · PAIR TO DRIVE" }
+        if isGuestLocked { return "GUEST MODE · VIEW & E-STOP ONLY" }
         if isDragging {
             return "THR \(signedPct(liveThrottle)) · STR \(signedPct(liveSteer))"
         }
@@ -427,7 +446,7 @@ private struct AnalogJoystickView: View {
 
     private var readoutColor: Color {
         if isLocked { return Color.stopRed }
-        if !store.canControl { return Color.ink3 }
+        if !store.canControl || isGuestLocked { return Color.ink3 }
         if isDragging {
             return (abs(liveThrottle) >= 0.08 || abs(liveSteer) >= 0.08) ? Color.pyroBlue : Color.ink
         }
@@ -552,6 +571,12 @@ private struct AnalogJoystickView: View {
             .onChange(of: store.canControl) { _, ready in
                 if !ready { resetStick(notifyStore: false) }
             }
+            .onChange(of: store.role) { _, role in
+                if role == .guest { resetStick(notifyStore: true) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { resetStick(notifyStore: true) }
+            }
             .onDisappear {
                 resetStick(notifyStore: true)
             }
@@ -635,6 +660,10 @@ private struct AnalogJoystickView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Color.stopRed)
+            } else if isGuestLocked {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.ink3)
             } else if !store.canControl {
                 Image(systemName: "wifi.slash")
                     .font(.system(size: 17, weight: .semibold))
@@ -701,6 +730,8 @@ private struct AnalogJoystickView: View {
     }
 
     private func resetStick(notifyStore: Bool) {
+        pulseTask?.cancel()
+        pulseTask = nil
         withAnimation(.spring(duration: 0.28, bounce: 0.34)) {
             knobOffset = .zero
             isDragging = false
@@ -713,9 +744,11 @@ private struct AnalogJoystickView: View {
     }
 
     private func pulseDrive(_ direction: DriveDirection) {
+        pulseTask?.cancel()
         store.startDriving(direction)
-        Task {
+        pulseTask = Task {
             try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
             store.stopDriving()
         }
     }
@@ -768,14 +801,17 @@ struct DetectionBoxes: View {
     var body: some View {
         GeometryReader { geo in
             let all = store.fireDetections + store.obstacleDetections
-            if let frame = store.detectionFrameSize, !all.isEmpty {
+            if let frame = store.detectionFrameSize ?? store.cameraImageSize,
+               frame.width > 0, frame.height > 0,
+               !all.isEmpty {
                 let scale = max(geo.size.width / frame.width, geo.size.height / frame.height)
                 let dx = (geo.size.width - frame.width * scale) / 2
                 let dy = (geo.size.height - frame.height * scale) / 2
                 ForEach(Array(all.enumerated()), id: \.offset) { _, d in
-                    if let b = d.bbox {
-                        let rect = CGRect(x: b[0] * scale + dx, y: b[1] * scale + dy,
-                                          width: (b[2] - b[0]) * scale, height: (b[3] - b[1]) * scale)
+                    if let b = d.bbox, b.count == 4 {
+                        let w = max(0, (b[2] - b[0]) * scale)
+                        let h = max(0, (b[3] - b[1]) * scale)
+                        let rect = CGRect(x: b[0] * scale + dx, y: b[1] * scale + dy, width: w, height: h)
                         let color = Self.color(for: d.label)
                         RoundedRectangle(cornerRadius: 6)
                             .stroke(color, lineWidth: 3)
@@ -796,6 +832,7 @@ struct DetectionBoxes: View {
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.15), value: store.fireDetections)
+        .animation(.easeOut(duration: 0.15), value: store.obstacleDetections)
     }
 
     static func color(for label: String) -> Color {

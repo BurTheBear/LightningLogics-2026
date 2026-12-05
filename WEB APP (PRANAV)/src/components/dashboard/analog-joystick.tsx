@@ -55,8 +55,11 @@ export function AnalogJoystick({
   const wsRef = useRef<WebSocket | null>(null);
   const loopRef = useRef<number | null>(null);
   const draggingRef = useRef(false);
+  const onlineRef = useRef(online);
+  const lastImmediateSendRef = useRef(0);
   const vecRef = useRef<{ throttle: number; steer: number }>({ throttle: 0, steer: 0 });
   const speedRef = useRef<number>(speedLimit);
+  const keysDown = useRef(new Set<string>());
 
   const [localSpeed, setLocalSpeed] = useState<number>(speedLimit);
   const [dragging, setDragging] = useState(false);
@@ -68,6 +71,9 @@ export function AnalogJoystick({
   useEffect(() => {
     speedRef.current = activeSpeed;
   }, [activeSpeed]);
+  useEffect(() => {
+    onlineRef.current = online;
+  }, [online]);
   const isReady = online && !locked;
 
   // Persistent zero-RTT WebSocket control channel to UNO Q
@@ -88,7 +94,7 @@ export function AnalogJoystick({
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
         ws.onopen = () => {
-          if (!cancelled) setWsReady(true);
+          if (!cancelled && wsRef.current === ws) setWsReady(true);
         };
         ws.onclose = () => {
           if (wsRef.current === ws) wsRef.current = null;
@@ -97,7 +103,9 @@ export function AnalogJoystick({
             retry = window.setTimeout(connect, 1200);
           }
         };
-        ws.onerror = () => ws.close();
+        ws.onerror = () => {
+          if (wsRef.current === ws) ws.close();
+        };
       } catch {
         // ignore
       }
@@ -106,12 +114,14 @@ export function AnalogJoystick({
     return () => {
       cancelled = true;
       if (retry) window.clearTimeout(retry);
+      const ws = wsRef.current;
+      wsRef.current = null;
       try {
-        wsRef.current?.close();
+        ws?.close();
       } catch {
         // ignore
       }
-      wsRef.current = null;
+      setWsReady(false);
     };
   }, [baseUrl, online]);
 
@@ -122,6 +132,7 @@ export function AnalogJoystick({
         ws.send(JSON.stringify(payload));
         return;
       }
+      if (!onlineRef.current) return;
       void fetch(`${baseUrl}/api/drive`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -132,52 +143,90 @@ export function AnalogJoystick({
     [baseUrl],
   );
 
-  const stopNow = useCallback(() => {
-    draggingRef.current = false;
+  const clearDriveLoop = useCallback(() => {
     if (loopRef.current) {
       window.clearInterval(loopRef.current);
       loopRef.current = null;
     }
-    vecRef.current = { throttle: 0, steer: 0 };
-    setDragging(false);
-    setKnob({ x: 0, y: 0 });
-    setReadout({ thr: 0, str: 0 });
-    sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+  }, []);
+
+  const stopNow = useCallback(
+    (sendStop = true) => {
+      const wasActive =
+        draggingRef.current ||
+        loopRef.current !== null ||
+        vecRef.current.throttle !== 0 ||
+        vecRef.current.steer !== 0;
+      draggingRef.current = false;
+      keysDown.current.clear();
+      clearDriveLoop();
+      vecRef.current = { throttle: 0, steer: 0 };
+      setDragging(false);
+      setKnob({ x: 0, y: 0 });
+      setReadout({ thr: 0, str: 0 });
+      if (sendStop && onlineRef.current && wasActive) {
+        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+      }
+    },
+    [clearDriveLoop, sendPayload],
+  );
+
+  const sendDriveTick = useCallback(() => {
+    const { throttle, steer } = vecRef.current;
+    lastImmediateSendRef.current = performance.now();
+    sendPayload({
+      cmd: "drive",
+      throttle,
+      steer,
+      speed_limit: speedRef.current,
+      duration_ms: 300,
+    });
   }, [sendPayload]);
 
-  const startDriveLoop = useCallback(() => {
-    if (loopRef.current) return;
-    const tick = () => {
-      const { throttle, steer } = vecRef.current;
-      sendPayload({
-        cmd: "drive",
-        throttle,
-        steer,
-        speed_limit: speedRef.current,
-        duration_ms: 300,
-      });
-    };
-    tick();
-    loopRef.current = window.setInterval(tick, 95);
-  }, [sendPayload]);
+  const startDriveLoop = useCallback(
+    (immediate = false) => {
+      if (loopRef.current) {
+        if (immediate) sendDriveTick();
+        return;
+      }
+      sendDriveTick();
+      loopRef.current = window.setInterval(sendDriveTick, 95);
+    },
+    [sendDriveTick],
+  );
 
   useEffect(() => {
     if (locked || !online) {
-      if (loopRef.current) {
-        window.clearInterval(loopRef.current);
-        loopRef.current = null;
-      }
+      const wasMoving = loopRef.current !== null || vecRef.current.throttle !== 0 || vecRef.current.steer !== 0;
+      draggingRef.current = false;
+      keysDown.current.clear();
+      clearDriveLoop();
       vecRef.current = { throttle: 0, steer: 0 };
-      sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+      if (online && locked && wasMoving) {
+        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+      }
     }
-  }, [locked, online, sendPayload]);
+  }, [clearDriveLoop, locked, online, sendPayload]);
 
   const wsConnected = online && wsReady;
   const activeKnob = isReady ? knob : { x: 0, y: 0 };
   const activeDragging = isReady && dragging;
   const activeReadout = isReady ? readout : { thr: 0, str: 0 };
 
-  useEffect(() => () => stopNow(), [stopNow]);
+  // On unmount: clear timers/keys and send stop only if actively driving while online (no setState after unmount)
+  useEffect(() => {
+    const keys = keysDown.current;
+    return () => {
+      const wasMoving = loopRef.current !== null || vecRef.current.throttle !== 0 || vecRef.current.steer !== 0;
+      draggingRef.current = false;
+      keys.clear();
+      clearDriveLoop();
+      vecRef.current = { throttle: 0, steer: 0 };
+      if (onlineRef.current && wasMoving) {
+        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+      }
+    };
+  }, [clearDriveLoop, sendPayload]);
 
   const updateFromClientXY = useCallback(
     (clientX: number, clientY: number) => {
@@ -198,26 +247,32 @@ export function AnalogJoystick({
       const thr = Math.abs(rawThrottle) < deadzone ? 0 : Math.round(rawThrottle * 100) / 100;
       const str = Math.abs(rawSteer) < deadzone ? 0 : Math.round(rawSteer * 100) / 100;
 
+      const prev = vecRef.current;
+      const changed = Math.abs(thr - prev.throttle) >= 0.04 || Math.abs(str - prev.steer) >= 0.04;
+
       setKnob({ x: kx, y: ky });
       setReadout({ thr, str });
       vecRef.current = { throttle: thr, steer: str };
       if (thr === 0 && str === 0) {
-        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+        clearDriveLoop();
+        if (prev.throttle !== 0 || prev.steer !== 0) {
+          sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+        }
       } else {
-        startDriveLoop();
+        const now = performance.now();
+        startDriveLoop(changed && now - lastImmediateSendRef.current >= 35);
       }
     },
-    [isReady, maxRadius, sendPayload, startDriveLoop],
+    [clearDriveLoop, isReady, maxRadius, sendPayload, startDriveLoop],
   );
 
-  // Keyboard WASD / Arrow driving + Space instant brake when pad is focused or active
-  const keysDown = useRef(new Set<string>());
+  // Keyboard WASD / Arrow driving + Space instant brake (clears safely on window blur / tab hide)
   useEffect(() => {
     if (!isReady) return;
+    const keys = keysDown.current;
     const syncKeys = () => {
-      const k = keysDown.current;
-      const f = (k.has("w") || k.has("arrowup") ? 1 : 0) - (k.has("s") || k.has("arrowdown") ? 1 : 0);
-      const s = (k.has("d") || k.has("arrowright") ? 1 : 0) - (k.has("a") || k.has("arrowleft") ? 1 : 0);
+      const f = (keys.has("w") || keys.has("arrowup") ? 1 : 0) - (keys.has("s") || keys.has("arrowdown") ? 1 : 0);
+      const s = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
       if (f === 0 && s === 0) {
         stopNow();
         return;
@@ -225,45 +280,61 @@ export function AnalogJoystick({
       const mag = Math.hypot(f, s) || 1;
       const thr = Math.round((f / mag) * 100) / 100;
       const str = Math.round((s / mag) * 100) / 100;
+      draggingRef.current = true;
       setDragging(true);
       setKnob({ x: str * maxRadius, y: -thr * maxRadius });
       setReadout({ thr, str });
       vecRef.current = { throttle: thr, steer: str };
-      startDriveLoop();
+      startDriveLoop(true);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
       const key = e.key.toLowerCase();
       if (key === " ") {
-        if (keysDown.current.size > 0 || dragging) {
+        if (keys.size > 0 || draggingRef.current) {
           e.preventDefault();
-          keysDown.current.clear();
           stopNow();
         }
         return;
       }
       if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
         e.preventDefault();
-        if (!keysDown.current.has(key)) {
-          keysDown.current.add(key);
+        if (!keys.has(key)) {
+          keys.add(key);
           syncKeys();
         }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if (keysDown.current.delete(key)) {
+      if (keys.delete(key)) {
         syncKeys();
+      }
+    };
+    const onWindowBlur = () => {
+      if (keys.size > 0 || draggingRef.current) {
+        stopNow();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden && (keys.size > 0 || draggingRef.current)) {
+        stopNow();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onWindowBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onWindowBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      keys.clear();
     };
-  }, [dragging, isReady, maxRadius, startDriveLoop, stopNow]);
+  }, [isReady, maxRadius, startDriveLoop, stopNow]);
 
   const signedPct = (v: number) => {
     const p = Math.round(v * 100);
@@ -271,8 +342,12 @@ export function AnalogJoystick({
   };
 
   const selectSpeed = (limit: number) => {
+    speedRef.current = limit;
     setLocalSpeed(limit);
-    onSpeedChange?.(limit);
+    if (onSpeedChange) {
+      onSpeedChange(limit);
+      return;
+    }
     void fetch(`${baseUrl}/api/config`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -330,9 +405,11 @@ export function AnalogJoystick({
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
-          stopNow();
+          if (draggingRef.current) stopNow();
         }}
-        onPointerCancel={stopNow}
+        onPointerCancel={() => {
+          if (draggingRef.current) stopNow();
+        }}
         style={{ width: padSize, height: padSize }}
         className={cn(
           "relative touch-none select-none rounded-full transition-[border-color,box-shadow] duration-150",
@@ -345,7 +422,7 @@ export function AnalogJoystick({
             "absolute inset-0 rounded-full border",
             locked
               ? "border-estop/60 bg-[radial-gradient(circle_at_center,rgba(229,72,77,0.16),#14181c_62%,#02070a)]"
-              : dragging
+              : activeDragging
                 ? "border-brand/60 bg-[radial-gradient(circle_at_center,rgba(2,151,222,0.18),#14181c_62%,#02070a)] shadow-[0_0_32px_-8px_rgba(2,151,222,0.45)]"
                 : "border-white/[0.14] bg-[radial-gradient(circle_at_center,rgba(31,37,43,0.8),#14181c_62%,#02070a)]",
           )}
@@ -357,10 +434,10 @@ export function AnalogJoystick({
         <div className="pointer-events-none absolute left-1/2 top-5 bottom-5 w-px -translate-x-1/2 bg-white/[0.07]" />
         <div className="pointer-events-none absolute top-1/2 left-5 right-5 h-px -translate-y-1/2 bg-white/[0.07]" />
         {/* Directional chevrons */}
-        <ChevronUp className={cn("pointer-events-none absolute left-1/2 top-2.5 size-4 -translate-x-1/2", readout.thr > 0.2 ? "text-brand" : "text-ink-3")} />
-        <ChevronDown className={cn("pointer-events-none absolute bottom-2.5 left-1/2 size-4 -translate-x-1/2", readout.thr < -0.2 ? "text-brand" : "text-ink-3")} />
-        <ChevronLeft className={cn("pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2", readout.str < -0.2 ? "text-brand" : "text-ink-3")} />
-        <ChevronRight className={cn("pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2", readout.str > 0.2 ? "text-brand" : "text-ink-3")} />
+        <ChevronUp className={cn("pointer-events-none absolute left-1/2 top-2.5 size-4 -translate-x-1/2", activeReadout.thr > 0.2 ? "text-brand" : "text-ink-3")} />
+        <ChevronDown className={cn("pointer-events-none absolute bottom-2.5 left-1/2 size-4 -translate-x-1/2", activeReadout.thr < -0.2 ? "text-brand" : "text-ink-3")} />
+        <ChevronLeft className={cn("pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2", activeReadout.str < -0.2 ? "text-brand" : "text-ink-3")} />
+        <ChevronRight className={cn("pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2", activeReadout.str > 0.2 ? "text-brand" : "text-ink-3")} />
 
         {/* Live vector line */}
         {vectorLen > 4 && (

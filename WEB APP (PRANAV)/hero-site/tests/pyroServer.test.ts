@@ -1411,5 +1411,120 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       await backend.stop();
     }
   });
+
+  it("9. Enforces drive speedLimit & safe NaN fallback, preserves clear_estop WS command_ack, and ingests UNO Q string-alert packets", async () => {
+    const backend = createPyroBackend({ host: "0.0.0.0", port: 0, deadmanTimeoutMs: 500 });
+    const { port } = await backend.start();
+    const code = backend.getPairingCode();
+    const base = `http://127.0.0.1:${port}`;
+    const ws = new WebSocket(operatorWsUrl(port, code));
+    let roverWs: WebSocket | null = null;
+
+    try {
+      await waitForWsOpen(ws);
+
+      // Start simulator on a 0.0.0.0-bound backend (verifies loopback wsUrl normalization)
+      const simRes = await fetch(`${base}/api/sim/start`, {
+        method: "POST",
+        headers: authHeaders(code),
+      });
+      assert.equal(simRes.status, 200);
+
+      // Move to calm state before drive mixer tests
+      assert.equal(
+        (
+          await fetch(`${base}/api/command`, {
+            method: "POST",
+            headers: authHeaders(code, true),
+            body: JSON.stringify({ cmd: "reload_blanket" }),
+          })
+        ).status,
+        200,
+      );
+
+      // Full forward + full right turn with speedLimit 0.65 must NEVER exceed ±65% on either motor
+      const turnTelPromise = waitForWsMessage(
+        ws,
+        (m) =>
+          m.type === "telemetry" &&
+          (m.telemetry as PyroTelemetry).motorLeftPct === 65 &&
+          ((m.telemetry as PyroTelemetry).motorRightPct ?? 999) < 65,
+        3000,
+      );
+      const turnRes = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "drive", throttle: 1, steer: 1, speedLimit: 0.65 }),
+      });
+      assert.equal(turnRes.status, 200);
+      const turnTel = (await turnTelPromise).telemetry as PyroTelemetry;
+      assert.ok(Math.abs(turnTel.motorLeftPct ?? 0) <= 65);
+      assert.ok(Math.abs(turnTel.motorRightPct ?? 0) <= 65);
+      assert.ok((turnTel.motorLeftPct ?? 0) > (turnTel.motorRightPct ?? 0));
+
+      // Non-numeric throttle/steer/speedLimit must safely default to 0 (stop), never -1 (full reverse)
+      const badDriveRes = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "drive", throttle: "invalid", steer: "bad", speedLimit: "oops" }),
+      });
+      assert.equal(badDriveRes.status, 200);
+      const badDriveBody = (await badDriveRes.json()) as {
+        drive: { throttle: number; steer: number; speedLimit: number };
+      };
+      assert.equal(badDriveBody.drive.throttle, 0);
+      assert.equal(badDriveBody.drive.steer, 0);
+      assert.equal(badDriveBody.drive.speedLimit, 0.65);
+
+      // WS clear_estop must preserve cmd: "clear_estop" and manualStop: false in command_ack
+      ws.send(JSON.stringify({ type: "command", cmd: "estop", engaged: true }));
+      await waitForWsMessage(ws, (m) => m.type === "command_ack" && m.cmd === "estop" && m.engaged === true);
+
+      const clearAckPromise = waitForWsMessage(
+        ws,
+        (m) => m.type === "command_ack" && m.cmd === "clear_estop",
+        3000,
+      );
+      ws.send(JSON.stringify({ type: "command", cmd: "clear_estop" }));
+      const clearAck = await clearAckPromise;
+      assert.equal(clearAck.ok, true);
+      assert.equal(clearAck.manualStop, false);
+      assert.equal(clearAck.engaged, false);
+
+      // Stop simulator and connect a physical rover socket sending uno_q_client.py string-alert shape
+      await fetch(`${base}/api/sim/stop`, { method: "POST", headers: authHeaders(code) });
+      roverWs = new WebSocket(`ws://127.0.0.1:${port}/ws?role=rover&code=${encodeURIComponent(code)}`);
+      await waitForWsOpen(roverWs);
+
+      const unoAlertPromise = waitForWsMessage(
+        ws,
+        (m) => m.type === "alert" && (m.alert as PyroAlert | undefined)?.code === "fire_detected",
+        3000,
+      );
+      roverWs.send(
+        JSON.stringify({
+          type: "alert",
+          event: "fire_detected",
+          alert: "fire_detected",
+          severity: "critical",
+          message: "UNO Q detected skillet fire at 91.5% confidence.",
+          confidence: 91.5,
+        }),
+      );
+      const unoAlert = (await unoAlertPromise).alert as PyroAlert;
+      assert.equal(unoAlert.level, "fire");
+      assert.equal(unoAlert.fireDetected, true);
+      assert.match(unoAlert.detail, /91\.5% confidence/);
+
+      const statusSnap = (await (
+        await fetch(`${base}/api/state`, { headers: authHeaders(code) })
+      ).json()) as PyroStateSnapshot & { roverInfo?: { isSimulator?: boolean } };
+      assert.equal(statusSnap.roverInfo?.isSimulator, false);
+    } finally {
+      await closeWs(roverWs);
+      await closeWs(ws);
+      await backend.stop();
+    }
+  });
 });
 

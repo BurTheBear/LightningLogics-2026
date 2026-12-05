@@ -14,7 +14,7 @@ export type OwnerReport = {
 
 const ZONE_ES: Record<string, string> = { Grill: "Parrilla", Fryers: "Freidoras", Prep: "Preparación", Pass: "Pase", Dish: "Lavado", "Walk-in": "Cámara fría" };
 
-export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: number): OwnerReport {
+export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: number | null): OwnerReport {
   const es = lang === "es";
   const zn = (z: string) => (es ? ZONE_ES[z] ?? z : z);
   const fires = all.filter((i) => i.kind === "Fire");
@@ -64,7 +64,15 @@ export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: nu
   if (handled.length) recs.push(es ? `Reponer o revisar la manta (${handled.length} uso/s).` : `Check or replace the fire blanket (${handled.length} use${handled.length > 1 ? "s" : ""}).`);
   if (dismissed.length) recs.push(es ? "Revisar las falsas alarmas con el equipo para mejorar la detección." : "Go over the false alarms with Atharv's vision model to cut them down.");
   if (watching.length) recs.push(es ? "Hay eventos aún en observación: confirmen que se resolvieron." : "Some events are still marked watching: confirm they were resolved.");
-  recs.push(es ? `Batería de Pyro: ${battery}%. Cargar al cierre.` : `Pyro's battery: ${battery}%. Charge it at close.`);
+  if (battery != null) {
+    recs.push(es ? `Batería de Pyro: ${battery}%. Cargar al cierre.` : `Pyro's battery: ${battery}%. Charge it at close.`);
+  } else {
+    recs.push(
+      es
+        ? "Energía de Pyro: alimentación externa/USB-C (sin divisor de voltaje en pin A1)."
+        : "Pyro's power: running on external/USB-C power (no pack voltage sensor wired on pin A1).",
+    );
+  }
   recs.push(es ? "Pyro no reemplaza extintores ni el sistema de la campana: manténganlos inspeccionados." : "Pyro doesn't replace extinguishers or the hood system: keep them inspected.");
 
   const value = es

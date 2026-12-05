@@ -10,8 +10,20 @@
 
 import WebSocket from "ws";
 
-function clamp(n, min, max) {
-  return Math.max(min, Math.min(max, n));
+function clamp(n, min, max, fallback = min) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return Math.max(min, Math.min(max, fallback));
+  return Math.max(min, Math.min(max, num));
+}
+
+function mixDifferentialDrive(throttle, steer, speedLimit) {
+  const rawLeft = throttle + steer * 0.7;
+  const rawRight = throttle - steer * 0.7;
+  const peak = Math.max(1, Math.abs(rawLeft), Math.abs(rawRight));
+  return {
+    left: clamp((rawLeft / peak) * speedLimit, -1, 1, 0),
+    right: clamp((rawRight / peak) * speedLimit, -1, 1, 0),
+  };
 }
 
 function escapeXml(str) {
@@ -683,13 +695,12 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     if (sim.manualStop) return;
 
     if (cmd === "drive") {
-      sim.throttle = clamp(Number(cmdMsg.throttle) || 0, -1, 1);
-      sim.steer = clamp(Number(cmdMsg.steer) || 0, -1, 1);
-      if (typeof cmdMsg.speedLimit === "number") {
-        sim.speedLimit = clamp(cmdMsg.speedLimit, 0.2, 1.0);
+      sim.throttle = clamp(cmdMsg.throttle ?? 0, -1, 1, 0);
+      sim.steer = clamp(cmdMsg.steer ?? 0, -1, 1, 0);
+      if (typeof cmdMsg.speedLimit === "number" && Number.isFinite(cmdMsg.speedLimit)) {
+        sim.speedLimit = clamp(cmdMsg.speedLimit, 0.2, 1.0, sim.speedLimit);
       }
-      const left = clamp((sim.throttle + sim.steer * 0.7) * sim.speedLimit, -1, 1);
-      const right = clamp((sim.throttle - sim.steer * 0.7) * sim.speedLimit, -1, 1);
+      const { left, right } = mixDifferentialDrive(sim.throttle, sim.steer, sim.speedLimit);
       sim.motorLeftPct = Math.round(left * 100);
       sim.motorRightPct = Math.round(right * 100);
       emitTelemetry();
@@ -764,8 +775,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
           sim.phase += 0.2;
           let motorLoad = 0;
           if (!sim.manualStop) {
-            const left = clamp((sim.throttle + sim.steer * 0.7) * sim.speedLimit, -1, 1);
-            const right = clamp((sim.throttle - sim.steer * 0.7) * sim.speedLimit, -1, 1);
+            const { left, right } = mixDifferentialDrive(sim.throttle, sim.steer, sim.speedLimit);
             sim.motorLeftPct = Math.round(left * 100);
             sim.motorRightPct = Math.round(right * 100);
             motorLoad = (Math.abs(left) + Math.abs(right)) * 0.5;

@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import {
   discoverUnoQUrl,
   getDefaultUnoQUrl,
+  getSavedUnoQUrl,
   saveUnoQUrl,
   type UnoQBatteryStatus,
   type UnoQSceneVerifier,
@@ -153,18 +154,33 @@ export function UnoQStudio() {
 
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseUrlRef = useRef(baseUrl);
+  const lastDiscoverAtRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  // Zero-setup auto-connect: connects anyone on wormhole Wi-Fi OR HTTPS website without ever plugging in USB
+  useEffect(() => {
+    baseUrlRef.current = baseUrl;
+  }, [baseUrl]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Zero-setup auto-connect: respects saved/?unoq= URL first, then auto-discovers Wi-Fi LAN or HTTPS tunnel
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const initial = getDefaultUnoQUrl();
+      const initial = getSavedUnoQUrl();
       if (!cancelled) {
         setUrlInput(initial);
         setBaseUrl(initial);
       }
+      lastDiscoverAtRef.current = Date.now();
       const found = await discoverUnoQUrl(3500);
-      if (!cancelled && found) {
+      if (!cancelled && found && found !== baseUrlRef.current) {
         setUrlInput(found);
         setBaseUrl(found);
         setStreamNonce((n) => n + 1);
@@ -218,27 +234,36 @@ export function UnoQStudio() {
     };
   }, []);
 
-  // Poll live Arduino UNO Q /api/status (auto-discovers Wi-Fi LAN & HTTPS tunnel if unreachable)
+  // Poll live Arduino UNO Q /api/status (throttled auto-discovery on offline)
   const fetchStatus = useCallback(async () => {
+    const targetUrl = baseUrl;
     const ctrl = new AbortController();
     const tid = window.setTimeout(() => ctrl.abort(), 3200);
     try {
-      const res = await fetch(`${baseUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
+      const res = await fetch(`${targetUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
       window.clearTimeout(tid);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as UnoQStatus;
+      if (!mountedRef.current || baseUrlRef.current !== targetUrl) return;
       setStatus(data);
       setOnline(true);
     } catch {
       window.clearTimeout(tid);
-      const found = await discoverUnoQUrl(3200);
-      if (found && found !== baseUrl) {
-        setBaseUrl(found);
-        setUrlInput(found);
-        setStreamNonce((n) => n + 1);
-        return;
+      if (!mountedRef.current || baseUrlRef.current !== targetUrl) return;
+      const now = Date.now();
+      if (now - lastDiscoverAtRef.current >= 6000) {
+        lastDiscoverAtRef.current = now;
+        const found = await discoverUnoQUrl(3500);
+        if (mountedRef.current && found && found !== baseUrlRef.current) {
+          setBaseUrl(found);
+          setUrlInput(found);
+          setStreamNonce((n) => n + 1);
+          return;
+        }
       }
-      setOnline(false);
+      if (mountedRef.current && baseUrlRef.current === targetUrl) {
+        setOnline(false);
+      }
     }
   }, [baseUrl]);
 
@@ -248,11 +273,14 @@ export function UnoQStudio() {
     const tick = async () => {
       if (!active || inFlight) return;
       inFlight = true;
-      await fetchStatus();
-      inFlight = false;
+      try {
+        await fetchStatus();
+      } finally {
+        inFlight = false;
+      }
     };
-    tick();
-    const id = window.setInterval(tick, 300);
+    void tick();
+    const id = window.setInterval(() => void tick(), 450);
     return () => {
       active = false;
       window.clearInterval(id);
@@ -328,15 +356,21 @@ export function UnoQStudio() {
 
   async function postApi(path: string, payload?: Record<string, unknown>) {
     setBusyAction(true);
+    const ctrl = new AbortController();
+    const tid = window.setTimeout(() => ctrl.abort(), 4000);
     try {
       await fetch(`${baseUrl}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload ?? {}),
+        signal: ctrl.signal,
       });
+      window.clearTimeout(tid);
       await fetchStatus();
+    } catch {
+      window.clearTimeout(tid);
     } finally {
-      setBusyAction(false);
+      if (mountedRef.current) setBusyAction(false);
     }
   }
 
@@ -848,18 +882,25 @@ export function UnoQStudio() {
                     type="button"
                     disabled={!online || busyAction}
                     onClick={async () => {
+                      const ctrl = new AbortController();
+                      const tid = window.setTimeout(() => ctrl.abort(), 4000);
                       try {
-                        const r = await fetch(`${baseUrl}/api/battery`, { cache: "no-store" });
-                        const d = await r.json();
+                        const r = await fetch(`${baseUrl}/api/battery`, { cache: "no-store", signal: ctrl.signal });
+                        window.clearTimeout(tid);
+                        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                        const d = (await r.json()) as { battery?: UnoQBatteryStatus };
                         const b = d?.battery;
-                        setBatteryMsg(
-                          b?.measured && b.percent != null
-                            ? `${b.percent}% · ${b.voltage_v?.toFixed(2) ?? "?"}V`
-                            : b?.note || "Checked battery sensor",
-                        );
+                        if (mountedRef.current) {
+                          setBatteryMsg(
+                            b?.measured && b.percent != null
+                              ? `${b.percent}% · ${b.voltage_v?.toFixed(2) ?? "?"}V`
+                              : b?.note || "Checked battery sensor",
+                          );
+                        }
                         void fetchStatus();
                       } catch {
-                        setBatteryMsg("Could not reach battery sensor");
+                        window.clearTimeout(tid);
+                        if (mountedRef.current) setBatteryMsg("Could not reach battery sensor");
                       }
                     }}
                     className="shrink-0 rounded-lg border border-line bg-app px-2.5 py-1.5 text-[11.5px] font-semibold text-ink hover:bg-surface disabled:opacity-45"
@@ -943,7 +984,7 @@ export function UnoQStudio() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={!online || busyAction || Boolean(safety?.manual_stop) || !safety?.blanket_loaded}
+                  disabled={!online || busyAction || Boolean(safety?.manual_stop) || Boolean(safety?.deploying) || !safety?.blanket_loaded}
                   onClick={() => postApi("/api/deploy_blanket")}
                   className="ios-cta-flame inline-flex h-11 items-center justify-center gap-1.5 text-[13px] disabled:opacity-40"
                 >
