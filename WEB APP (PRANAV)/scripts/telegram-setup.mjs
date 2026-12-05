@@ -179,6 +179,12 @@ await telegram(token, "setMyShortDescription", { short_description: "Kitchen fir
 const alertKey = saved.alertKey || crypto.randomBytes(24).toString("hex");
 fs.writeFileSync(CONFIG_FILE, JSON.stringify({ alertKey, url: ALERT_URL, chatId: group.id }, null, 2) + "\n", { mode: 0o600 });
 say(`✅ Alert key saved in .pyro-telegram.json (git-ignored)`);
+// The robot (UNO Q app) sends its own fire alerts too: give it the same key.
+const ROBOT_CONFIG = path.join(ROOT, "..", "HARDWARE (VIVAN)", "uno_q_pyrobot", "uno_q_fire_app", "python", "pyro_telegram.json");
+if (fs.existsSync(path.dirname(ROBOT_CONFIG))) {
+  fs.writeFileSync(ROBOT_CONFIG, JSON.stringify({ alertKey, url: ALERT_URL }, null, 2) + "\n", { mode: 0o600 });
+  say("✅ Robot app gets the key too (uno_q_fire_app/python/pyro_telegram.json, git-ignored)");
+}
 
 say("\n☁️  Cloudflare: if a browser opens, log in (one time).");
 if (!wrangler(["whoami"])) fail("wrangler isn't working. Run `npm install` in this folder, then `npx wrangler login`.");
@@ -212,4 +218,5 @@ if (result.status !== 200) {
 say(`\n🎉 Done! Check "${group.title}" in Telegram for the test message.`);
 say("   Alerts now send automatically whenever the Pyro Connect server runs on this computer");
 say('   (it reads .pyro-telegram.json). Sample fire alert: npm run telegram:test -- --fire');
+say("   Re-upload the UNO Q app (Arduino App Lab) so the robot itself sends fire alerts too.");
 say("   Optional: @BotFather → /setuserpic → your bot → send the PyroBot logo.");

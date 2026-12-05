@@ -4,9 +4,15 @@ When Pyro finds a fire, lays the blanket, or gets E-stopped, everyone in the
 **PyroBot Alerts** Telegram group gets a push notification on their phone.
 
 ```
-rover / sim ─► Pyro Connect server ─► POST pyrobot.pages.dev/api/telegram-alert ─► Telegram bot ─► group
-              (team laptop, :8787)    (Cloudflare function, holds the bot token)
+rover / sim ─► Pyro Connect server ─┐
+              (team laptop, :8787)  ├─► POST pyrobot.pages.dev/api/telegram-alert ─► Telegram bot ─► group
+UNO Q app (on the robot) ───────────┘    (Cloudflare function, holds the bot token)
 ```
+
+Both senders are on: the Pyro Connect server forwards fire / blanket / clear / E-stop alerts, and the
+UNO Q app (`HARDWARE (VIVAN)/uno_q_pyrobot/uno_q_fire_app/python/main.py`, `send_telegram_alert`) sends
+"Fire detected" once a fire is confirmed and "E-stop pressed", so alerts arrive even when the web app
+talks straight to the robot. Each reads the key from a git-ignored file that `npm run telegram:setup` writes.
 
 The bot token only lives on Cloudflare (as a secret), never in git or on the laptop.
 
