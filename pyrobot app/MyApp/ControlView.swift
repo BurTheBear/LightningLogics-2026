@@ -94,9 +94,10 @@ struct ControlView: View {
     private var hero: some View {
         Group {
             if let image = cameraImage {
-                // Camera on top (below the clock and the "Control" title, never under them),
-                // then the title and Stop button underneath. Nothing covers the picture.
+                // "Pyro is watching" + Stop button first, then the full camera picture under it.
                 VStack(spacing: 24) {
+                    heroText
+                        .padding(.top, max(topInset, 59) + 60)
                     image
                         .resizable()
                         .interpolation(.high)
@@ -107,9 +108,7 @@ struct ControlView: View {
                         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
                             .strokeBorder(Color.line, lineWidth: 1))
                         .padding(.horizontal, 12)
-                        .padding(.top, topInset + 60)
                         .accessibilityLabel("Live camera from Pyro")
-                    heroText
                 }
             } else {
                 ZStack(alignment: .bottom) {
