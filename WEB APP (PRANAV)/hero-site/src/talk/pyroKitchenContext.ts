@@ -206,6 +206,23 @@ function parseStatePayload(payload: Record<string, unknown>): LivePyroSnapshot |
   return snapshot;
 }
 
+const OFFLINE_COOLDOWN_MS = 15_000;
+let offlineUntilMs = 0;
+
+export function resetPyroSnapshotCooldown(): void {
+  offlineUntilMs = 0;
+}
+
+function getStoredPairingCode(): string {
+  try {
+    return typeof globalThis.sessionStorage?.getItem === "function"
+      ? (globalThis.sessionStorage.getItem("pyro.pairingCode") ?? "").trim()
+      : "";
+  } catch {
+    return "";
+  }
+}
+
 interface ProbeOutcome {
   snapshot: LivePyroSnapshot | null;
   statusCode: number | null;
@@ -231,9 +248,15 @@ async function probeEndpoint(url: string, timeoutMs: number): Promise<ProbeOutco
       }, timeoutMs);
     }
 
+    const headers: Record<string, string> = { Accept: "application/json" };
+    const pairingCode = getStoredPairingCode();
+    if (pairingCode) {
+      headers["X-Pyro-Pairing-Code"] = pairingCode;
+    }
+
     const res = await globalThis.fetch(url, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers,
       cache: "no-store",
       ...(controller ? { signal: controller.signal } : {}),
     });
@@ -266,7 +289,8 @@ async function probeEndpoint(url: string, timeoutMs: number): Promise<ProbeOutco
 /**
  * Silently probes the local Pyro backend (`GET /api/state`, falling back to
  * `GET /api/health` only if `/api/state` returns 404/405) within a 1200ms
- * budget. Never throws and never logs to console when no backend is running.
+ * budget, backed by a 15-second offline cooldown so offline chats never spam
+ * repeated errors on every send.
  */
 export async function fetchLivePyroSnapshot(): Promise<LivePyroSnapshot> {
   try {
@@ -280,10 +304,14 @@ export async function fetchLivePyroSnapshot(): Promise<LivePyroSnapshot> {
     ) {
       return createDisconnectedSnapshot();
     }
+    if (Date.now() < offlineUntilMs) {
+      return createDisconnectedSnapshot();
+    }
 
     const deadline = Date.now() + FETCH_TIMEOUT_MS;
     const stateProbe = await probeEndpoint("/api/state", FETCH_TIMEOUT_MS);
     if (stateProbe.snapshot) {
+      offlineUntilMs = 0;
       return stateProbe.snapshot;
     }
 
@@ -294,13 +322,16 @@ export async function fetchLivePyroSnapshot(): Promise<LivePyroSnapshot> {
       if (remainingMs > 80) {
         const healthProbe = await probeEndpoint("/api/health", remainingMs);
         if (healthProbe.snapshot) {
+          offlineUntilMs = 0;
           return healthProbe.snapshot;
         }
       }
     }
 
+    offlineUntilMs = Date.now() + OFFLINE_COOLDOWN_MS;
     return createDisconnectedSnapshot();
   } catch {
+    offlineUntilMs = Date.now() + OFFLINE_COOLDOWN_MS;
     return createDisconnectedSnapshot();
   }
 }

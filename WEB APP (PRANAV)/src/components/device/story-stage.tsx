@@ -11,11 +11,11 @@ gsap.registerPlugin(ScrollTrigger);
 const PyroScene = dynamic(() => import("./pyro-scene"), { ssr: false });
 
 const steps = [
-  { at: 0, title: "Patrols the aisles", body: "Pyro drives the kitchen floor between stations, camera on." },
+  { at: 0, title: "Patrols the aisles", body: "Pyro drives the kitchen floor between stations, Logitech C925e camera on." },
   { at: 0.22, title: "Spots a pan fire", body: "AI vision flags flame at the grill and sends an alert to that station." },
-  { at: 0.4, title: "Checks it's sure", body: "Over 80% sure it's a fire, Pyro deploys on its own. Anyone can hit the E-stop." },
-  { at: 0.56, title: "Lays the fire blanket", body: "The arm swings out and drops the blanket over the pan, cutting off the air." },
-  { at: 0.8, title: "Backs off and reports", body: "The fire is out. Pyro logs what happened and returns to patrol." },
+  { at: 0.4, title: "Locks on at 50%+", body: "Over 50% sure it's a fire, Pyro drives straight to a 1.0 ft (30.5 cm) standoff without waiting. Anyone can hit E-STOP." },
+  { at: 0.56, title: "Drags the AEGIS-DRAG blanket", body: "Zero arm motors: Pyro drags its 100% passive floor-dragging fiberglass blanket smoothly across the flames, cutting off oxygen." },
+  { at: 0.8, title: "Clears and reports", body: "The fire is out. Pyro logs what happened and returns to patrol." },
 ];
 
 /**
@@ -65,8 +65,8 @@ export function StoryStage() {
                 key={s.title}
                 aria-hidden={i !== step}
                 className={cn(
-                  "absolute left-0 top-0 transition-[opacity,transform,filter] duration-500 ease-[var(--ease-out-quint)]",
-                  i === step ? "opacity-100 blur-0" : "translate-y-3 opacity-0 blur-[4px]",
+                  "absolute left-0 top-0 transition-[opacity,transform] duration-500 ease-[var(--ease-out-quint)]",
+                  i === step ? "opacity-100" : "translate-y-3 opacity-0",
                   i === 0 && "relative",
                 )}
               >
@@ -94,11 +94,11 @@ export function StoryStage() {
           <p className="flex items-center gap-2 text-[12px] font-medium text-alert">
             <span className="size-2 rounded-full bg-alert" /> Grill · fire detected · 97%
           </p>
-          <p className="mt-1.5 text-[14px] text-ink">Lay the fire blanket over the pan?</p>
+          <p className="mt-1.5 text-[14px] text-ink">Drag AEGIS-DRAG blanket across fire?</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[13px] font-medium">
-            <span className="rounded-lg border border-line py-1.5 text-center text-ink-2">Dismiss</span>
+            <span className="rounded-lg border border-line py-1.5 text-center text-ink-2">E-STOP</span>
             <span className={cn("rounded-lg py-1.5 text-center text-white transition-colors", confirmed ? "bg-ok" : "bg-ink")}>
-              {confirmed ? "Confirmed" : "Confirm"}
+              {confirmed ? "Active" : "Proceed"}
             </span>
           </div>
         </div>

@@ -29,8 +29,18 @@ const MAX_ALERTS = 40;
 const MAX_USED_NONCES = 2000;
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80;
+const MAX_MJPEG_CLIENTS = 16;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
 const VALID_ALERT_LEVELS = new Set(["fire", "deploy", "clear", "estop", "info"]);
+const ALLOWED_CAMERA_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function normalizeCameraMime(rawMime) {
+  const cleaned = sanitizeString(String(rawMime || ""), 64)
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return ALLOWED_CAMERA_MIMES.has(cleaned) ? cleaned : "image/jpeg";
+}
 
 function clamp(n, min, max, fallback = min) {
   const num = Number(n);
@@ -100,6 +110,7 @@ export function createPyroBackend(options = {}) {
   const deadmanMs = options.deadmanTimeoutMs ?? DEADMAN_TIMEOUT_MS;
   const wsPingIntervalMs = options.wsPingIntervalMs ?? WS_PING_INTERVAL_MS;
   const exposeLocalPairing = options.exposeLocalPairing !== false;
+  const requirePairingOnReads = options.requirePairingOnReads !== false;
 
   const rawPairingCode = options.pairingCode ?? process.env.PYRO_PAIRING_CODE;
   const pairingCode =
@@ -197,7 +208,7 @@ export function createPyroBackend(options = {}) {
       lastDriveAt: 0,
     },
     actuators: {
-      armAngleDeg: 0,
+      passiveDragReady: true,
       ledBarOn: true,
     },
     vision: {
@@ -210,6 +221,7 @@ export function createPyroBackend(options = {}) {
       fireActive: false,
       fireExtinguished: null,
       blanketLoaded: null,
+      passiveDragReady: null,
       deploying: false,
       confidence: null,
       peakTempC: null,
@@ -226,7 +238,6 @@ export function createPyroBackend(options = {}) {
       wifiRssi: null,
       motorLeftPct: null,
       motorRightPct: null,
-      armAngleDeg: null,
       autoDeployThresholdPct: AUTO_DEPLOY_CONFIDENCE_THRESHOLD,
       detections: [],
       updatedAt: null,
@@ -502,7 +513,7 @@ export function createPyroBackend(options = {}) {
       code: "estop_engaged",
       level: "estop",
       title: "Emergency stop engaged",
-      detail: `${state.manualStopReason}. Straight arm and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% deployment frozen until cleared.`,
+      detail: `${state.manualStopReason}. 4WD drive motors and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% AEGIS-DRAG smothering frozen until cleared.`,
       fireDetected: Boolean(state.telemetry.fireActive),
       confidence: state.telemetry.confidence,
       autonomous: false,
@@ -542,7 +553,7 @@ export function createPyroBackend(options = {}) {
     }
     appendChat({
       sender: "system",
-      text: `Emergency Stop engaged (${state.manualStopReason}). Drive motors, straight arm, and autonomous deployment locked until explicitly cleared.`,
+      text: `Emergency Stop engaged (${state.manualStopReason}). All 4WD drive motors and autonomous AEGIS-DRAG smothering locked until explicitly cleared.`,
     });
     return ackPayload;
   }
@@ -550,12 +561,18 @@ export function createPyroBackend(options = {}) {
   function clearEstop() {
     state.manualStop = false;
     state.manualStopReason = null;
+    const wasSmothered =
+      state.telemetry.fireExtinguished === true ||
+      state.telemetry.blanketLoaded === false ||
+      state.telemetry.passiveDragReady === false ||
+      state.telemetry.status === "fire_smothered" ||
+      state.telemetry.status === "smothered";
     state.telemetry.status = !state.roverConnected
       ? "disconnected"
       : state.telemetry.fireActive
         ? "fire_detected"
-        : state.telemetry.blanketLoaded === false
-          ? "smothered"
+        : wasSmothered
+          ? "fire_smothered"
           : "all_clear";
     state.telemetry.updatedAt = nowIso();
     const relayed = sendToRover({
@@ -619,10 +636,11 @@ export function createPyroBackend(options = {}) {
 
   function handleCameraFrame(buffer, mime = "image/jpeg", meta = {}) {
     if (!buffer || buffer.length === 0 || buffer.length > MAX_FRAME_BYTES) return false;
+    const safeMime = normalizeCameraMime(mime);
     const now = Date.now();
     state.lastSeenAt = nowIso();
     state.camera.buffer = buffer;
-    state.camera.mime = mime;
+    state.camera.mime = safeMime;
     state.camera.base64 = buffer.toString("base64");
     state.camera.frameSeq += 1;
     state.camera.lastFrameAt = now;
@@ -644,7 +662,7 @@ export function createPyroBackend(options = {}) {
 
     broadcastToOperators({
       type: "camera_frame",
-      mime,
+      mime: safeMime,
       seq: state.camera.frameSeq,
       fps: state.camera.fps,
       width: state.camera.width,
@@ -655,10 +673,13 @@ export function createPyroBackend(options = {}) {
 
     if (mjpegClients.size > 0) {
       const header =
-        `--pyroframe\r\nContent-Type: ${mime}\r\nContent-Length: ${buffer.length}\r\n\r\n`;
+        `--pyroframe\r\nContent-Type: ${safeMime}\r\nContent-Length: ${buffer.length}\r\n\r\n`;
       for (const res of mjpegClients) {
         if (res.writableEnded || res.destroyed) {
           mjpegClients.delete(res);
+          continue;
+        }
+        if (res.writableNeedDrain) {
           continue;
         }
         try {
@@ -686,8 +707,18 @@ export function createPyroBackend(options = {}) {
     }
 
     const t = state.telemetry;
-    if (typeof raw.confidence === "number") {
-      const c = raw.confidence <= 1.0 && raw.confidence >= 0 ? raw.confidence * 100 : raw.confidence;
+    if (typeof raw.confidencePct === "number" || typeof raw.confidence_pct === "number") {
+      const pct = raw.confidencePct ?? raw.confidence_pct;
+      t.confidence = Math.round(clamp(pct, 0, 100) * 10) / 10;
+    } else if (typeof raw.confidenceRatio === "number" || typeof raw.confidence_ratio === "number") {
+      const ratio = raw.confidenceRatio ?? raw.confidence_ratio;
+      t.confidence = Math.round(clamp(ratio * 100, 0, 100) * 10) / 10;
+    } else if (typeof raw.confidence === "number") {
+      const explicitRatio =
+        raw.confidenceScale === "ratio" ||
+        raw.confidenceUnit === "ratio" ||
+        raw.confidenceNormalized === true;
+      const c = explicitRatio ? raw.confidence * 100 : raw.confidence;
       t.confidence = Math.round(clamp(c, 0, 100) * 10) / 10;
     }
     if (
@@ -695,8 +726,9 @@ export function createPyroBackend(options = {}) {
       typeof raw.auto_deploy_threshold_pct === "number"
     ) {
       const rawThresh = raw.autoDeployThresholdPct ?? raw.auto_deploy_threshold_pct;
-      const pct = rawThresh <= 1.0 && rawThresh > 0 ? rawThresh * 100 : rawThresh;
-      t.autoDeployThresholdPct = Math.round(clamp(pct, 0, 100, AUTO_DEPLOY_CONFIDENCE_THRESHOLD) * 10) / 10;
+      t.autoDeployThresholdPct = Math.round(
+        clamp(rawThresh, 0, 100, AUTO_DEPLOY_CONFIDENCE_THRESHOLD) * 10,
+      ) / 10;
     }
     if (typeof raw.peakTempC === "number" || typeof raw.peak_temp_c === "number") {
       t.peakTempC = Math.round(clamp(raw.peakTempC ?? raw.peak_temp_c, -20, 1200) * 10) / 10;
@@ -742,15 +774,19 @@ export function createPyroBackend(options = {}) {
     if (typeof raw.motorRightPct === "number" || typeof raw.motor_r === "number") {
       t.motorRightPct = Math.round(clamp(raw.motorRightPct ?? raw.motor_r, -100, 100, 0));
     }
-    if (typeof raw.armAngleDeg === "number" || typeof raw.arm_angle === "number") {
-      t.armAngleDeg = Math.round(clamp(raw.armAngleDeg ?? raw.arm_angle, 0, 180));
-      state.actuators.armAngleDeg = t.armAngleDeg;
+    if (typeof raw.passiveDragReady === "boolean" || typeof raw.passive_drag_ready === "boolean") {
+      t.passiveDragReady = Boolean(raw.passiveDragReady ?? raw.passive_drag_ready);
+      state.actuators.passiveDragReady = t.passiveDragReady;
     }
     if (typeof raw.deploying === "boolean") {
       t.deploying = raw.deploying;
     }
     if (typeof raw.blanketLoaded === "boolean" || typeof raw.blanket_loaded === "boolean") {
       t.blanketLoaded = Boolean(raw.blanketLoaded ?? raw.blanket_loaded);
+      if (raw.passiveDragReady === undefined && raw.passive_drag_ready === undefined) {
+        t.passiveDragReady = t.blanketLoaded;
+        state.actuators.passiveDragReady = t.blanketLoaded;
+      }
     }
     if (typeof raw.fireActive === "boolean" || typeof raw.fire_active === "boolean") {
       t.fireActive = Boolean(raw.fireActive ?? raw.fire_active);
@@ -763,6 +799,17 @@ export function createPyroBackend(options = {}) {
     }
     if (typeof raw.status === "string" && !state.manualStop) {
       t.status = sanitizeString(raw.status, 48);
+      if (
+        raw.deploying === undefined &&
+        (t.status === "fire_smothered" ||
+          t.status === "smothered" ||
+          t.status === "all_clear" ||
+          t.status === "patrolling" ||
+          t.status === "extinguished" ||
+          t.status === "estop_latched")
+      ) {
+        t.deploying = false;
+      }
     }
     if (state.manualStop) {
       t.status = "estop_latched";
@@ -832,8 +879,8 @@ export function createPyroBackend(options = {}) {
       return { ok: false, error: "Unsupported sensitivity level" };
     }
 
-    if (cmd === "led_bar") {
-      state.actuators.ledBarOn = Boolean(payload.enabled);
+    if (cmd === "led_bar" || cmd === "led") {
+      state.actuators.ledBarOn = Boolean(payload.enabled ?? payload.on);
       sendToRover({ type: "command", cmd: "led_bar", enabled: state.actuators.ledBarOn });
       broadcastToOperators({ type: "actuators_update", actuators: { ...state.actuators } });
       return { ok: true, actuators: { ...state.actuators } };
@@ -842,6 +889,8 @@ export function createPyroBackend(options = {}) {
     if (cmd === "confirm_extinguished") {
       const deploymentOccurred =
         state.telemetry.blanketLoaded === false ||
+        state.telemetry.passiveDragReady === false ||
+        state.telemetry.status === "fire_smothered" ||
         state.telemetry.status === "smothered" ||
         state.telemetry.status === "all_clear" ||
         state.telemetry.status === "deployed_awaiting_confirm" ||
@@ -849,14 +898,18 @@ export function createPyroBackend(options = {}) {
       if (!deploymentOccurred) {
         return {
           ok: false,
-          error: "Cannot confirm fire extinguished before a blanket deployment has occurred.",
+          error: "Cannot confirm fire extinguished before a passive AEGIS-DRAG smother pass has occurred.",
         };
       }
       const extinguished = Boolean(payload.extinguished);
       state.telemetry.fireExtinguished = extinguished;
+      state.telemetry.deploying = false;
       if (extinguished) {
         state.telemetry.fireActive = false;
-        state.telemetry.status = "smothered";
+        state.telemetry.blanketLoaded = false;
+        state.telemetry.passiveDragReady = false;
+        state.actuators.passiveDragReady = false;
+        state.telemetry.status = "fire_smothered";
       } else {
         state.telemetry.fireActive = true;
         state.telemetry.status = "fire_detected";
@@ -867,24 +920,25 @@ export function createPyroBackend(options = {}) {
       appendChat({
         sender: "system",
         text: extinguished
-          ? "Operator confirmed: fire is extinguished. Pyro holding cooled position."
+          ? "Operator confirmed: fire is smothered. Pyro holding safe standby."
           : "Operator reported: fire still active. Use a UL-listed Class K/ABC extinguisher and evacuate if flare-up grows.",
       });
       return { ok: true, extinguished };
     }
 
-    if (cmd === "ignite_test" || cmd === "reload_blanket") {
+    if (cmd === "ignite_test" || cmd === "reload_blanket" || cmd === "reset_drag") {
       if (state.manualStop) {
         return { ok: false, error: "Manual E-stop active. Clear E-stop first." };
       }
-      if (cmd === "reload_blanket") {
+      const isReset = cmd === "reload_blanket" || cmd === "reset_drag";
+      if (isReset) {
         state.telemetry.fireActive = false;
         state.telemetry.fireExtinguished = null;
         state.telemetry.blanketLoaded = true;
+        state.telemetry.passiveDragReady = true;
+        state.actuators.passiveDragReady = true;
         state.telemetry.deploying = false;
         state.telemetry.deployProgress = 0;
-        state.telemetry.armAngleDeg = 0;
-        state.actuators.armAngleDeg = 0;
         if (state.roverConnected) {
           state.telemetry.status = "all_clear";
         }
@@ -892,16 +946,16 @@ export function createPyroBackend(options = {}) {
         state.telemetry.fireActive = true;
         state.telemetry.fireExtinguished = null;
         state.telemetry.blanketLoaded = true;
+        state.telemetry.passiveDragReady = true;
+        state.actuators.passiveDragReady = true;
         state.telemetry.deploying = false;
         state.telemetry.deployProgress = 0;
-        state.telemetry.armAngleDeg = 0;
-        state.actuators.armAngleDeg = 0;
         if (state.roverConnected) {
           state.telemetry.status = "fire_detected";
         }
       }
       state.telemetry.updatedAt = nowIso();
-      const relayed = sendToRover({ type: "command", cmd });
+      const relayed = sendToRover({ type: "command", cmd: isReset ? "reload_blanket" : cmd });
       broadcastToOperators({ type: "status", status: getPublicStatus() });
       return { ok: true, cmd, relayed };
     }
@@ -909,7 +963,7 @@ export function createPyroBackend(options = {}) {
     if (state.manualStop) {
       return {
         ok: false,
-        error: "Manual E-stop interlock active. Reset E-stop before moving or deploying.",
+        error: "Manual E-stop interlock active. Reset E-stop before moving or smothering.",
       };
     }
 
@@ -943,15 +997,6 @@ export function createPyroBackend(options = {}) {
       return { ok: true, drive: { throttle: 0, steer: 0, speedLimit: state.drive.speedLimit } };
     }
 
-    if (cmd === "arm") {
-      const angle = Math.round(clamp(payload.angleDeg ?? 0, 0, 180));
-      state.actuators.armAngleDeg = angle;
-      state.telemetry.armAngleDeg = angle;
-      sendToRover({ type: "command", cmd: "arm", angleDeg: angle });
-      broadcastToOperators({ type: "actuators_update", actuators: { ...state.actuators } });
-      return { ok: true, angleDeg: angle };
-    }
-
     if (cmd === "deploy_blanket") {
       if (payload.confirmationToken !== undefined && payload.confirmationToken !== null) {
         const consumed = consumeConfirmToken(payload.confirmationToken, "deploy_blanket");
@@ -960,10 +1005,25 @@ export function createPyroBackend(options = {}) {
         }
       }
       if (state.telemetry.blanketLoaded === false) {
-        return { ok: false, error: "Blanket already deployed. Reload blanket before re-deploying." };
+        return { ok: false, error: "Passive AEGIS-DRAG blanket already deployed. Reset before next pass." };
       }
       if (state.telemetry.deploying) {
         return { ok: true, alreadyDeploying: true, relayed: false };
+      }
+      const autonomous = Boolean(payload.autonomous);
+      const timestamp = nowIso();
+      const sent = sendToRover({
+        type: "command",
+        cmd: "deploy_blanket",
+        autonomous,
+        timestamp,
+      });
+      if (!sent) {
+        return {
+          ok: false,
+          relayed: false,
+          error: "No Pyro rover connected to execute passive AEGIS-DRAG floor-drag pass.",
+        };
       }
       state.drive.throttle = 0;
       state.drive.steer = 0;
@@ -971,20 +1031,13 @@ export function createPyroBackend(options = {}) {
       state.telemetry.status = "deploying";
       state.telemetry.deploying = true;
       state.telemetry.fireExtinguished = null;
-      state.telemetry.updatedAt = nowIso();
-      const autonomous = Boolean(payload.autonomous);
-      const sent = sendToRover({
-        type: "command",
-        cmd: "deploy_blanket",
-        autonomous,
-        timestamp: state.telemetry.updatedAt,
-      });
+      state.telemetry.updatedAt = timestamp;
       broadcastToOperators({ type: "status", status: getPublicStatus() });
       appendChat({
         sender: "system",
-        text: "Straight-arm blanket deployment command sent to Pyro (0° → 180°).",
+        text: "Passive AEGIS-DRAG 4WD floor-drag smother command sent to Pyro (zero arm motors).",
       });
-      return { ok: true, relayed: sent, autonomous };
+      return { ok: true, relayed: true, autonomous };
     }
 
     return { ok: false, error: `Unknown command: ${cmd}` };
@@ -1047,27 +1100,42 @@ export function createPyroBackend(options = {}) {
     return new Promise((resolve, reject) => {
       const chunks = [];
       let total = 0;
+      let settled = false;
       req.on("data", (chunk) => {
+        if (settled) return;
         total += chunk.length;
         if (total > MAX_BODY_BYTES) {
-          reject(new Error("Payload too large"));
-          req.destroy();
+          settled = true;
+          req.pause();
+          const err = new Error("Payload too large");
+          err.statusCode = 413;
+          reject(err);
           return;
         }
         chunks.push(chunk);
       });
-      req.on("end", () => resolve(Buffer.concat(chunks)));
-      req.on("error", reject);
+      req.on("end", () => {
+        if (settled) return;
+        settled = true;
+        resolve(Buffer.concat(chunks));
+      });
+      req.on("error", (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      });
     });
   }
 
-  function sendJson(res, statusCode, body, origin = null) {
+  function sendJson(res, statusCode, body, origin = null, extraHeaders = null) {
+    if (res.headersSent || res.destroyed) return;
     const json = JSON.stringify(body);
     res.writeHead(statusCode, {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Length": Buffer.byteLength(json, "utf8"),
       "Cache-Control": "no-store",
       ...buildCorsHeaders(origin),
+      ...(extraHeaders || {}),
     });
     res.end(json);
   }
@@ -1088,9 +1156,18 @@ export function createPyroBackend(options = {}) {
 
   function detachActiveRover(ws, { notifyOperators = true, logDisconnect = true } = {}) {
     if (activeRover !== ws) return;
+    const wasSimulator = Boolean(state.roverInfo?.isSimulator);
     activeRover = null;
     state.roverConnected = false;
     state.roverInfo = null;
+    if (wasSimulator) {
+      const simToStop = simulator;
+      simulator = null;
+      state.simulationRunning = false;
+      if (simToStop) {
+        void simToStop.stop().catch(() => {});
+      }
+    }
     state.drive.throttle = 0;
     state.drive.steer = 0;
     state.drive.lastDriveAt = 0;
@@ -1197,7 +1274,13 @@ export function createPyroBackend(options = {}) {
 
   const httpServer = http.createServer(async (req, res) => {
     const method = req.method || "GET";
-    const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || `${host}:${actualPort}`}`);
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(req.url || "/", `http://${req.headers.host || `${host}:${actualPort}`}`);
+    } catch {
+      sendJson(res, 400, { ok: false, error: "Malformed request URL or Host header" }, null);
+      return;
+    }
     const pathname = parsedUrl.pathname;
 
     const originCheck = checkOrigin(req);
@@ -1256,29 +1339,43 @@ export function createPyroBackend(options = {}) {
       }
 
       if (method === "GET" && (pathname === "/api/status" || pathname === "/api/state")) {
+        if (requirePairingOnReads && !requireHttpPairing(req, res, parsedUrl, originCheck.origin)) {
+          return;
+        }
         sendJson(res, 200, getPublicStatus(), originCheck.origin);
         return;
       }
 
       if (method === "GET" && pathname === "/api/alerts") {
+        if (requirePairingOnReads && !requireHttpPairing(req, res, parsedUrl, originCheck.origin)) {
+          return;
+        }
         sendJson(res, 200, { ok: true, alerts: state.alerts.slice(-MAX_ALERTS) }, originCheck.origin);
         return;
       }
 
       if (method === "GET" && pathname === "/api/telemetry/history") {
+        if (requirePairingOnReads && !requireHttpPairing(req, res, parsedUrl, originCheck.origin)) {
+          return;
+        }
         sendJson(res, 200, { ok: true, samples: state.telemetryHistory }, originCheck.origin);
         return;
       }
 
       if (method === "GET" && pathname === "/api/camera/frame") {
+        if (requirePairingOnReads && !requireHttpPairing(req, res, parsedUrl, originCheck.origin)) {
+          return;
+        }
         if (!state.camera.buffer) {
           sendJson(res, 404, { ok: false, error: "No camera frame available yet" }, originCheck.origin);
           return;
         }
+        const safeMime = normalizeCameraMime(state.camera.mime || "image/jpeg");
         res.writeHead(200, {
-          "Content-Type": state.camera.mime || "image/jpeg",
+          "Content-Type": safeMime,
           "Content-Length": state.camera.buffer.length,
           "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
           ...buildCorsHeaders(originCheck.origin),
         });
         res.end(state.camera.buffer);
@@ -1286,16 +1383,30 @@ export function createPyroBackend(options = {}) {
       }
 
       if (method === "GET" && pathname === "/api/camera/stream") {
+        if (requirePairingOnReads && !requireHttpPairing(req, res, parsedUrl, originCheck.origin)) {
+          return;
+        }
+        if (mjpegClients.size >= MAX_MJPEG_CLIENTS) {
+          sendJson(
+            res,
+            503,
+            { ok: false, error: "Too many concurrent camera stream viewers" },
+            originCheck.origin,
+          );
+          return;
+        }
         res.writeHead(200, {
           "Content-Type": "multipart/x-mixed-replace; boundary=pyroframe",
           "Cache-Control": "no-store, no-cache",
+          "X-Content-Type-Options": "nosniff",
           Connection: "keep-alive",
           ...buildCorsHeaders(originCheck.origin),
         });
         mjpegClients.add(res);
-        if (state.camera.buffer && state.camera.mime) {
+        if (state.camera.buffer && state.camera.mime && !res.writableEnded && !res.destroyed) {
+          const safeMime = normalizeCameraMime(state.camera.mime);
           res.write(
-            `--pyroframe\r\nContent-Type: ${state.camera.mime}\r\nContent-Length: ${state.camera.buffer.length}\r\n\r\n`,
+            `--pyroframe\r\nContent-Type: ${safeMime}\r\nContent-Length: ${state.camera.buffer.length}\r\n\r\n`,
           );
           res.write(state.camera.buffer);
           res.write("\r\n");
@@ -1312,7 +1423,7 @@ export function createPyroBackend(options = {}) {
       if (method === "POST" && pathname === "/api/camera/frame") {
         if (!requireHttpPairing(req, res, parsedUrl, originCheck.origin)) return;
         const body = await readRequestBody(req);
-        const contentType = String(req.headers["content-type"] || "image/jpeg").split(";")[0].trim();
+        const contentType = normalizeCameraMime(req.headers["content-type"] || "image/jpeg");
         const accepted = handleCameraFrame(body, contentType);
         sendJson(res, accepted ? 200 : 400, { ok: accepted, seq: state.camera.frameSeq }, originCheck.origin);
         return;
@@ -1372,15 +1483,22 @@ export function createPyroBackend(options = {}) {
 
       sendJson(res, 404, { ok: false, error: "Not found" }, originCheck.origin);
     } catch (err) {
-      sendJson(
-        res,
-        400,
-        {
-          ok: false,
-          error: err instanceof Error ? err.message : "Bad request",
-        },
-        originCheck.origin,
-      );
+      if (!res.headersSent && !res.destroyed) {
+        const statusCode =
+          err && typeof err === "object" && typeof err.statusCode === "number"
+            ? err.statusCode
+            : 400;
+        sendJson(
+          res,
+          statusCode,
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : "Bad request",
+          },
+          originCheck.origin,
+          statusCode === 413 ? { Connection: "close" } : null,
+        );
+      }
     }
   });
 
@@ -1418,7 +1536,18 @@ export function createPyroBackend(options = {}) {
       socket.destroy();
       return;
     }
-    const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || `${host}:${actualPort}`}`);
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(req.url || "/", `http://${req.headers.host || `${host}:${actualPort}`}`);
+    } catch {
+      try {
+        socket.write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+      } catch {
+        // ignore
+      }
+      socket.destroy();
+      return;
+    }
     if (parsedUrl.pathname !== "/ws") {
       socket.destroy();
       return;
@@ -1450,15 +1579,26 @@ export function createPyroBackend(options = {}) {
     const role = (parsedUrl.searchParams.get("role") || "operator").toLowerCase();
 
     if (role === "rover") {
+      const isSimConn = parsedUrl.searchParams.get("sim") === "1";
       if (activeRover && activeRover !== ws) {
+        const previousRover = activeRover;
+        const previousWasSim = Boolean(state.roverInfo?.isSimulator);
+        activeRover = null;
+        if (previousWasSim && !isSimConn) {
+          const simToStop = simulator;
+          simulator = null;
+          state.simulationRunning = false;
+          if (simToStop) {
+            void simToStop.stop().catch(() => {});
+          }
+        }
         try {
-          activeRover.close(1000, "Replaced by newer rover connection");
+          previousRover.close(1000, "Replaced by newer rover connection");
         } catch {
           // ignore
         }
       }
       activeRover = ws;
-      const isSimConn = parsedUrl.searchParams.get("sim") === "1";
       state.roverConnected = true;
       state.roverInfo = {
         name: sanitizeString(parsedUrl.searchParams.get("name") || "PyroBot 4WD (UNO Q)", 80),
@@ -1522,7 +1662,7 @@ export function createPyroBackend(options = {}) {
 
         if (msg.type === "camera_frame" && typeof msg.data === "string") {
           const buf = Buffer.from(msg.data, "base64");
-          const mime = sanitizeString(String(msg.mime || "image/jpeg"), 40) || "image/jpeg";
+          const mime = normalizeCameraMime(msg.mime || "image/jpeg");
           handleCameraFrame(buf, mime, { width: msg.width, height: msg.height });
           return;
         }

@@ -4,12 +4,12 @@ import ImageIO
 
 // How the app talks to PyroBot. Full spec: root AGENTS.md §5 and HARDWARE (VIVAN)/ROBOT-LINK.md.
 //
-//   iPhone app ──WebSocket──► Pyro Connect server ──WebSocket──► rover (UNO Q) ──serial──► motors / arm
+//   iPhone app ──WebSocket──► Pyro Connect server ──WebSocket──► rover (UNO Q) ──serial──► drive motors
 //   (operator)                (team laptop, :8787)               (uno_q_client.py)
 //
 // The app connects as an *operator*:  ws://<laptop-ip>:8787/ws?role=operator&code=<PAIRING CODE>
-// It sends   { "type": "command", "cmd": "drive" | "stop" | "estop" | "clear_estop" | "deploy_blanket" | ... }
-// It gets    hello / status / telemetry / alert / camera_frame / confirm_token / command_ack
+// It sends   { "type": "command", "cmd": "drive" | "stop" | "estop" | "clear_estop" | ... }
+// It gets    hello / status / telemetry / alert / camera_frame / command_ack
 
 /// Where the server or Arduino UNO Q is, and optional 6-character pairing code for Pyro Connect.
 struct Pairing: Codable, Equatable {
@@ -47,11 +47,33 @@ struct Pairing: Codable, Equatable {
 
     var socketURL: URL? {
         guard !isUnoQDirect else { return nil }
+        var cleaned = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = cleaned.lowercased()
+        var scheme = "ws"
+        if lower.hasPrefix("wss://") {
+            scheme = "wss"
+            cleaned = String(cleaned.dropFirst(6))
+        } else if lower.hasPrefix("ws://") {
+            cleaned = String(cleaned.dropFirst(5))
+        } else if lower.hasPrefix("https://") {
+            scheme = "wss"
+            cleaned = String(cleaned.dropFirst(8))
+        } else if lower.hasPrefix("http://") {
+            cleaned = String(cleaned.dropFirst(7))
+        }
+        if let slashIdx = cleaned.firstIndex(of: "/") {
+            cleaned = String(cleaned[..<slashIdx])
+        }
+        guard !cleaned.isEmpty else { return nil }
         var parts = URLComponents()
-        parts.scheme = "ws"
-        let hostAndPort = host.split(separator: ":", maxSplits: 1).map(String.init)
+        parts.scheme = scheme
+        let hostAndPort = cleaned.split(separator: ":", maxSplits: 1).map(String.init)
         parts.host = hostAndPort.first
-        parts.port = hostAndPort.count > 1 ? Int(hostAndPort[1]) : 8787
+        if hostAndPort.count > 1, let p = Int(hostAndPort[1]) {
+            parts.port = p
+        } else if scheme == "ws" {
+            parts.port = 8787
+        }
         parts.path = "/ws"
         parts.queryItems = [
             URLQueryItem(name: "role", value: "operator"),
@@ -75,8 +97,8 @@ struct Pairing: Codable, Equatable {
     }
 
     init(host: String, code: String = "") {
-        self.host = host.trimmingCharacters(in: .whitespaces)
-        self.code = code.trimmingCharacters(in: .whitespaces).uppercased()
+        self.host = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.code = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
     }
 
     // Saved on the phone so the app reconnects next launch.
@@ -134,7 +156,9 @@ enum UnoQFinder {
 
     /// True only if `raw` answers /api/status like the UNO Q does (Macs also use port 7000 for AirPlay).
     static func isUnoQ(_ raw: String, timeout: TimeInterval) async -> Bool {
-        guard let url = URL(string: "\(raw)/api/status") else { return false }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = URL(string: trimmed) else { return false }
+        let url = base.appendingPathComponent("api/status")
         var req = URLRequest(url: url)
         req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -213,6 +237,11 @@ final class UnoQControlSocket {
     private var task: URLSessionWebSocketTask?
     private var currentURL: URL?
     private(set) var isOpen = false
+
+    deinit {
+        task?.cancel(with: .goingAway, reason: nil)
+        session?.invalidateAndCancel()
+    }
 
     static func socketURL(for base: URL) -> URL? {
         guard var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
@@ -314,6 +343,10 @@ final class RobotSocket {
     var onClose: () -> Void = {}
 
     private var task: URLSessionWebSocketTask?
+
+    deinit {
+        task?.cancel(with: .goingAway, reason: nil)
+    }
 
     func connect(to url: URL) {
         disconnect()

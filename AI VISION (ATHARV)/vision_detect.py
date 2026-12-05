@@ -4,6 +4,7 @@ import argparse
 import ast
 import json
 import math
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,11 +14,37 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+CPU_USAGE_CAP_FRAC = 0.70
+CPU_THREAD_CAP = max(1, int((os.cpu_count() or 4) * CPU_USAGE_CAP_FRAC))
+
+
+def _apply_compute_caps(requested_threads: int | None = None) -> int:
+    """Cap CPU threads (OpenCV/ONNX/PyTorch) and CUDA memory fraction to 70%."""
+    threads = (
+        max(1, min(CPU_THREAD_CAP, int(requested_threads)))
+        if requested_threads is not None
+        else CPU_THREAD_CAP
+    )
+    try:
+        cv2.setNumThreads(threads)
+    except Exception:
+        pass
+    try:
+        import torch  # type: ignore
+        torch.set_num_threads(threads)
+        if torch.cuda.is_available():
+            torch.cuda.set_per_process_memory_fraction(CPU_USAGE_CAP_FRAC)
+    except Exception:
+        pass
+    return threads
+
 
 class Detector:
     def __init__(self, weights, threshold, threads):
+        capped_threads = _apply_compute_caps(threads)
         options = ort.SessionOptions()
-        options.intra_op_num_threads = threads
+        options.intra_op_num_threads = capped_threads
+        options.inter_op_num_threads = 1
         self.session = ort.InferenceSession(
             str(weights), sess_options=options, providers=["CPUExecutionProvider"]
         )

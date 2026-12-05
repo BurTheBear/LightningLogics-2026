@@ -262,7 +262,7 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
     assert.match(combinedText, /not a (?:substitute|replacement)/i);
   });
 
-  it("5. blanket-arm describes the single straight 180° arm (zero claw/gripper) and fire-blanket describes the pre-spread attached blanket", () => {
+  it("5. blanket-arm describes the 100% passive AEGIS-DRAG floor-drag frame (zero motors/claw/gripper) and fire-blanket describes the pre-spread passive blanket", () => {
     const blanketArm = COMPONENT_BY_ID.get("blanket-arm");
     const fireBlanket = COMPONENT_BY_ID.get("fire-blanket");
 
@@ -279,14 +279,14 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
       blanketArm.interfaceSpec,
     ].join(" ");
 
-    assert.match(blanketArmText, /\bsingle\b/i, "blanket-arm must describe a single arm/servo");
-    assert.match(blanketArmText, /\bstraight\b/i, "blanket-arm must describe the straight arm");
-    assert.match(blanketArmText, /180\s*(?:°|deg)/i, "blanket-arm must specify 180° swing/pivot");
-    assert.match(blanketArmText, /80\s*%/, "blanket-arm must specify the >80% fire-confidence trigger");
+    assert.match(blanketArmText, /aegis-?drag/i, "blanket-arm must describe the AEGIS-DRAG passive drag frame");
+    assert.match(blanketArmText, /\bpassive\b/i, "blanket-arm must specify 100% passive floor-drag carrier");
+    assert.match(blanketArmText, /zero\s+(?:actuators?|motors?|motorized\s+arms?)/i, "blanket-arm must confirm zero actuators/motors");
+    assert.match(blanketArmText, /50\s*%/, "blanket-arm must specify the 50% fire-confidence trigger");
     assert.doesNotMatch(
       blanketArmText,
-      /\b(?:claw|claws|gripper|grippers|pincer|pincers|dual[-\s]?servo|two[-\s]?servo)\b/i,
-      'blanket-arm must contain zero "claw", "gripper", "pincer", or dual-servo wording',
+      /\b(?:claw|claws|gripper|grippers|pincer|pincers|dual[-\s]?servo|two[-\s]?servo|servo)\b/i,
+      'blanket-arm must contain zero "claw", "gripper", "pincer", or servo wording',
     );
 
     const fireBlanketText = [
@@ -306,8 +306,8 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
     );
     assert.match(
       fireBlanketText,
-      /\b(?:attached|attachment|mounted)\b/i,
-      "fire-blanket must describe being attached/mounted to the arm",
+      /\b(?:passive|floor-?drag\w*|aegis-?drag|mounted)\b/i,
+      "fire-blanket must describe passive AEGIS-DRAG floor-drag mounting",
     );
     assert.match(
       fireBlanketText,
@@ -327,7 +327,7 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
     assert.doesNotMatch(
       fireBlanketText,
       /\bfolded\b/i,
-      'fire-blanket must be pre-spread and attached, not "folded"',
+      'fire-blanket must be pre-spread, not "folded"',
     );
 
     for (const component of ROBOT_COMPONENTS) {
@@ -425,15 +425,15 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
       `${disassemble.summary} ${disassemble.detail}`,
       /\b(?:one\s+(?:by\s+one|at\s+a\s+time)|in\s+sequence)\b/i,
     );
-    assert.match(`${dataFlow.summary} ${dataFlow.detail}`, /80\s*%/);
+    assert.match(`${dataFlow.summary} ${dataFlow.detail}`, /50\s*%/);
     assert.match(`${dataFlow.summary} ${dataFlow.detail}`, /e-?stop/i);
 
     const reassembleCopy = `${reassemble.summary} ${reassemble.detail}`;
     assert.equal(BUILD_STAGES[BUILD_STAGES.length - 1].id, "reassemble");
-    assert.match(reassembleCopy, /\b(?:seats?\s+back|back\s+together|alignment|align)\b/i);
-    assert.match(reassembleCopy, /straight\s+180\s*°/i);
-    assert.match(reassembleCopy, /pre[-\s]?spread\s+14×14\u2033/i);
-    assert.match(reassembleCopy, /\b(?:kitchen\s+line|standby|ready\s+for\s+the\s+line)\b/i);
+    assert.match(reassembleCopy, /\b(?:seats?\s+back|back\s+together|alignment|align|locks?\s+back)\b/i);
+    assert.match(reassembleCopy, /aegis-?drag/i);
+    assert.match(reassembleCopy, /14×14\u2033/);
+    assert.match(reassembleCopy, /\b(?:kitchen\s+line|standby|ready\s+for\s+the\s+line|1\.0\s*ft)\b/i);
     assert.ok(assembled.summary.trim().length > 0 && assembled.detail.trim().length > 0);
 
     // 7b. index.html DOM choreography confirms Reassemble cleanly precedes In Action

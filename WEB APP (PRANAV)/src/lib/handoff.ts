@@ -25,9 +25,9 @@ function describe(i: Incident, lang: Lang): string {
       i.status === "Dismissed"
         ? "descartado (falsa alarma)"
         : i.kind === "Fire" && i.action.startsWith("Fire blanket")
-          ? `Pyro lo apagó solo con la manta contra incendios; ${i.confirmedBy} lo revisó`
+          ? `sofocado con la manta pasiva AEGIS-DRAG; ${i.confirmedBy} lo revisó`
           : i.kind === "Fire"
-            ? `brazo detenido con el paro manual por ${i.confirmedBy}`
+            ? `motores 4WD detenidos con el paro manual por ${i.confirmedBy}`
             : i.status === "Watching"
               ? "en observación"
               : "resuelto";
@@ -38,9 +38,9 @@ function describe(i: Incident, lang: Lang): string {
     i.status === "Dismissed"
       ? "dismissed (false alarm)"
       : i.kind === "Fire" && i.action.startsWith("Fire blanket")
-        ? `smothered by Pyro with the fire blanket on its own, checked by ${i.confirmedBy}`
+        ? `smothered with the AEGIS-DRAG passive fire blanket, checked by ${i.confirmedBy}`
         : i.kind === "Fire"
-          ? `arm stopped with the manual stop by ${i.confirmedBy}`
+          ? `4WD motors stopped with E-STOP by ${i.confirmedBy}`
           : i.status === "Watching"
             ? "still watching"
             : "resolved";
@@ -50,7 +50,6 @@ function describe(i: Incident, lang: Lang): string {
 export type HandoffOptions = {
   isSample?: boolean;
   batteryPct?: number | null;
-  blanketLoaded?: boolean | null;
 };
 
 export function buildHandoff(lang: Lang, live: Incident[], author: string, opts?: HandoffOptions): Handoff {
@@ -79,14 +78,8 @@ export function buildHandoff(lang: Lang, live: Incident[], author: string, opts?
   if (blanketUses.length) {
     todo.push(
       es
-        ? `Revisar y volver a cargar la manta contra incendios (se usó ${blanketUses.length} vez/veces).`
-        : `Check and reload the fire blanket (used ${blanketUses.length} time${blanketUses.length > 1 ? "s" : ""}).`,
-    );
-  } else if (opts?.blanketLoaded === false) {
-    todo.push(
-      es
-        ? "Volver a cargar la manta contra incendios en el brazo (0°)."
-        : "Reload the fire blanket onto the arm (0°).",
+        ? `Inspeccionar y acomodar la manta pasiva AEGIS-DRAG (se usó ${blanketUses.length} vez/veces).`
+        : `Inspect and reset the AEGIS-DRAG passive fire blanket sled (used ${blanketUses.length} time${blanketUses.length > 1 ? "s" : ""}).`,
     );
   }
   if (watching.length) {
@@ -103,21 +96,17 @@ export function buildHandoff(lang: Lang, live: Incident[], author: string, opts?
         ? `Batería ${Math.round(batteryPct)}%.`
         : `Battery ${Math.round(batteryPct)}%.`
       : es
-        ? "Energía: alimentación externa/USB-C (sin sensor de voltaje en pin A1)."
-        : "Power: external/USB-C (no pack voltage sensor on pin A1).";
+        ? "Energía: banco USB-C 2\"×3\" / alimentación externa."
+        : "Power: 2\"×3\" USB-C power bank / external power.";
 
   const blanketText =
-    opts?.blanketLoaded === false || blanketUses.length > 0
+    blanketUses.length > 0
       ? es
-        ? "Manta: necesita revisión / recarga."
-        : "Blanket: needs a check / reload."
-      : opts?.blanketLoaded === true || isSample
-        ? es
-          ? "Manta: cargada."
-          : "Blanket: loaded."
-        : es
-          ? "Manta: verificar estado en UNO Q."
-          : "Blanket: verify status on UNO Q.";
+        ? "Manta pasiva AEGIS-DRAG: inspeccionar tras su uso."
+        : "AEGIS-DRAG passive fire blanket: inspect after use."
+      : es
+        ? "Manta pasiva AEGIS-DRAG: lista (0 motores de brazo)."
+        : "AEGIS-DRAG passive fire blanket: ready (zero arm motors).";
 
   const whatHappened = today.length
     ? today.map((i) => describe(i, lang))

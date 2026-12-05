@@ -624,7 +624,6 @@
   #command-panel .role-btn { min-height: 36px; padding: 0 10px; font-size: var(--text-floor); }
   #command-panel .cmd-status-row { gap: 10px; min-width: 0; }
   #command-panel .cmd-status-group { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 2px; }
-  #command-panel #phone-zone-select { max-width: 52%; min-height: 44px; padding: 0 30px 0 12px; font-size: 1rem; background-color: var(--om-surface-chip); }
   #command-panel .cmd-telemetry { align-items: center; padding-top: 10px; border-top: 1px solid var(--om-divider-subtle); }
   #command-panel .cmd-metric { padding: 0 2px; border-radius: 0; background: transparent; gap: 2px; }
   #command-panel .cmd-metric-value { font-size: var(--text-md); line-height: 1.15; }
@@ -635,7 +634,6 @@
   #command-panel .push-alert-title { line-height: 1.38; text-wrap: pretty; }
   #command-panel .push-alert-actions { gap: 10px; }
   #command-panel .alert-btn { padding: 0 16px; }
-  #command-panel #btn-hold-dismiss { min-width: 84px; background: var(--om-surface-chip); }
 
   /* Consolidated Mobile >= 44px Tap Targets & 44x44 Icon Buttons */
   :is(#hero-prototype-mark, .build-step-pill, .build-header-links .cta-link, .data-flow-step, #btn-toggle-part-rail, #btn-view-menu) { min-height: 44px; }
@@ -643,13 +641,13 @@
   :is(#btn-mobile-menu, #btn-mobile-nav-close, #callout-mobile-close, #command-panel #command-close) { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 
   /* Touch Range Sliders: 44px Vertical Tap Target & Crisp 18px Thumb */
-  :is(.hw-explode-scrubber, #supervisor-standoff-slider, #deploy-scrubber) { height: 44px; border-radius: 0; }
+  :is(.hw-explode-scrubber, #deploy-scrubber) { height: 44px; border-radius: 0; }
   .hw-explode-scrubber { flex: 1 1 auto; width: auto; min-width: 0; padding: 0; background: transparent; }
   .hw-explode-scrubber::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--ink) 0%, var(--ink) var(--explode-pct, 0%), var(--line-strong) var(--explode-pct, 0%), var(--line-strong) 100%); }
   .hw-explode-scrubber::-webkit-slider-thumb { margin-top: -7.5px; }
-  :is(#supervisor-standoff-slider, #deploy-scrubber) { padding: 20px 0; background-clip: content-box; background-origin: content-box; }
-  .hw-explode-scrubber::-webkit-slider-thumb, #supervisor-standoff-slider::-webkit-slider-thumb, #deploy-scrubber::-webkit-slider-thumb { width: 18px; height: 18px; }
-  .hw-explode-scrubber::-moz-range-thumb, #supervisor-standoff-slider::-moz-range-thumb, #deploy-scrubber::-moz-range-thumb { width: 18px; height: 18px; }
+  #deploy-scrubber { padding: 20px 0; background-clip: content-box; background-origin: content-box; }
+  .hw-explode-scrubber::-webkit-slider-thumb, #deploy-scrubber::-webkit-slider-thumb { width: 18px; height: 18px; }
+  .hw-explode-scrubber::-moz-range-thumb, #deploy-scrubber::-moz-range-thumb { width: 18px; height: 18px; }
 }
 
 /* Tablet-Portrait & Phone 4-Beat Action Stepper (<= 768px · Zero Horizontal Overflow) */
@@ -743,7 +741,7 @@
   #command-panel .mobile-sheet-grip { display: block; width: 40px; height: 4px; margin-inline: auto; flex-shrink: 0; border-radius: 2px; background: color-mix(in srgb, var(--ink) 42%, transparent); }
   #command-panel .mobile-sheet-label { font-size: var(--text-floor); font-weight: 500; letter-spacing: 0.01em; line-height: 1.2; color: color-mix(in srgb, var(--ink) 56%, var(--ink-muted)); }
   #command-panel .mobile-sheet-toggle:focus-visible { outline-offset: -3px; border-radius: var(--radius-chip); }
-  #command-panel:not(.is-mobile-expanded) :is(#supervisor-view-tabs, .phone-details-disclosure) { display: none; }
+  #command-panel:not(.is-mobile-expanded) .phone-details-disclosure { display: none; }
   #command-panel.is-mobile-expanded .phone-details-disclosure { display: block; }
 
   #component-callout {

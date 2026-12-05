@@ -10,12 +10,16 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: 28) {
                     hero
                     if store.firePhase != .none {
                         FireProgressCard()
                             .padding(.horizontal, 20)
                             .transition(.move(edge: .top).combined(with: .opacity))
+                    } else {
+                        aegisDragStrip
+                            .padding(.horizontal, 20)
+                            .riseIn(delay: 0.3)
                     }
                     recentEvents
                         .riseIn(delay: 0.35)
@@ -36,26 +40,35 @@ struct HomeView: View {
 
     // MARK: Hero
 
-    private var showLiveFire: Bool { !store.isSampleMode && store.fireActive }
+    private var showLiveFire: Bool { !store.isSampleMode && store.canControl && store.fireActive }
 
     private var headline: String {
         if store.isSampleMode { return "Kitchen is clear" }
         if store.manualStop { return "Pyro is stopped" }
-        if store.firePhase != .none { return store.firePhase == .blanketDown ? "Blanket is down" : "Fire in the kitchen" }
-        return "Kitchen is clear"
+        switch store.firePhase {
+        case .none: return "Kitchen is clear"
+        case .spotted: return "Fire in the kitchen"
+        case .inRange: return "Blanket in range"
+        case .cleared: return "Fire cleared"
+        }
     }
 
     private var badge: String {
         if store.isSampleMode { return "Sample" }
-        if store.firePhase == .laying { return "Laying blanket" }
-        if store.fireActive { return "Fire now" }
-        if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
-        return "Sample"
+        switch store.firePhase {
+        case .inRange: return "Blanket in range"
+        case .spotted: return "Fire now"
+        case .cleared: return "Confirm fire out"
+        case .none:
+            if store.canControl { return store.isSimulator ? "Live · simulator" : "Live" }
+            if store.link == .connecting { return "Connecting" }
+            return store.link == .notPaired ? "Not paired" : "Offline"
+        }
     }
 
     private var heat: Double {
         if showLiveFire { return 1 }
-        return store.canControl ? 0.4 : 0.15
+        return (store.canControl || store.isSampleMode) ? 0.4 : 0.15
     }
 
     private var hero: some View {
@@ -82,7 +95,12 @@ struct HomeView: View {
                 StatusLine()
                     .riseIn(delay: 0.2)
 
-                if !store.canControl {
+                if store.isSampleMode {
+                    Text("Previewing sample kitchen telemetry. Switch to Live for your Arduino UNO Q.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.ink2)
+                        .multilineTextAlignment(.center)
+                } else if !store.canControl {
                     Text(store.notReadyReason)
                         .font(.subheadline)
                         .foregroundStyle(Color.ink2)
@@ -124,6 +142,50 @@ struct HomeView: View {
         .animation(.easeOut(duration: 0.3), value: headline)
     }
 
+    private var aegisStatusPill: (label: String, tint: Color) {
+        if store.isSampleMode { return ("SAMPLE", .pyroOrange) }
+        if !store.canControl { return (store.link == .connecting ? "SEARCHING" : "STANDBY", .ink3) }
+        if store.manualStop { return ("HALTED", .stopRed) }
+        return ("PASSIVE READY", .okGreen)
+    }
+
+    private var aegisDragStrip: some View {
+        let status = aegisStatusPill
+        return HStack(spacing: 14) {
+            Image(systemName: "shield.lefthalf.filled")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 46, height: 46)
+                .background(LinearGradient.flame, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("AEGIS-DRAG Passive Blanket")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.ink)
+                Text("Floor-dragging fiberglass · 0 arm motors")
+                    .font(.caption)
+                    .foregroundStyle(Color.ink2)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(status.tint)
+                    .frame(width: 6, height: 6)
+                Text(status.label)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(status.tint == .ink3 ? Color.ink2 : status.tint)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .glassEffect(.clear, in: .capsule)
+            .overlay(Capsule().strokeBorder(status.tint.opacity(0.35), lineWidth: 1))
+        }
+        .padding(14)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("AEGIS-DRAG Passive Blanket, floor-dragging fiberglass, zero arm motors, \(status.label)")
+    }
+
     @ViewBuilder
     private var mainButton: some View {
         if store.isSampleMode {
@@ -136,6 +198,11 @@ struct HomeView: View {
                 Label("Pair the robot", systemImage: "qrcode.viewfinder")
             }
             .buttonStyle(.pyro(.primary))
+        } else if store.firePhase == .cleared {
+            Button { tab = .control } label: {
+                Label("Confirm fire out", systemImage: "checkmark.shield.fill")
+            }
+            .buttonStyle(.pyro(.go))
         } else if showLiveFire {
             Button { tab = .control } label: {
                 Label("Go to controls", systemImage: "flame.fill")

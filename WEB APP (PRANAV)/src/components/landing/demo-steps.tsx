@@ -10,21 +10,21 @@ const steps = [
     alt: "Demo still: the on-board AI draws a red 'fire detected' box around flames in a pan",
     title: "Spots the flame",
     tag: "On-board AI vision",
-    body: "The camera feeds the Arduino UNO Q, which flags the fire locally. No cloud, no delay.",
+    body: "The Logitech C925e camera feeds the Arduino UNO Q, which flags dangerous flames locally. No cloud, no delay.",
   },
   {
     img: "/images/demo-confirm.jpg",
-    alt: "Demo still: PyroBot waits at a safe distance while the companion app shows 'Confirmed, deploying arm'",
-    title: "Halts at a safe distance.",
-    tag: "Over 80% sure",
-    body: "Pyro stops at a safe standoff and alerts the station on the app. Over 80% sure, it deploys on its own. Anyone can hit the E-stop."
+    alt: "Demo still: PyroBot drives straight to a 1.0 ft standoff while alerting the companion app",
+    title: "Moves in at 50%+ confidence.",
+    tag: "Over 50% sure",
+    body: "Above 50% confidence, PyroBot drives straight to a 1.0 ft (30.5 cm) standoff without waiting and alerts the station. Anyone can hit E-STOP to halt all 4WD motors immediately.",
   },
   {
     img: "/images/demo-smother.jpg",
-    alt: "Demo still: the robot's arm has laid a white fire blanket over the pan, putting the fire out",
-    title: "No water. Cuts oxygen.",
-    tag: "Fire blanket",
-    body: "The servo arm lays the 14×14 in blanket over the pan and the flame dies. Every step is logged.",
+    alt: "Demo still: PyroBot's AEGIS-DRAG passive floor-dragging fire blanket smothers the flames with zero arm motors",
+    title: "No water. Zero arm motors.",
+    tag: "AEGIS-DRAG passive blanket",
+    body: "PyroBot drags its 100% passive 14×14 in fiberglass fire blanket smoothly across the flames to cut off oxygen. Every step is logged.",
   },
 ];
 

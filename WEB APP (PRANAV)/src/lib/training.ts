@@ -44,15 +44,21 @@ export const QUIZ: QuizQuestion[] = [
   },
   {
     q: { en: "What does PyroBot do when it's more than 50% sure it sees a fire?", es: "¿Qué hace PyroBot cuando está más de 50% seguro de ver fuego?" },
-    options: { en: ["Sprays water", "Lays its fire blanket over the pan", "Only beeps"], es: ["Rocía agua", "Pone su manta sobre la sartén", "Solo pita"] },
+    options: {
+      en: ["Sprays water", "Drives to 1.0 ft standoff and smothers flames with its AEGIS-DRAG passive fire blanket", "Only beeps"],
+      es: ["Rocía agua", "Se acerca a 1.0 ft y sofoca con su manta pasiva AEGIS-DRAG", "Solo pita"],
+    },
     answer: 1,
-    why: { en: "Above 50% it approaches to 1.0 ft (30.5 cm), automatically swings its arm to lay the 14×14 in blanket over the pan, and alerts the crew.", es: "Arriba de 50% se acerca a 1.0 ft (30.5 cm), mueve su brazo automáticamente para poner la manta de 14×14 in sobre la sartén y avisa al equipo." },
+    why: {
+      en: "Above 50% confidence PyroBot drives to a 1.0 ft (30.5 cm) standoff, uses its 100% passive floor-dragging 14×14 in AEGIS-DRAG blanket (zero arm motors) to cut off oxygen, and alerts the crew.",
+      es: "Arriba de 50% se acerca a 1.0 ft (30.5 cm), usa su manta pasiva de arrastre AEGIS-DRAG de 14×14 in (sin motores de brazo) para cortar el oxígeno y avisa al equipo.",
+    },
   },
   {
     q: { en: "How do you stop PyroBot instantly?", es: "¿Cómo detienes a PyroBot al instante?" },
     options: { en: ["Unplug the wall", "Press the red E-stop on the robot or in the app", "Shout 'stop'"], es: ["Desconectar la pared", "Presionar el paro rojo en el robot o en la app", "Gritar 'alto'"] },
     answer: 1,
-    why: { en: "The red E-stop cuts the motors and arm right away. The app has one too.", es: "El paro rojo corta los motores y el brazo al instante. La app también tiene uno." },
+    why: { en: "The red E-stop cuts all 4WD drive motors right away. The app has one too.", es: "El paro rojo corta todos los motores 4WD al instante. La app también tiene uno." },
   },
   {
     q: { en: "Does PyroBot replace your extinguishers and hood system?", es: "¿PyroBot reemplaza los extintores y el sistema de la campana?" },

@@ -164,17 +164,17 @@ extension PyroStore.FirePhase {
         switch self {
         case .none: ""
         case .spotted: "Fire spotted"
-        case .laying: "Laying the blanket"
-        case .blanketDown: "Blanket is down"
+        case .inRange: "Blanket in range"
+        case .cleared: "Fire cleared"
         }
     }
 
     var detail: String {
         switch self {
         case .none: ""
-        case .spotted: "Pyro lays the blanket on its own when it's over 50% sure."
-        case .laying: "The arm is swinging over the fire. Tap Stop Pyro to halt it."
-        case .blanketDown: "Check the pan. Is the fire out?"
+        case .spotted: "Drive Pyro across the flame so the passive AEGIS-DRAG fire blanket drags over it."
+        case .inRange: "Passive AEGIS-DRAG blanket is in smothering range. Tap Stop Pyro anytime to halt."
+        case .cleared: "Check the area after the blanket pass. Is the fire completely out?"
         }
     }
 }
@@ -184,22 +184,36 @@ struct FireModeBanner: View {
     @Environment(PyroStore.self) private var store
     var onTap: () -> Void
 
+    private var subtitle: String {
+        switch store.firePhase {
+        case .cleared:
+            return "Tap to confirm the fire is out"
+        case .inRange:
+            if let dist = store.formattedStandoff {
+                return "AEGIS-DRAG · \(dist) · tap for controls"
+            }
+            return store.confidence.map { "\(Int($0.rounded()))% sure · tap for controls" } ?? "Tap for controls"
+        case .spotted, .none:
+            return store.confidence.map { "\(Int($0.rounded()))% sure · tap for controls" } ?? "Tap for controls"
+        }
+    }
+
     var body: some View {
         let phase = store.firePhase
         Button(action: onTap) {
             HStack(spacing: 12) {
-                Image(systemName: "flame.fill")
+                Image(systemName: phase == .cleared ? "checkmark.shield.fill" : "flame.fill")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(LinearGradient.flame, in: .circle)
-                    .symbolEffect(.bounce, options: .repeat(.periodic(delay: 1.2)), isActive: phase != .blanketDown)
+                    .background(phase == .cleared ? AnyShapeStyle(Color.okGreen) : AnyShapeStyle(LinearGradient.flame), in: .circle)
+                    .symbolEffect(.bounce, options: .repeat(.periodic(delay: 1.2)), isActive: phase != .cleared)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(phase.headline)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(Color.ink)
                         .contentTransition(.interpolate)
-                    Text(phase != .blanketDown ? store.confidence.map { "\(Int($0.rounded()))% sure · tap for controls" } ?? "Tap for controls" : "Tap to check it's out")
+                    Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(Color.ink2)
                         .contentTransition(.numericText())
@@ -212,7 +226,7 @@ struct FireModeBanner: View {
             .padding(.leading, 8)
             .padding(.trailing, 16)
             .padding(.vertical, 8)
-            .glassEffect(.regular.tint(Color.ember.opacity(0.35)).interactive(), in: .capsule)
+            .glassEffect(.regular.tint((phase == .cleared ? Color.okGreen : Color.ember).opacity(0.35)).interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
         .animation(.spring(duration: 0.4), value: phase)
@@ -220,22 +234,22 @@ struct FireModeBanner: View {
     }
 }
 
-/// The fire timeline: Spotted → Laying blanket → Blanket down, with the arm angle as a live gauge.
+/// Passive AEGIS-DRAG fire timeline: Spotted → In range → Cleared, with live calibrated standoff ring.
 struct FireProgressCard: View {
     @Environment(PyroStore.self) private var store
 
     private let steps: [(PyroStore.FirePhase, String, String)] = [
         (.spotted, "Spotted", "eye.fill"),
-        (.laying, "Laying", "arrow.uturn.down"),
-        (.blanketDown, "Blanket down", "checkmark"),
+        (.inRange, "In range", "shield.lefthalf.filled"),
+        (.cleared, "Cleared", "checkmark"),
     ]
 
     var body: some View {
         let phase = store.firePhase
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 16) {
-                ArmGauge(angle: store.armAngle ?? (phase == .blanketDown ? 180 : 0))
-                    .frame(width: 92, height: 56)
+                StandoffRingBadge(phase: phase, standoffCm: store.standoffCm)
+                    .frame(width: 78, height: 78)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(phase.headline)
                         .font(.title3.weight(.bold))
@@ -261,9 +275,12 @@ struct FireProgressCard: View {
             HStack(spacing: 0) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                     let done = phase >= step.0
+                    let activeStyle: AnyShapeStyle = phase == .cleared
+                        ? AnyShapeStyle(Color.okGreen)
+                        : AnyShapeStyle(LinearGradient.flame)
                     if index > 0 {
                         Capsule()
-                            .fill(done ? AnyShapeStyle(LinearGradient.flame) : AnyShapeStyle(Color.panelHigh))
+                            .fill(done ? activeStyle : AnyShapeStyle(Color.panelHigh))
                             .frame(height: 4)
                             .padding(.horizontal, 6)
                     }
@@ -272,7 +289,7 @@ struct FireProgressCard: View {
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(done ? Color.night : Color.ink3)
                             .frame(width: 32, height: 32)
-                            .background(done ? AnyShapeStyle(LinearGradient.flame) : AnyShapeStyle(Color.panelHigh), in: .circle)
+                            .background(done ? activeStyle : AnyShapeStyle(Color.panelHigh), in: .circle)
                             .scaleEffect(phase == step.0 ? 1.12 : 1)
                         Text(step.1)
                             .font(.caption2.weight(.semibold))
@@ -281,7 +298,7 @@ struct FireProgressCard: View {
                     }
                 }
             }
-            if phase == .blanketDown {
+            if phase == .cleared {
                 HStack(spacing: 10) {
                     Button("Yes, it's out") { store.confirmFireOut(true) }
                         .buttonStyle(.pyro(.primary))
@@ -295,41 +312,91 @@ struct FireProgressCard: View {
         .background {
             RoundedRectangle(cornerRadius: Radius.card)
                 .fill(Color.panel)
-                .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.ember.opacity(0.45), lineWidth: 1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.card)
+                        .strokeBorder((phase == .cleared ? Color.okGreen : Color.ember).opacity(0.45), lineWidth: 1)
+                )
         }
         .animation(.spring(duration: 0.5, bounce: 0.2), value: phase)
         .accessibilityElement(children: .contain)
     }
 }
 
-/// Half-circle gauge of the blanket arm: 0° stowed → 180° laid.
-struct ArmGauge: View {
-    var angle: Double
+/// Circular proximity badge showing calibrated standoff distance for the passive AEGIS-DRAG blanket.
+struct StandoffRingBadge: View {
+    var phase: PyroStore.FirePhase
+    var standoffCm: Double?
+
+    private var proximityProgress: Double {
+        if phase == .cleared { return 1.0 }
+        guard let cm = standoffCm, cm.isFinite, cm > 0 else {
+            return phase == .inRange ? 0.9 : 0.35
+        }
+        // 180 cm (~6 ft) -> 0.15, <= 35 cm (~1.1 ft) -> 1.0
+        let normalized = 1.0 - min(max((cm - 35.0) / 145.0, 0.0), 1.0)
+        return max(0.15, normalized)
+    }
 
     var body: some View {
-        let progress = min(max(angle / 180, 0), 1)
-        ZStack(alignment: .bottom) {
-            HalfArc().stroke(Color.panelHigh, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-            HalfArc().trim(from: 0, to: progress)
-                .stroke(LinearGradient.flame, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-            Text("\(Int(angle.rounded()))°")
-                .font(.system(.headline, design: .rounded).weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(Color.ink)
-                .contentTransition(.numericText(value: angle))
-        }
-        .animation(.spring(duration: 0.6), value: angle)
-        .accessibilityElement()
-        .accessibilityLabel("Blanket arm at \(Int(angle)) degrees")
-    }
-}
+        ZStack {
+            Circle()
+                .fill(Color.panelHigh.opacity(0.65))
+                .glassEffect(.regular, in: .circle)
+            Circle()
+                .inset(by: 4)
+                .stroke(Color.white.opacity(0.08), lineWidth: 5)
+            Circle()
+                .inset(by: 4)
+                .trim(from: 0, to: proximityProgress)
+                .stroke(
+                    phase == .cleared ? AnyShapeStyle(Color.okGreen) : AnyShapeStyle(LinearGradient.flame),
+                    style: StrokeStyle(lineWidth: 5, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
 
-private struct HalfArc: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let radius = min(rect.width / 2, rect.height) - 4
-        path.addArc(center: CGPoint(x: rect.midX, y: rect.maxY - 4), radius: radius,
-                    startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-        return path
+            if phase == .cleared {
+                VStack(spacing: 2) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(Color.okGreen)
+                    Text("CLEAR")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.okGreen)
+                }
+            } else if let cm = standoffCm, cm.isFinite, cm > 0 {
+                let ft = cm / 30.48
+                VStack(spacing: 1) {
+                    Text(String(format: "%.1fft", ft))
+                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.ink)
+                        .contentTransition(.numericText(value: ft))
+                    Text("\(Int(cm.rounded())) cm")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(phase == .inRange ? Color.amber : Color.ink2)
+                }
+            } else {
+                VStack(spacing: 2) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Color.amber)
+                    Text("AEGIS")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.ink2)
+                }
+            }
+        }
+        .animation(.spring(duration: 0.5), value: proximityProgress)
+        .accessibilityElement()
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        if phase == .cleared { return "Fire cleared by passive AEGIS-DRAG blanket" }
+        if let cm = standoffCm, cm.isFinite, cm > 0 {
+            return String(format: "Fire standoff %.1f feet, %.0f centimeters", cm / 30.48, cm)
+        }
+        return "AEGIS-DRAG passive fire blanket"
     }
 }

@@ -153,7 +153,7 @@
 
 .phone-status-bar, .cmd-metric-label, .sup-kpi-label, .push-alert-card.is-holding .push-alert-sub,
 .deploy-step, .deploy-scrubber-val, .phone-ops-chip, .cmd-readiness-title,
-.cmd-readiness-label, .cmd-msg-badge, #cmd-json-pre, .supervisor-label,
+.cmd-readiness-label, .cmd-msg-badge, .supervisor-label,
 .hw-bridge-status, .incident-time {
   color: var(--pv-ink-label);
 }
@@ -830,7 +830,7 @@
 .cmd-chip--accent { background: rgba(255, 255, 255, 0.09); }
 
 .cmd-json-drawer { border-radius: var(--radius-card); background: color-mix(in srgb, var(--bg) 72%, transparent); padding: 12px; max-height: 10rem; overflow-x: auto; }
-#cmd-json-pre { margin: 0; font-family: var(--font-mono); line-height: 1.45; white-space: pre; }
+.cmd-json-drawer pre { margin: 0; font-family: var(--font-mono); line-height: 1.45; white-space: pre; color: var(--pv-ink-label); }
 
 .cmd-form { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; background: rgba(255, 255, 255, 0.05); }
 .cmd-form:focus-within { background: rgba(255, 255, 255, 0.08); }
@@ -943,10 +943,8 @@
   .deploy-slowmo-btn,
   .deploy-replay-btn { padding: 6px 8px; }
 
-  /* 16px floor prevents iOS Safari auto-zoom and matches overlays-mobile.css specificity */
-  #command-panel #phone-zone-select,
-  #cmd-input,
-  #hw-ws-url-input { font-size: 1rem; }
+  /* 16px floor on mobile form inputs prevents iOS Safari auto-zoom */
+  .command-panel :is(select, input:not([type="range"])) { font-size: 1rem; }
 
   .vision-scenario-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

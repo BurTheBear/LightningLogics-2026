@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import {
   createInstantPlaceholderCubeUvTexture,
-  disposePrebakedIblCache,
   getCachedPrebakedIbl,
   prefetchPrebakedIbl,
 } from "./prebakedIbl";
@@ -2863,21 +2862,21 @@ export function createStudioEnvironment(
       kitchenEnvRT.dispose();
       kitchenEnvRT = null;
     }
-    let cacheDisposed = false;
-    const disposePrebakedRef = (
+    const releasePrebakedRef = (
       tex: THREE.DataTexture | null,
       kind: "studio" | "kitchen",
     ) => {
       if (!tex) return;
-      if (!cacheDisposed && getCachedPrebakedIbl(kind) === tex) {
-        disposePrebakedIblCache();
-        cacheDisposed = true;
+      // Never wipe the shared global prebakedIbl cache or double-dispose shared cached textures
+      // from a single StudioEnvironment instance.
+      if (getCachedPrebakedIbl(kind) === tex || tex.userData?.isPrebakedIbl === true) {
+        return;
       }
       tex.dispose();
     };
-    disposePrebakedRef(studioPrebakedTex, "studio");
+    releasePrebakedRef(studioPrebakedTex, "studio");
     studioPrebakedTex = null;
-    disposePrebakedRef(kitchenPrebakedTex, "kitchen");
+    releasePrebakedRef(kitchenPrebakedTex, "kitchen");
     kitchenPrebakedTex = null;
     floorGeo.dispose();
     floorMat.dispose();

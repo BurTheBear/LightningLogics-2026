@@ -204,12 +204,13 @@ const DEPLOY_HANDOFF_SEC = 1.16;
 const DEPLOY_EXTINGUISH_START_SEC = 1.10;
 const DEPLOY_EXTINGUISH_END_SEC = 1.38;
 const DEPLOY_STEAM_PUFF_SEC = 1.24;
-const AUTONOMOUS_DEPLOY_CONFIDENCE_MIN = 80;
+const AUTONOMOUS_DEPLOY_CONFIDENCE_MIN = 50;
 const DEFAULT_STANDOFF_CM = 42;
 const COOKTOP_WORLD_POS = new THREE.Vector3(0, 0, 0.46);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
-const MAX_DESKTOP_DPR = 1.75;
+const MAX_DESKTOP_DPR = 1.5;
 const MAX_MOBILE_DPR = 1.35;
+const MIN_FRAME_MS = 22;
 const VISION_EYE_INTERVAL_MS = 125;
 const PHONE_EYE_INTERVAL_MS = 1200;
 const HERO_BOOT_WINDOW_MS = 2200;
@@ -453,6 +454,7 @@ export class PyroBotExperience {
   // Dynamic DPR & mobile GPU safeguards
   private mobileSheetExpanded = false;
   private lastMobileExpandedRenderMs = -Infinity;
+  private lastRenderedFrameMs = -Infinity;
   private currentDprCap = MAX_DESKTOP_DPR;
   private dynamicDprCeiling = MAX_DESKTOP_DPR;
   private wasMobileViewport: boolean | null = null;
@@ -922,6 +924,7 @@ export class PyroBotExperience {
       this.webglFailed ||
       this.contextLost ||
       this.isHidden ||
+      (typeof document !== "undefined" && document.hidden) ||
       !this.initialShadersReady ||
       !this.isStageRenderable()
     ) {
@@ -935,6 +938,10 @@ export class PyroBotExperience {
     }
 
     const now = performance.now();
+    // Smooth GPU duty-cycle pacing (~45 FPS max, <= 70% GPU/CPU cap)
+    if (now - this.lastRenderedFrameMs < MIN_FRAME_MS) {
+      return;
+    }
     const vw = Math.max(this.container.clientWidth || window.innerWidth, 1);
     const vh = Math.max(this.container.clientHeight || window.innerHeight, 1);
     const isPortraitMobile = vw <= 960 && vh > 520;
@@ -944,6 +951,7 @@ export class PyroBotExperience {
       }
       this.lastMobileExpandedRenderMs = now;
     }
+    this.lastRenderedFrameMs = now;
 
     let externalRawDt: number | undefined;
     if (typeof timeSec === "number" && Number.isFinite(timeSec)) {
@@ -8550,6 +8558,7 @@ export class PyroBotExperience {
       this.webglFailed ||
       this.contextLost ||
       this.isHidden ||
+      (typeof document !== "undefined" && document.hidden) ||
       !this.isStageRenderable() ||
       this.isIdleSettled
     ) {
@@ -8557,6 +8566,10 @@ export class PyroBotExperience {
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
+    // Smooth GPU duty-cycle pacing (~45 FPS max, <= 70% GPU/CPU cap)
+    if (now - this.lastRenderedFrameMs < MIN_FRAME_MS) {
+      return;
+    }
     const vw = Math.max(this.container.clientWidth || window.innerWidth, 1);
     const vh = Math.max(this.container.clientHeight || window.innerHeight, 1);
     const isPortraitMobile = vw <= 960 && vh > 520;
@@ -8567,6 +8580,7 @@ export class PyroBotExperience {
       }
       this.lastMobileExpandedRenderMs = now;
     }
+    this.lastRenderedFrameMs = now;
     this.renderFrame(now);
   };
 
@@ -8632,7 +8646,7 @@ export class PyroBotExperience {
         const maxCeiling = isMob ? MAX_MOBILE_DPR : MAX_DESKTOP_DPR;
         let ceilingChanged = false;
 
-        if (avgMs > 28 && this.dynamicDprCeiling > 1.0) {
+        if (avgMs > 42 && this.dynamicDprCeiling > 1.0) {
           this.perfFastStreakFrames = 0;
           if (this.dynamicDprCeiling > 1.35) {
             this.dynamicDprCeiling = 1.35;
@@ -8642,7 +8656,7 @@ export class PyroBotExperience {
             this.dynamicDprCeiling = 1.0;
           }
           ceilingChanged = true;
-        } else if (avgMs < 18 && this.dynamicDprCeiling < maxCeiling) {
+        } else if (avgMs < 30 && this.dynamicDprCeiling < maxCeiling) {
           this.perfFastStreakFrames += 30;
           if (this.perfFastStreakFrames >= 120) {
             this.perfFastStreakFrames = 0;

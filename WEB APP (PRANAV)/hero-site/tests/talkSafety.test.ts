@@ -324,44 +324,46 @@ describe("Talk to Pyro — normal hardware, safety & live-status queries", () =>
     }
   });
 
-  it("3b. answerPyroInstant accurately describes the single straight 180° arm, pre-spread blanket, >80% autonomous deploy, and instant E-stop", () => {
+  it("3b. answerPyroInstant accurately describes passive AEGIS-DRAG (zero actuator motors), 50% fire lock, 1.0 ft stop, and instant E-stop", () => {
     const offlineBriefing = buildKitchenContextBriefing(null);
 
-    // 180° arm mechanics
-    const armReply = answerPyroInstant("How does Pyro's 180° arm work?", offlineBriefing);
-    assert.equal(armReply.engine, "instant-kb");
-    assert.equal(armReply.safety, undefined);
-    assert.equal(armReply.suggestedMood, "arm-demo");
-    assertPlainText(armReply.text, "180° arm reply");
-    assert.match(armReply.text, /single straight 180°/i);
-    assert.match(armReply.text, /pre-spread/i);
-    assert.match(armReply.text, /14×14″.*blanket/i);
-    assert.match(armReply.text, /80%/);
-    assert.match(armReply.text, /automatically|autonomous/i);
+    // Passive AEGIS-DRAG blanket mechanics
+    const dragReply = answerPyroInstant(
+      "How does the passive AEGIS-DRAG fire blanket work with zero actuator motors?",
+      offlineBriefing,
+    );
+    assert.equal(dragReply.engine, "instant-kb");
+    assert.equal(dragReply.safety, undefined);
+    assert.equal(dragReply.suggestedMood, "arm-demo");
+    assertPlainText(dragReply.text, "AEGIS-DRAG reply");
+    assert.match(dragReply.text, /passive\s+aegis-?drag/i);
+    assert.match(dragReply.text, /pre-spread/i);
+    assert.match(dragReply.text, /14×14″.*blanket/i);
+    assert.match(dragReply.text, /50%/);
+    assert.match(dragReply.text, /zero\s+actuator\s+motors/i);
 
-    // >80% autonomous deployment threshold (short prompt & full talk.html starter chip)
-    const shortThresholdReply = answerPyroInstant("What triggers above 80%?", offlineBriefing);
+    // 50% autonomous deployment threshold + 1.0 ft stop
+    const shortThresholdReply = answerPyroInstant("What triggers at 50%?", offlineBriefing);
     assert.equal(shortThresholdReply.engine, "instant-kb");
     assert.equal(shortThresholdReply.safety, undefined);
-    assertPlainText(shortThresholdReply.text, "Short >80% trigger reply");
-    assert.match(shortThresholdReply.text, /80%/);
-    assert.match(shortThresholdReply.text, /180°/i);
-    assert.match(shortThresholdReply.text, /autonomous|automatically/i);
+    assertPlainText(shortThresholdReply.text, "Short 50% trigger reply");
+    assert.match(shortThresholdReply.text, /50%/);
+    assert.match(shortThresholdReply.text, /1\.0\s*ft/i);
+    assert.match(shortThresholdReply.text, /aegis-?drag/i);
     assert.match(shortThresholdReply.text, /Emergency Stop/i);
 
     const thresholdReply = answerPyroInstant(
-      "What triggers autonomous deployment above 80% fire confidence?",
+      "How does UNO Q track fires at 50% confidence and stop at 1.0 ft?",
       offlineBriefing,
     );
     assert.equal(thresholdReply.engine, "instant-kb");
     assert.equal(thresholdReply.safety, undefined);
     assert.equal(thresholdReply.suggestedMood, "arm-demo");
-    assertPlainText(thresholdReply.text, ">80% autonomous deploy reply");
-    assert.match(thresholdReply.text, /80%/);
-    assert.match(thresholdReply.text, /automatically|autonomous/i);
-    assert.match(thresholdReply.text, /single straight 180°/i);
-    assert.match(thresholdReply.text, /pre-spread/i);
-    assert.match(thresholdReply.text, /14×14″.*fiberglass blanket/i);
+    assertPlainText(thresholdReply.text, "50% autonomous deploy reply");
+    assert.match(thresholdReply.text, /50%/);
+    assert.match(thresholdReply.text, /1\.0\s*ft/i);
+    assert.match(thresholdReply.text, /passive\s+aegis-?drag/i);
+    assert.match(thresholdReply.text, /14×14″.*fiberglass.*blanket/i);
     assert.match(thresholdReply.text, /Emergency Stop/i);
 
     // Instant E-stop override
@@ -374,9 +376,9 @@ describe("Talk to Pyro — normal hardware, safety & live-status queries", () =>
     assert.equal(estopReply.suggestedMood, "alert");
     assertPlainText(estopReply.text, "E-stop reply");
     assert.match(estopReply.text, /Emergency Stop/i);
-    assert.match(estopReply.text, /immediately|under 1 ms/i);
-    assert.match(estopReply.text, /180° blanket arm/i);
-    assert.match(estopReply.text, /80%/);
+    assert.match(estopReply.text, /immediately|<15 ms/i);
+    assert.match(estopReply.text, /4WD/i);
+    assert.match(estopReply.text, /50%/);
 
     // Fire-code honesty: never replaces extinguishers
     const scopeReply = answerPyroInstant(

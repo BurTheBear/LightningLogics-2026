@@ -99,7 +99,13 @@ function isTypingTarget(target) {
     return false;
   }
   const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+  if (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    tag === "BUTTON" ||
+    tag === "A"
+  ) {
     return true;
   }
   if (target.isContentEditable) {
@@ -107,7 +113,9 @@ function isTypingTarget(target) {
   }
   return Boolean(
     target.closest &&
-      target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')
+      target.closest(
+        'input, textarea, select, button, a, [role="button"], #dropzone-model, [contenteditable="true"], [contenteditable=""]'
+      )
   );
 }
 
@@ -161,8 +169,10 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     radarBearing: resolveElement(elements, "radar-bearing", ["radarBearing"]),
     radarStandoff: resolveElement(elements, "radar-standoff", ["radarStandoff"]),
     radarClearance: resolveElement(elements, "radar-clearance", ["radarClearance"]),
-    twinArmReadout: resolveElement(elements, "twin-arm-readout", ["twinArmReadout"]),
+    twinBlanketReadout: resolveElement(elements, "twin-blanket-readout", ["twinBlanketReadout"]),
     twinDriveReadout: resolveElement(elements, "twin-drive-readout", ["twinDriveReadout"]),
+    aegisDragPanel: resolveElement(elements, "aegis-drag-panel", ["aegisDragPanel"]),
+    aegisDragStatus: resolveElement(elements, "aegis-drag-status", ["aegisDragStatus"]),
 
     // Safety & Activity Log
     eventLog: resolveElement(elements, "event-log", ["eventLog"]),
@@ -170,14 +180,8 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     // Interactive Controls
     btnEstop: resolveElement(elements, "btn-estop", ["btnEstop", "estopBtn"]),
     btnClearEstop: resolveElement(elements, "btn-clear-estop", ["btnClearEstop", "clearEstopBtn"]),
-    btnDeploy: resolveElement(elements, "btn-deploy", ["btnDeploy", "deployBtn"]),
-    btnReload: resolveElement(elements, "btn-reload", ["btnReload", "reloadBtn"]),
     chkMotors: resolveElement(elements, "chk-motors", ["chkMotors", "motorsCheckbox"]),
-    chkAutodeploy: resolveElement(elements, "chk-autodeploy", [
-      "chkAutodeploy",
-      "chkAutoDeploy",
-      "autoDeployCheckbox",
-    ]),
+    chkAutopatrol: resolveElement(elements, "chk-autopatrol", ["chkAutopatrol", "autoPatrolCheckbox"]),
   };
 
   const pending = new Set();
@@ -196,8 +200,6 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     const safety = (state && state.safety) || {};
     const cfg = (state && state.config) || {};
     const manualStop = Boolean(safety.manual_stop);
-    const blanketLoaded = Boolean(safety.blanket_loaded);
-    const deploying = Boolean(safety.deploying);
 
     if (dom.btnEstop) {
       dom.btnEstop.disabled = pending.has("estop");
@@ -211,14 +213,6 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
       dom.btnClearEstop.disabled = !manualStop || pending.has("clearEstop");
     }
 
-    if (dom.btnDeploy) {
-      dom.btnDeploy.disabled = pending.has("deploy") || manualStop || !blanketLoaded || deploying;
-    }
-
-    if (dom.btnReload) {
-      dom.btnReload.disabled = pending.has("reload") || manualStop || deploying;
-    }
-
     if (dom.chkMotors) {
       dom.chkMotors.disabled = pending.has("motors");
       if (!pending.has("motors") && cfg.motors_armed !== undefined) {
@@ -226,10 +220,10 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
       }
     }
 
-    if (dom.chkAutodeploy) {
-      dom.chkAutodeploy.disabled = pending.has("autodeploy");
-      if (!pending.has("autodeploy") && cfg.auto_deploy_enabled !== undefined) {
-        dom.chkAutodeploy.checked = Boolean(cfg.auto_deploy_enabled);
+    if (dom.chkAutopatrol) {
+      dom.chkAutopatrol.disabled = pending.has("autopatrol");
+      if (!pending.has("autopatrol") && cfg.auto_patrol !== undefined) {
+        dom.chkAutopatrol.checked = Boolean(cfg.auto_patrol);
       }
     }
   }
@@ -295,33 +289,6 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
       () => {
         if (lastState && lastState.safety) {
           lastState.safety.manual_stop = false;
-        }
-      }
-    );
-  }
-
-  function triggerDeployBlanket() {
-    return runControlAction(
-      "deploy",
-      dom.btnDeploy,
-      () => postJson("/api/deploy_blanket"),
-      (result) => {
-        if (result && result.deploying && lastState && lastState.safety) {
-          lastState.safety.deploying = true;
-        }
-      }
-    );
-  }
-
-  function triggerReloadBlanket() {
-    return runControlAction(
-      "reload",
-      dom.btnReload,
-      () => postJson("/api/reload_blanket"),
-      (result) => {
-        if (result && result.ok && lastState && lastState.safety) {
-          lastState.safety.blanket_loaded = true;
-          lastState.safety.arm_angle_deg = 0;
         }
       }
     );
@@ -416,13 +383,17 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     const isDangerousFire = !isEstop && Boolean(nav.is_dangerous_fire);
 
     const frameCount = Number(state.frame_count || 0);
-    const armAngle = Math.round(Number(safety.arm_angle_deg ?? nav.arm_angle_deg ?? 0));
     const leftPct = isEstop ? 0 : Math.round(Number(nav.motor_left_pct || 0));
     const rightPct = isEstop ? 0 : Math.round(Number(nav.motor_right_pct || 0));
     const standoffText = formatStandoff(nav.standoff_cm);
     const bearingText = formatSignedDeg(nav.bearing_deg);
     const actionCode = nav.action || "WAITING";
     const directionText = nav.direction_text || "Waiting for frames…";
+    const isStandoffReady =
+      !isEstop &&
+      (Boolean(nav.standoff_locked) ||
+        actionCode === "FIRE_STANDOFF_HOLD" ||
+        actionCode === "DRAG_BLANKET_READY");
 
     // 1. Header pills
     if (dom.pillCamera) {
@@ -436,7 +407,7 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
       setText(
         dom.pillStm32,
         stmConnected
-          ? `STM32 Bridge: connected (arm ${armAngle}°)`
+          ? "STM32 Bridge: connected (4WD)"
           : "STM32 Bridge: standby"
       );
       dom.pillStm32.classList.toggle("ok", stmConnected);
@@ -511,12 +482,11 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     }
     setText(dom.navText, directionText);
 
-    const blanketState = safety.deploying
-      ? `DEPLOYING (${armAngle}°)`
-      : safety.blanket_loaded
-        ? `loaded (${armAngle}°)`
-        : `deployed (${armAngle}°)`;
-    const personState = nav.person_clear === false ? "NO (HOLDING)" : "YES";
+    const blanketState = isEstop
+      ? "LOCKED (E-STOP)"
+      : isStandoffReady
+        ? "AT 1.0 FT STANDOFF"
+        : "PASSIVE DRAG READY";
     const motorsState = isEstop
       ? "LOCKED"
       : cfg.motors_armed === false
@@ -525,8 +495,27 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
 
     setText(
       dom.navSub,
-      `Zone: ${cfg.zone || "grill"} · Blanket: ${blanketState} · Motors: ${motorsState} · Person clear: ${personState}`
+      `Zone: ${cfg.zone || "grill"} · AEGIS-DRAG: ${blanketState} · Motors: ${motorsState}`
     );
+
+    if (dom.aegisDragPanel) {
+      dom.aegisDragPanel.classList.toggle("is-standoff", isStandoffReady);
+      dom.aegisDragPanel.classList.toggle("is-estop", isEstop);
+    }
+    if (dom.aegisDragStatus) {
+      setText(
+        dom.aegisDragStatus,
+        isEstop
+          ? "E-STOP LOCKED"
+          : actionCode === "DRAG_BLANKET_READY"
+            ? "1.0 FT LOCKED"
+            : isStandoffReady
+              ? "STANDOFF HOLD"
+              : isDangerousFire
+                ? "PURSUING FIRE"
+                : "PASSIVE READY"
+      );
+    }
 
     setText(dom.motorLeft, formatSignedPct(leftPct));
     setText(dom.motorRight, formatSignedPct(rightPct));
@@ -535,9 +524,9 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     setText(dom.navStandoff, standoffText);
     setText(dom.navBearing, bearingText);
 
-    // 4. Radar stats readouts
-    setText(dom.radarBearing, bearingText);
-    setText(dom.radarStandoff, standoffText);
+    // 4. Radar stats readouts (preserve metric prefixes)
+    setText(dom.radarBearing, `Bearing: ${bearingText}`);
+    setText(dom.radarStandoff, `Standoff: ${standoffText}`);
     const clearanceText = isEstop
       ? "E-STOP LOCKED"
       : isPersonHold
@@ -545,24 +534,22 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
         : nav.obstacle_blocking
           ? "OBSTACLE AHEAD"
           : "PATH CLEAR";
-    setText(dom.radarClearance, clearanceText);
+    setText(dom.radarClearance, `Clearance: ${clearanceText}`);
 
-    // 5. Digital Twin stats readouts
-    const twinArmStatus = isEstop
-      ? "LOCKED"
-      : safety.deploying
-        ? "DEPLOYING"
-        : safety.blanket_loaded
-          ? "STOWED"
-          : "DEPLOYED";
-    setText(dom.twinArmReadout, `${armAngle}° · ${twinArmStatus}`);
+    // 5. Digital Twin stats readouts (preserve metric prefixes)
+    const twinBlanketText = isEstop
+      ? "AEGIS-DRAG: Locked (E-STOP)"
+      : isStandoffReady
+        ? "AEGIS-DRAG: 1.0 ft Standoff Locked · Zero Arm Motors"
+        : "AEGIS-DRAG: Passive Blanket · Zero Arm Motors";
+    setText(dom.twinBlanketReadout, twinBlanketText);
 
     const twinDriveText = isEstop
       ? "HALTED (E-STOP)"
       : cfg.motors_armed === false
         ? `L ${formatSignedPct(leftPct)} · R ${formatSignedPct(rightPct)} (DISARMED)`
         : `L ${formatSignedPct(leftPct)} · R ${formatSignedPct(rightPct)}`;
-    setText(dom.twinDriveReadout, twinDriveText);
+    setText(dom.twinDriveReadout, `Drive: ${twinDriveText}`);
 
     // 6. Safety & Activity Log
     renderEventLog(state.event_log);
@@ -583,14 +570,6 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     triggerClearEstop();
   });
 
-  addListener(dom.btnDeploy, "click", () => {
-    triggerDeployBlanket();
-  });
-
-  addListener(dom.btnReload, "click", () => {
-    triggerReloadBlanket();
-  });
-
   addListener(dom.chkMotors, "change", (event) => {
     const armed = Boolean(event.target && event.target.checked);
     runControlAction(
@@ -605,15 +584,15 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     );
   });
 
-  addListener(dom.chkAutodeploy, "change", (event) => {
+  addListener(dom.chkAutopatrol, "change", (event) => {
     const enabled = Boolean(event.target && event.target.checked);
     runControlAction(
-      "autodeploy",
-      dom.chkAutodeploy,
-      () => postJson("/api/config", { auto_deploy_enabled: enabled }),
+      "autopatrol",
+      dom.chkAutopatrol,
+      () => postJson("/api/config", { auto_patrol: enabled }),
       () => {
         if (lastState && lastState.config) {
-          lastState.config.auto_deploy_enabled = enabled;
+          lastState.config.auto_patrol = enabled;
         }
       }
     );

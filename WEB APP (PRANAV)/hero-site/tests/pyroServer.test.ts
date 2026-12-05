@@ -35,6 +35,7 @@ interface PyroTelemetry {
   fireActive: boolean;
   fireExtinguished: boolean | null;
   blanketLoaded: boolean | null;
+  passiveDragReady?: boolean | null;
   deploying?: boolean;
   confidence: number | null;
   peakTempC: number | null;
@@ -51,7 +52,6 @@ interface PyroTelemetry {
   wifiRssi: number | null;
   motorLeftPct: number | null;
   motorRightPct: number | null;
-  armAngleDeg: number | null;
   detections: Array<Record<string, unknown>>;
   updatedAt: string | null;
 }
@@ -64,7 +64,7 @@ interface PyroStateSnapshot {
   manualStop: boolean;
   manualStopReason: string | null;
   drive: { throttle: number; steer: number; speedLimit: number };
-  actuators: { armAngleDeg: number; ledBarOn: boolean };
+  actuators: { passiveDragReady: boolean; ledBarOn: boolean };
   vision: { mode: string; palette: string; sensitivity: string };
   telemetry: PyroTelemetry;
   camera: { connected: boolean; mime: string | null; frameSeq: number; fps: number };
@@ -260,8 +260,8 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
     );
     assert.match(indexHtml, /Connect your Pyro/i);
     assert.match(indexHtml, /autonomous/i);
-    assert.match(indexHtml, /80%/i);
-    assert.match(indexHtml, /180°/i);
+    assert.match(indexHtml, /50%/i);
+    assert.match(indexHtml, /aegis-?drag/i);
 
     // Main-page demo must NOT have stations or supervisor role
     assert.doesNotMatch(indexHtml, /id=["']role-btn-supervisor["']/i);
@@ -503,7 +503,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
     }
   });
 
-  it("3. Autonomously triggers straight-arm 180° deployment on pan fire (>80% confidence) without human confirmation token", async () => {
+  it("3. Autonomously triggers passive AEGIS-DRAG floor-drag smothering on pan fire (>50% confidence) without human confirmation token or arm servos", async () => {
     const backend = createPyroBackend({ host: "127.0.0.1", port: 0, deadmanTimeoutMs: 400 });
     const { port } = await backend.start();
     const code = backend.getPairingCode();
@@ -536,7 +536,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       });
       assert.equal(simStart.status, 200);
 
-      // Confirm initial active pan fire (>80% confidence, arm stowed at 0°, deployProgress 0) + live camera frame
+      // Confirm initial active pan fire (>50% confidence, AEGIS-DRAG ready, deployProgress 0) + live camera frame
       const [frameMsg, initialFireMsg] = await Promise.all([
         waitForWsMessage(ws, (m) => m.type === "camera_frame" && typeof m.data === "string"),
         waitForWsMessage(
@@ -547,7 +547,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
             return (
               t.fireActive === true &&
               typeof t.confidence === "number" &&
-              t.confidence > 80 &&
+              t.confidence > 50 &&
               t.blanketLoaded === true
             );
           },
@@ -556,18 +556,19 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       ]);
       assert.ok(String(frameMsg.data).length > 200, "Expected non-empty base64 camera frame");
       const initTel = initialFireMsg.telemetry as PyroTelemetry;
-      assert.ok((initTel.confidence ?? 0) > 80, `Expected fire confidence > 80, got ${initTel.confidence}`);
+      assert.ok((initTel.confidence ?? 0) > 50, `Expected fire confidence > 50, got ${initTel.confidence}`);
       assert.ok((initTel.peakTempC ?? 0) > 400, `Expected peakTempC > 400, got ${initTel.peakTempC}`);
       assert.equal(initTel.deployProgress, 0);
-      assert.equal(initTel.armAngleDeg, 0);
+      assert.equal(initTel.passiveDragReady, true);
 
-      // Snapshot REST endpoint also serves latest frame
+      // Snapshot REST endpoint also serves latest frame with nosniff + allowlisted image MIME
       const snapRes = await fetch(`${base}/api/camera/frame`, { headers: authHeaders(code) });
       assert.equal(snapRes.status, 200);
+      assert.equal(snapRes.headers.get("x-content-type-options"), "nosniff");
       assert.ok((await snapRes.arrayBuffer()).byteLength > 200);
 
-      // Without ANY human action, Pyro autonomously initiates straight-arm deployment (0 -> 1, 0° -> 180°)
-      const midSwingMsg = await waitForWsMessage(
+      // Without ANY human action, Pyro autonomously initiates passive AEGIS-DRAG floor-drag pass (0 -> 1)
+      const midPassMsg = await waitForWsMessage(
         ws,
         (m) => {
           if (m.type !== "telemetry") return false;
@@ -576,20 +577,16 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
             t.status === "deploying" &&
             typeof t.deployProgress === "number" &&
             t.deployProgress > 0 &&
-            t.deployProgress < 1 &&
-            typeof t.armAngleDeg === "number" &&
-            t.armAngleDeg > 0 &&
-            t.armAngleDeg < 180
+            t.deployProgress < 1
           );
         },
         6000,
       );
-      const midTel = midSwingMsg.telemetry as PyroTelemetry;
+      const midTel = midPassMsg.telemetry as PyroTelemetry;
       assert.equal(midTel.deploying, true);
       assert.ok((midTel.deployProgress ?? 0) > 0 && (midTel.deployProgress ?? 1) < 1);
-      assert.ok((midTel.armAngleDeg ?? 0) > 0 && (midTel.armAngleDeg ?? 180) < 180);
 
-      // Wait for autonomous deployment to finish at 180° and extinguish the fire
+      // Wait for autonomous AEGIS-DRAG pass to finish and extinguish the fire
       const smotheredMsg = await waitForWsMessage(
         ws,
         (m) => {
@@ -597,7 +594,6 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
           const t = m.telemetry as PyroTelemetry;
           return (
             t.deployProgress === 1 &&
-            t.armAngleDeg === 180 &&
             t.blanketLoaded === false &&
             t.fireActive === false
           );
@@ -606,11 +602,11 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       );
       const finalTel = smotheredMsg.telemetry as PyroTelemetry;
       assert.equal(finalTel.deployProgress, 1);
-      assert.equal(finalTel.armAngleDeg, 180);
       assert.equal(finalTel.blanketLoaded, false);
+      assert.equal(finalTel.passiveDragReady, false);
       assert.equal(finalTel.fireActive, false);
       assert.equal(finalTel.fireExtinguished, true);
-      assert.equal(finalTel.status, "smothered");
+      assert.equal(finalTel.status, "fire_smothered");
       assert.ok(
         (finalTel.confidence ?? 100) < 20,
         `Expected confidence to drop after extinguishing fire, got ${finalTel.confidence}`,
@@ -630,19 +626,19 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
         );
       }
 
-      // Verify GET /api/state reflects the completed autonomous 180° smother state
+      // Verify GET /api/state reflects the completed autonomous passive AEGIS-DRAG smother state
       const stateRes = await fetch(`${base}/api/state`, { headers: authHeaders(code) });
       assert.equal(stateRes.status, 200);
       const state = (await stateRes.json()) as PyroStateSnapshot;
       assert.equal(state.telemetry.deployProgress, 1);
-      assert.equal(state.telemetry.armAngleDeg, 180);
-      assert.equal(state.actuators.armAngleDeg, 180);
+      assert.equal(state.telemetry.passiveDragReady, false);
+      assert.equal(state.actuators.passiveDragReady, false);
       assert.equal(state.telemetry.fireActive, false);
       assert.equal(state.telemetry.fireExtinguished, true);
       assert.equal(state.telemetry.blanketLoaded, false);
-      assert.equal(state.telemetry.status, "smothered");
+      assert.equal(state.telemetry.status, "fire_smothered");
 
-      // Reload blanket resets to calm 0° stowed state, and direct deploy_blanket needs no confirmation token
+      // Reload/reset passive drag returns to calm ready state, and direct deploy_blanket needs no confirmation token
       const reloadRes = await fetch(`${base}/api/command`, {
         method: "POST",
         headers: authHeaders(code, true),
@@ -655,7 +651,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
         (m) => {
           if (m.type !== "telemetry") return false;
           const t = m.telemetry as PyroTelemetry;
-          return t.blanketLoaded === true && t.armAngleDeg === 0 && t.deployProgress === 0;
+          return t.blanketLoaded === true && t.passiveDragReady === true && t.deployProgress === 0;
         },
         3000,
       );
@@ -905,7 +901,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       });
       assert.equal(blockedDeploy.status, 400);
 
-      // Wait longer than the 1600ms autonomous hold window — Pyro MUST NOT deploy while E-stop is latched
+      // Wait longer than the 1800ms autonomous hold window — Pyro MUST NOT deploy while E-stop is latched
       await sleep(2000);
       const lockedState = (await (
         await fetch(`${base}/api/state`, { headers: authHeaders(code) })
@@ -913,11 +909,10 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       assert.equal(lockedState.manualStop, true);
       assert.equal(lockedState.telemetry.status, "estop_latched");
       assert.equal(lockedState.telemetry.deployProgress, 0);
-      assert.equal(lockedState.telemetry.armAngleDeg, 0);
       assert.equal(lockedState.telemetry.blanketLoaded, true);
       assert.equal(lockedState.telemetry.deploying, false);
 
-      // Part B: Clear E-stop via WS -> autonomous deployment resumes -> engage E-stop MID-SWING to halt immediately
+      // Part B: Clear E-stop via WS -> autonomous deployment resumes -> engage E-stop MID-PASS to halt immediately
       const clearAckPromise = waitForWsMessage(
         ws,
         (m) => m.type === "command_ack" && m.cmd === "estop" && m.engaged === false,
@@ -936,7 +931,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       assert.equal((clearCmdAck.estopAck as EstopAck).engaged, false);
       assert.equal((wsClearAck.estopAck as EstopAck).latched, false);
 
-      // Wait for autonomous deployment to start swinging mid-arc
+      // Wait for autonomous passive drag pass to start advancing
       await waitForWsMessage(
         ws,
         (m) => {
@@ -952,7 +947,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
         6000,
       );
 
-      // Halt mid-swing over WS and verify immediate estopAck
+      // Halt mid-pass over WS and verify immediate estopAck
       const midHaltAckPromise = waitForWsMessage(
         ws,
         (m) => m.type === "command_ack" && m.cmd === "estop" && m.engaged === true,
@@ -963,7 +958,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
           type: "command",
           cmd: "estop",
           engaged: true,
-          reason: "Mid-swing emergency halt",
+          reason: "Mid-pass emergency halt",
         }),
       );
       const midHaltAck = await midHaltAckPromise;
@@ -972,7 +967,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       assert.equal((midHaltAck.estopAck as EstopAck).engaged, true);
       assert.equal((midHaltAck.estopAck as EstopAck).relayed, true);
 
-      // Allow one telemetry tick for rover to settle its halted snapshot, then verify arm stays frozen
+      // Allow one telemetry tick for rover to settle its halted snapshot, then verify pass stays frozen
       await sleep(160);
       const haltedSnapshot = (await (
         await fetch(`${base}/api/state`, { headers: authHeaders(code) })
@@ -981,16 +976,13 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       assert.equal(haltedSnapshot.telemetry.status, "estop_latched");
       assert.equal(haltedSnapshot.telemetry.deploying, false);
       const frozenProgress = haltedSnapshot.telemetry.deployProgress ?? 0;
-      const frozenAngle = haltedSnapshot.telemetry.armAngleDeg ?? 0;
-      assert.ok(frozenProgress > 0 && frozenProgress < 1, `Expected halted mid-swing progress, got ${frozenProgress}`);
-      assert.ok(frozenAngle > 0 && frozenAngle < 180, `Expected halted mid-swing arm angle, got ${frozenAngle}`);
+      assert.ok(frozenProgress > 0 && frozenProgress < 1, `Expected halted mid-pass progress, got ${frozenProgress}`);
 
       await sleep(550);
       const stillHaltedSnapshot = (await (
         await fetch(`${base}/api/state`, { headers: authHeaders(code) })
       ).json()) as PyroStateSnapshot;
       assert.equal(stillHaltedSnapshot.telemetry.deployProgress, frozenProgress);
-      assert.equal(stillHaltedSnapshot.telemetry.armAngleDeg, frozenAngle);
       assert.equal(stillHaltedSnapshot.telemetry.blanketLoaded, true);
 
       // Clear E-stop via clear_estop + reload blanket -> cleanly restores ready all_clear state
@@ -1022,7 +1014,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
         (m) => {
           if (m.type !== "telemetry") return false;
           const t = m.telemetry as PyroTelemetry;
-          return t.status === "all_clear" && t.armAngleDeg === 0 && t.deployProgress === 0;
+          return t.status === "all_clear" && t.passiveDragReady === true && t.deployProgress === 0;
         },
         3000,
       );
@@ -1033,7 +1025,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       assert.equal(readyState.manualStop, false);
       assert.equal(readyState.manualStopReason, null);
       assert.equal(readyState.telemetry.status, "all_clear");
-      assert.equal(readyState.telemetry.armAngleDeg, 0);
+      assert.equal(readyState.telemetry.passiveDragReady, true);
       assert.equal(readyState.telemetry.deployProgress, 0);
       assert.equal(readyState.telemetry.blanketLoaded, true);
       assert.equal(readyState.telemetry.fireActive, false);
@@ -1687,6 +1679,157 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       roverWs.off("message", onRoverMsg);
       await closeWs(roverWs);
       await closeWs(ws);
+      await backend.stop();
+    }
+  });
+
+  it("11. Hardens backend against malformed Host (#56), camera MIME XSS & unauthed reads (#57), confidence inflation (#63), offline deploy latch (#65), 413 bodies (#66), legacy arm cmd, and fire_smothered preservation (#76)", async () => {
+    const net = await import("node:net");
+    const backend = createPyroBackend({ host: "127.0.0.1", port: 0 });
+    const { port } = await backend.start();
+    const code = backend.getPairingCode();
+    const base = `http://127.0.0.1:${port}`;
+    let roverWs: WebSocket | null = null;
+
+    try {
+      // #56: Malformed Host header on HTTP returns 400 without crashing server
+      const badHostStatus = await new Promise<string>((resolve, reject) => {
+        const sock = net.createConnection({ host: "127.0.0.1", port }, () => {
+          sock.write("GET /api/health HTTP/1.1\r\nHost: bad host::invalid\r\nConnection: close\r\n\r\n");
+        });
+        let data = "";
+        sock.on("data", (chunk) => {
+          data += chunk.toString("utf8");
+        });
+        sock.on("end", () => resolve(data.split("\r\n")[0] || ""));
+        sock.on("error", reject);
+      });
+      assert.match(badHostStatus, /^HTTP\/1\.1 400\b/);
+
+      // #56: Malformed Host header on WS upgrade returns 400 cleanly without crashing
+      const badUpgradeStatus = await new Promise<string>((resolve, reject) => {
+        const sock = net.createConnection({ host: "127.0.0.1", port }, () => {
+          sock.write(
+            "GET /ws HTTP/1.1\r\nHost: bad host::invalid\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+          );
+        });
+        let data = "";
+        sock.on("data", (chunk) => {
+          data += chunk.toString("utf8");
+        });
+        sock.on("end", () => resolve(data.split("\r\n")[0] || ""));
+        sock.on("error", reject);
+      });
+      assert.match(badUpgradeStatus, /^HTTP\/1\.1 400\b/);
+
+      // #57: Sensitive read endpoints require pairing token
+      for (const readPath of ["/api/state", "/api/status", "/api/alerts", "/api/telemetry/history", "/api/camera/frame", "/api/camera/stream"]) {
+        const unauthed = await fetch(`${base}${readPath}`);
+        assert.equal(unauthed.status, 401, `Expected 401 for unauthenticated GET ${readPath}`);
+      }
+
+      // #57: Camera frame Content-Type is strictly allowlisted to image/jpeg|png|webp + nosniff (blocks text/html XSS)
+      const xssFrameUpload = await fetch(`${base}/api/camera/frame`, {
+        method: "POST",
+        headers: { "X-Pyro-Pairing-Code": code, "Content-Type": "text/html" },
+        body: "<script>alert(1)</script>",
+      });
+      assert.equal(xssFrameUpload.status, 200);
+      const servedFrame = await fetch(`${base}/api/camera/frame`, { headers: authHeaders(code) });
+      assert.equal(servedFrame.status, 200);
+      assert.equal(servedFrame.headers.get("content-type"), "image/jpeg");
+      assert.equal(servedFrame.headers.get("x-content-type-options"), "nosniff");
+
+      // #63: Low percentage confidence like 0.85 stays 0.9% instead of inflating to 85%
+      assert.equal(
+        (
+          await fetch(`${base}/api/device/telemetry`, {
+            method: "POST",
+            headers: authHeaders(code, true),
+            body: JSON.stringify({ confidence: 0.85, fireActive: false }),
+          })
+        ).status,
+        200,
+      );
+      const lowConfState = (await (
+        await fetch(`${base}/api/state`, { headers: authHeaders(code) })
+      ).json()) as PyroStateSnapshot;
+      assert.equal(lowConfState.telemetry.confidence, 0.9);
+
+      // #65: deploy_blanket with NO rover connected fails cleanly and does NOT latch deploying = true
+      const offlineDeploy = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "deploy_blanket" }),
+      });
+      assert.equal(offlineDeploy.status, 400);
+      const afterOfflineDeploy = (await (
+        await fetch(`${base}/api/state`, { headers: authHeaders(code) })
+      ).json()) as PyroStateSnapshot;
+      assert.equal(afterOfflineDeploy.telemetry.deploying, false);
+
+      // Part 1: Legacy servo-arm command is rejected (zero arm motors)
+      const legacyArm = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "arm", angleDeg: 90 }),
+      });
+      assert.equal(legacyArm.status, 400);
+
+      // #66: Oversized request body returns HTTP 413 Payload Too Large cleanly
+      const oversized = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: "x".repeat(2 * 1024 * 1024 + 128),
+      });
+      assert.equal(oversized.status, 413);
+
+      // #76: confirm_extinguished sets fire_smothered and clear_estop preserves fire_smothered
+      roverWs = new WebSocket(`ws://127.0.0.1:${port}/ws?role=rover&code=${encodeURIComponent(code)}`);
+      await waitForWsOpen(roverWs);
+      roverWs.send(
+        JSON.stringify({
+          type: "telemetry",
+          payload: { status: "fire_smothered", fireActive: false, blanketLoaded: false, passiveDragReady: false },
+        }),
+      );
+      await sleep(60);
+      assert.equal(
+        (
+          await fetch(`${base}/api/command`, {
+            method: "POST",
+            headers: authHeaders(code, true),
+            body: JSON.stringify({ cmd: "confirm_extinguished", extinguished: true }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${base}/api/command`, {
+            method: "POST",
+            headers: authHeaders(code, true),
+            body: JSON.stringify({ cmd: "estop", engaged: true, reason: "Post-smother check" }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${base}/api/command`, {
+            method: "POST",
+            headers: authHeaders(code, true),
+            body: JSON.stringify({ cmd: "clear_estop" }),
+          })
+        ).status,
+        200,
+      );
+      const afterClear = (await (
+        await fetch(`${base}/api/state`, { headers: authHeaders(code) })
+      ).json()) as PyroStateSnapshot;
+      assert.equal(afterClear.telemetry.status, "fire_smothered");
+    } finally {
+      await closeWs(roverWs);
       await backend.stop();
     }
   });

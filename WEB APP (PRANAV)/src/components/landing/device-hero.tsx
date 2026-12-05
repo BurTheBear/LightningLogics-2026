@@ -8,9 +8,9 @@ import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
 
 const tags = [
-  { icon: Flame, label: "Fire-blanket arm" },
-  { icon: Eye, label: "AI vision" },
-  { icon: Hand, label: "Manual E-stop" },
+  { icon: Flame, label: "AEGIS-DRAG passive blanket" },
+  { icon: Eye, label: "Logitech C925e AI vision" },
+  { icon: Hand, label: "Manual 4WD E-stop" },
 ];
 
 /**
@@ -18,13 +18,13 @@ const tags = [
  * x/y = the part, in % of the photo. lx/ly = where its label sits. side = which way the label reads.
  */
 const callouts = [
-  { name: "Fire blanket", sub: "14×14 in", x: 27, y: 20, lx: 9, ly: 36, side: "left" },
-  { name: "Servo arm", sub: "3D-printed", x: 55, y: 16, lx: 80, ly: 22, side: "right" },
+  { name: "AEGIS-DRAG blanket", sub: "14×14 in passive", x: 27, y: 20, lx: 9, ly: 36, side: "left" },
+  { name: '2"×3" power bank', sub: "Zero arm motors", x: 55, y: 16, lx: 80, ly: 22, side: "right" },
   { name: "Arduino UNO Q", sub: "On-board AI", x: 47, y: 37, lx: 9, ly: 52, side: "left" },
-  { name: "Camera", sub: "Local feed", x: 72, y: 44, lx: 86, ly: 38, side: "right" },
-  { name: "Manual stop", sub: "Hard cutoff", x: 62, y: 50, lx: 86, ly: 52, side: "right" },
-  { name: "Ultrasonic", sub: "Safe standoff", x: 71, y: 70, lx: 86, ly: 66, side: "right" },
-  { name: "4WD base", sub: "Geared motors", x: 22, y: 64, lx: 9, ly: 68, side: "left" },
+  { name: "Logitech C925e", sub: "Elevated HD mast", x: 72, y: 44, lx: 86, ly: 38, side: "right" },
+  { name: "Manual E-stop", sub: "4WD hard cutoff", x: 62, y: 50, lx: 86, ly: 52, side: "right" },
+  { name: "Ultrasonic", sub: "1.0 ft standoff", x: 71, y: 70, lx: 86, ly: 66, side: "right" },
+  { name: "Freenove 4WD", sub: "Geared motors", x: 22, y: 64, lx: 9, ly: 68, side: "left" },
 ] as const;
 
 // Photo is 16:9; the SVG uses a 1600 × 900 box so % maps straight across.
@@ -39,6 +39,14 @@ export function DeviceHero() {
     const el = root.current;
     if (!el) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let pingAnim: ReturnType<typeof animate> | null = null;
+    let inView = true;
+
+    const syncPingPlayback = () => {
+      if (!pingAnim) return;
+      if (document.hidden || !inView) pingAnim.pause();
+      else pingAnim.play();
+    };
 
     const scope = createScope({ root: el }).add(() => {
       if (reduce) {
@@ -46,23 +54,23 @@ export function DeviceHero() {
         return;
       }
 
-      // 1 · Entrance: photo settles in, name rises, then each part is called out
+      // 1 · Entrance: photo settles in (no expensive blur keyframe), name rises, then each part is called out
       const lines = createDrawable("[data-line]");
       utils.set(lines, { draw: "0 0" });
       const tl = createTimeline({ defaults: { ease: "outExpo" } });
-      tl.add("[data-photo]", { opacity: [0, 1], scale: [1.08, 1], filter: ["blur(10px)", "blur(0px)"], duration: 1600 }, 0)
+      tl.add("[data-photo]", { opacity: [0, 1], scale: [1.06, 1], duration: 1400 }, 0)
         .add("[data-letter]", { opacity: [0, 1], translateY: [40, 0], duration: 1100, delay: stagger(70) }, 150)
         .add("[data-copy]", { opacity: [0, 1], translateY: [16, 0], duration: 900, delay: stagger(120) }, 500)
         .add("[data-dot]", { opacity: [0, 1], scale: [0, 1], duration: 500, delay: stagger(140), ease: "outBack(2)" }, 900)
         .add(lines, { opacity: [0, 1], draw: ["0 0", "0 1"], duration: 700, delay: stagger(140), ease: "inOutQuad" }, 1000)
         .add("[data-label]", { opacity: [0, 1], translateY: [8, 0], duration: 600, delay: stagger(140) }, 1350);
 
-      // 2 · Idle: a soft ping on every part
-      animate("[data-ping]", {
-        scale: [1, 2.6],
+      // 2 · Idle: a soft ping on every part (paused off-screen & when tab is hidden for <=70% GPU budget)
+      pingAnim = animate("[data-ping]", {
+        scale: [1, 2.4],
         opacity: [0.55, 0],
-        duration: 2200,
-        delay: stagger(300, { start: 2600 }),
+        duration: 2400,
+        delay: stagger(320, { start: 2600 }),
         loop: true,
         ease: "outQuad",
       });
@@ -75,7 +83,25 @@ export function DeviceHero() {
       animate("[data-letter]", { translateY: [0, -60], opacity: [1, 0.2], delay: stagger(30), ease: "linear", autoplay: scroll() });
     });
 
-    return () => scope.revert();
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver(
+        ([entry]) => {
+          inView = Boolean(entry?.isIntersecting);
+          syncPingPlayback();
+        },
+        { threshold: 0.02 },
+      );
+      io.observe(el);
+    }
+    document.addEventListener("visibilitychange", syncPingPlayback);
+    syncPingPlayback();
+
+    return () => {
+      io?.disconnect();
+      document.removeEventListener("visibilitychange", syncPingPlayback);
+      scope.revert();
+    };
   }, []);
 
   return (
@@ -109,7 +135,7 @@ export function DeviceHero() {
             data-photo
             data-hero-anim
             src="/images/pyro-demo-poster.jpg"
-            alt="The PyroBot prototype: a four-wheel rover carrying a rolled fire blanket on a grey 3D-printed arm"
+            alt="The PyroBot Freenove 4WD rover with Qualcomm Arduino UNO Q, Logitech C925e webcam, 2x3 inch power bank bay, red E-stop, and passive AEGIS-DRAG floor-dragging fire blanket"
             className="absolute inset-0 size-full object-cover"
             style={{
               maskImage: "linear-gradient(to bottom, transparent 0%, #000 18%), radial-gradient(ellipse 52% 60% at 50% 55%, #000 50%, transparent 100%)",

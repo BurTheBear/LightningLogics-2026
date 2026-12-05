@@ -55,6 +55,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var showPairing: Bool
 
+    private var isGuest: Bool { store.role == .guest }
+
     var body: some View {
         @Bindable var store = store
 
@@ -73,26 +75,45 @@ struct SettingsView: View {
                     Panel(title: "You are") {
                         StepPicker(options: StaffRole.allCases.map { ($0.rawValue, $0) }, selection: $store.role)
                         Text(store.role == .supervisor
-                             ? "Supervisors can start Pyro again after a stop."
+                             ? "Supervisors can start Pyro again after a stop and manage all settings."
                              : store.role == .guest
-                                ? "Guests can inspect status, drive, and stop Pyro in an emergency."
-                                : "Chefs can drive Pyro, manage the blanket, and stop it. A supervisor starts it again.")
+                                ? "Guests can inspect status, drive, check battery, and stop Pyro in an emergency."
+                                : "Chefs can drive Pyro, send it to stations, confirm fires out, and stop it. A supervisor starts it again.")
                             .font(.footnote)
                             .foregroundStyle(Color.ink3)
                     }
 
                     Panel(title: "Alerts") {
-                        Toggle("Alerts on this phone", isOn: $store.notificationsOn)
+                        Toggle("Alerts on this phone", isOn: Binding(
+                            get: { store.notificationsOn },
+                            set: { newValue in
+                                if store.role == .guest {
+                                    store.show(Toast(title: "Staff access required",
+                                                     detail: "Guests can't change phone alerts. Ask a chef or supervisor."), critical: true)
+                                } else {
+                                    store.notificationsOn = newValue
+                                }
+                            }
+                        ))
                             .tint(Color.pyroBlue)
-                            .foregroundStyle(Color.ink)
+                            .foregroundStyle(isGuest ? Color.ink2 : Color.ink)
                         Text("How easily Pyro calls something a fire")
                             .font(.subheadline)
-                            .foregroundStyle(Color.ink)
+                            .foregroundStyle(isGuest ? Color.ink2 : Color.ink)
                             .padding(.top, 4)
-                        StepPicker(options: Sensitivity.allCases.map { ($0.rawValue, $0) }, selection: $store.sensitivity)
-                        Text("High catches fires sooner but gives more false alarms.")
+                        StepPicker(
+                            options: Sensitivity.allCases.map { ($0.rawValue, $0) },
+                            selection: Binding(
+                                get: { store.sensitivity },
+                                set: { store.setSensitivity($0) }
+                            )
+                        )
+                        .opacity(isGuest ? 0.55 : 1)
+                        Text(isGuest
+                             ? "Switch to Chef or Supervisor to change alerts or fire sensitivity."
+                             : "High catches fires sooner but gives more false alarms.")
                             .font(.footnote)
-                            .foregroundStyle(Color.ink3)
+                            .foregroundStyle(isGuest ? Color.amber : Color.ink3)
                     }
 
                     Panel(title: "Robot") {
@@ -102,14 +123,47 @@ struct SettingsView: View {
                                 .font(.system(.subheadline, design: .monospaced))
                                 .foregroundStyle(Color.ink2)
                         }
+                        HStack(spacing: 8) {
+                            Image(systemName: "shield.lefthalf.filled")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.pyroOrange)
+                            Text("AEGIS-DRAG passive floor-dragging blanket · 0 arm motors")
+                                .font(.caption)
+                                .foregroundStyle(Color.ink2)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.panelHigh.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
+
                         Button(store.pairing == nil ? "Pair the robot" : "Pair a different robot") {
+                            if store.role == .guest {
+                                store.show(Toast(title: "Staff access required",
+                                                 detail: "Guests can't pair or change the robot. Ask a chef or supervisor."), critical: true)
+                                return
+                            }
                             dismiss()
                             showPairing = true
                         }
                         .buttonStyle(.pyro(.brand))
+                        .opacity(isGuest ? 0.55 : 1)
                         if store.pairing != nil {
-                            Button("Forget this robot") { store.forgetRobot() }
-                                .buttonStyle(.pyro(.quiet))
+                            Button("Forget this robot") {
+                                if store.role == .guest {
+                                    store.show(Toast(title: "Staff access required",
+                                                     detail: "Guests can't forget the robot. Ask a chef or supervisor."), critical: true)
+                                    return
+                                }
+                                store.forgetRobot()
+                            }
+                            .buttonStyle(.pyro(.quiet))
+                            .opacity(isGuest ? 0.55 : 1)
+                        }
+                        if isGuest {
+                            Text("Switch to Chef or Supervisor to pair or forget the robot.")
+                                .font(.footnote)
+                                .foregroundStyle(Color.amber)
                         }
                     }
                 }
@@ -123,6 +177,17 @@ struct SettingsView: View {
                         .tint(Color.pyroBlue)
                 }
             }
+            .overlay(alignment: .top) {
+                if let toast = store.toast {
+                    ToastView(toast: toast)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .onTapGesture { store.toast = nil }
+                        .id(toast.id)
+                }
+            }
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: store.toast)
         }
         .presentationBackground(Color.night)
     }

@@ -24,7 +24,8 @@ const DEADBAND_RAD = HALF_FOV_RAD * 0.32; // matches ±32% straight fire pursuit
 const PATH_SEGMENTS = 64;
 const CHEVRON_COUNT = 8;
 const MAX_OBSTACLES = 12;
-const MAX_DPR = 1.75;
+const MAX_DPR = 1.5;
+const MIN_FRAME_MS = 22;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -1089,7 +1090,11 @@ function initCanvas2DFallback(container) {
       const fy = cy - Math.cos(bRad) * dist * scale;
 
       const action = String(nav.action || "");
-      if (action !== "STOP_AND_DEPLOY_BLANKET" && action !== "HOLD_PERSON_NEARBY") {
+      if (
+        action !== "FIRE_STANDOFF_HOLD" &&
+        action !== "DRAG_BLANKET_READY" &&
+        action !== "HOLD_PERSON_NEARBY"
+      ) {
         const steer = Number(nav.steer) || 0;
         const detour = action === "AVOID_LEFT" ? -42 : action === "AVOID_RIGHT" ? 42 : steer * 24;
         ctx.save();
@@ -1373,12 +1378,14 @@ export function initTacticalRadar(container) {
     telemetry.motorLeftPct = Number(nav.motor_left_pct) || 0;
     telemetry.motorRightPct = Number(nav.motor_right_pct) || 0;
     telemetry.readyToDeploy =
-      Boolean(nav.ready_to_deploy) || telemetry.action === "STOP_AND_DEPLOY_BLANKET";
+      Boolean(nav.standoff_locked) ||
+      telemetry.action === "FIRE_STANDOFF_HOLD" ||
+      telemetry.action === "DRAG_BLANKET_READY";
     telemetry.personClear = nav.person_clear !== false && telemetry.action !== "HOLD_PERSON_NEARBY";
     telemetry.obstacleBlocking = Boolean(nav.obstacle_blocking);
     telemetry.confidence = clamp(Number(nav.confidence) || 0, 0, 1);
     telemetry.manualStop = Boolean(safety.manual_stop) || telemetry.action === "ESTOP_HALT";
-    telemetry.deploying = Boolean(safety.deploying);
+    telemetry.deploying = false;
     telemetry.hasSmoke =
       telemetry.action === "INSPECT_SMOKE_LEFT" ||
       telemetry.action === "INSPECT_SMOKE_RIGHT" ||
@@ -1446,10 +1453,14 @@ export function initTacticalRadar(container) {
     trajectory.ribbonGeom.attributes.position.needsUpdate = true;
   }
 
+  let lastRenderMs = 0;
+
   function animate(nowMs) {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
-    if (contextLost) return;
+    if (contextLost || document.hidden) return;
+    if (lastRenderMs > 0 && nowMs - lastRenderMs < MIN_FRAME_MS) return;
+    lastRenderMs = nowMs;
 
     const dt = clamp((nowMs - lastFrameMs) * 0.001, 0.001, 0.05);
     lastFrameMs = nowMs;
@@ -1593,7 +1604,9 @@ export function initTacticalRadar(container) {
     const isDeployLock =
       !telemetry.manualStop &&
       telemetry.personClear &&
-      (telemetry.readyToDeploy || action === "STOP_AND_DEPLOY_BLANKET" || telemetry.deploying);
+      (telemetry.readyToDeploy ||
+        action === "FIRE_STANDOFF_HOLD" ||
+        action === "DRAG_BLANKET_READY");
     const isHoldOrStop = telemetry.manualStop || !telemetry.personClear;
 
     trajectory.lockGroup.visible = isDeployLock;

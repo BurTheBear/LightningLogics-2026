@@ -30,7 +30,7 @@ export interface SimCameraState {
   blanketLoaded: boolean;
   deployProgress: number; // 0..1 (0 = stowed upright, 0..0.58 = 180° arm swing down, 0.45..1 = blanket drape & smother)
   peakTempC: number;
-  armAngleDeg: number; // 0..110
+  armAngleDeg: number; // 0..180
   ledBarOn: boolean;
   visionMode: "rgb" | "thermal" | "detection";
   palette: "ironbow" | "white_hot" | "arctic";
@@ -938,10 +938,10 @@ function computeArmSwingTarget(deployProgress: number, armAngleDeg: number): num
     const shaped = 1 - Math.pow(1 - u, 2.35);
     return THREE.MathUtils.lerp(u * 1.4, shaped, launch);
   }
-  // At deployProgress === 0, keep cleanly stowed at idle (<= 24°); allow gentle manual arm slider preview
-  const clampedDeg = THREE.MathUtils.clamp(armAngleDeg, 0, 110);
+  // At deployProgress === 0, keep cleanly stowed at idle (<= 24°); allow full 0..180° preview range
+  const clampedDeg = THREE.MathUtils.clamp(armAngleDeg, 0, 180);
   if (clampedDeg <= 24) return 0;
-  return THREE.MathUtils.smoothstep(clampedDeg, 24, 110) * 0.42;
+  return THREE.MathUtils.smoothstep(clampedDeg, 24, 180) * 0.42;
 }
 
 function computeCooktopDrapeProgress(deployProgress: number): number {
@@ -1040,12 +1040,14 @@ function isMobileViewport(): boolean {
   return narrow || coarse;
 }
 
-function getCappedDpr(mobile: boolean): number {
+const MIN_FRAME_MS = 22;
+
+function getCappedDpr(_mobile: boolean): number {
   const raw =
     typeof window !== "undefined" && Number.isFinite(window.devicePixelRatio)
       ? window.devicePixelRatio
       : 1;
-  return Math.min(Math.max(raw, 1), mobile ? 1.5 : 2.0);
+  return Math.min(Math.max(raw, 1), 1.5);
 }
 
 // ---------------------------------------------------------------------------
@@ -1100,6 +1102,7 @@ export function createSimKitchenCamera(): SimKitchenCameraController {
   // Simulation animation & smoothing state
   let rafId = 0;
   let lastFrameMs = 0;
+  let lastRenderedMs = -Infinity;
   let elapsedSec = 0;
   let fpsSmoothed = 0;
   let fpsFrames = 0;
@@ -1466,8 +1469,8 @@ export function createSimKitchenCamera(): SimKitchenCameraController {
       camera.rotateZ(smoothRoll);
     }
 
-    // Smooth 180° single straight boom arm swing (both downward onto pan & back up to stowed on reset)
-    const targetArmDeg = THREE.MathUtils.clamp(state.armAngleDeg, 0, 110);
+    // Smooth arm preview range (0..180° without artificial 110° clamp)
+    const targetArmDeg = THREE.MathUtils.clamp(state.armAngleDeg, 0, 180);
     const armDegEase =
       state.reducedMotion || safeDt === 0 ? 1 : 1 - Math.exp(-10.0 * safeDt);
     smoothArmDeg += (targetArmDeg - smoothArmDeg) * armDegEase;
@@ -1596,7 +1599,16 @@ export function createSimKitchenCamera(): SimKitchenCameraController {
     rafId = 0;
     if (!shouldRunLoop()) return;
 
-    const dt = lastFrameMs > 0 ? Math.min(Math.max((nowMs - lastFrameMs) / 1000, 0), 0.1) : 1 / 60;
+    // Smooth GPU duty-cycle pacing (~45 FPS max, <= 70% GPU/CPU budget)
+    if (lastRenderedMs > 0 && nowMs - lastRenderedMs < MIN_FRAME_MS) {
+      if (shouldRunLoop()) {
+        rafId = requestAnimationFrame(onAnimationFrame);
+      }
+      return;
+    }
+    lastRenderedMs = nowMs;
+
+    const dt = lastFrameMs > 0 ? Math.min(Math.max((nowMs - lastFrameMs) / 1000, 0), 0.1) : 1 / 45;
     lastFrameMs = nowMs;
 
     // Rolling FPS tracking
@@ -1874,7 +1886,7 @@ export function createSimKitchenCamera(): SimKitchenCameraController {
     smoothCamY = CAMERA_BASE_Y;
     smoothCamZ = computeCameraTargetZ(state.standoffCm);
     smoothLookX = THREE.MathUtils.clamp(state.xOffsetCm, -40, 40) * 0.002;
-    smoothArmDeg = THREE.MathUtils.clamp(state.armAngleDeg, 0, 110);
+    smoothArmDeg = THREE.MathUtils.clamp(state.armAngleDeg, 0, 180);
     smoothDeployProgress = THREE.MathUtils.clamp(state.deployProgress, 0, 1);
     smoothArmSwing = computeArmSwingTarget(smoothDeployProgress, smoothArmDeg);
     armRetracting = false;
@@ -2181,7 +2193,7 @@ export function createSimKitchenCamera(): SimKitchenCameraController {
       state.peakTempC = Math.max(0, next.peakTempC);
     }
     if (typeof next.armAngleDeg === "number" && Number.isFinite(next.armAngleDeg)) {
-      state.armAngleDeg = THREE.MathUtils.clamp(next.armAngleDeg, 0, 110);
+      state.armAngleDeg = THREE.MathUtils.clamp(next.armAngleDeg, 0, 180);
     }
     if (typeof next.ledBarOn === "boolean") {
       state.ledBarOn = next.ledBarOn;

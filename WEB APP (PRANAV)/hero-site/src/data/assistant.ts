@@ -82,6 +82,7 @@ function matchZoneInQuery(queryLower: string): KitchenZone | undefined {
 }
 
 export const BASE_FIRE_CONFIDENCE = 96.4;
+export const AUTO_DEPLOY_THRESHOLD_PCT = 50;
 
 export function computeEffectiveConfidence(
   baseConf: number,
@@ -123,10 +124,10 @@ export const ASSISTANT_STATE_LABELS = {
 
 export function formatFireAlertReply(zoneLabel: string, confidence: number): string {
   const cleanZone = formatKitchenZoneLabel(zoneLabel);
-  if (confidence > 80) {
-    return `Small pan fire at ${cleanZone} (${confidence.toFixed(1)}% confidence, above 80% threshold). Automatically swinging the straight 180° fire-blanket arm straight down — instant E-stop and Hold stay ready.`;
+  if (confidence >= AUTO_DEPLOY_THRESHOLD_PCT) {
+    return `Small kitchen fire at ${cleanZone} (${confidence.toFixed(1)}% confidence, above 50% fire threshold). Automatically locking dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm) calibrated standoff to deploy the passive AEGIS-DRAG floor-dragging 14×14″ fire blanket — always moving even with people in view, with instant hardware and app E-stop and Hold ready.`;
   }
-  return `Possible pan flare-up at ${cleanZone} (${confidence.toFixed(1)}% confidence, below 80% auto-deploy threshold). Watching closely; instant E-stop and manual deploy stay ready.`;
+  return `Possible flare-up at ${cleanZone} (${confidence.toFixed(1)}% confidence, below 50% auto-deploy threshold). Monitoring locally on Qualcomm Arduino UNO Q under the 70% thermal cap; instant E-stop and manual deploy stay ready.`;
 }
 
 export const INITIAL_ALERT_REPLY = formatFireAlertReply(
@@ -138,7 +139,7 @@ export const QUICK_PROMPTS: { label: string; prompt: string; accent?: boolean }[
   { label: "Is there a fire?", prompt: "Is there a fire?" },
   {
     label: "Deploy blanket",
-    prompt: "Deploy the 180° fire blanket arm now",
+    prompt: "Deploy the passive AEGIS-DRAG fire blanket now",
     accent: true,
   },
   { label: "Hold", prompt: "Hold" },
@@ -205,7 +206,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   if (!q) {
     return {
       reply:
-        "Ready on the local link. Above 80% local vision confidence, Pyro automatically swings its straight 180° fire-blanket arm straight down onto the pan fire — ask “Is there a fire?”, trigger “Deploy blanket” or “Hold”, simulate a pan fire, or hit the instant E-stop.",
+        "Ready on the local link. At 50% local UNO Q fire confidence, Pyro locks dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm) and deploys its passive AEGIS-DRAG floor-dragging 14×14″ fire blanket with zero motorized arms and zero water — ask “Is there a fire?”, trigger “Deploy blanket” or “Hold”, simulate a pan fire, or hit the instant E-stop.",
       nextState: { ...current },
       badgeText: "Awaiting command",
       badgeTone: "ok",
@@ -223,8 +224,8 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     const standbyStandoff = Math.max(activeZone.defaultStandoffCm + 12, 54);
     return {
       reply: wasStopped
-        ? `Manual emergency stop cleared. Straight 180° arm stowed upright with a fresh pre-spread 14×14″ (35.5\u00A0cm) dry fiberglass blanket attached, and drive motors re-enabled. ${activeZoneDisplay} is clear and Pyro is back on standby.`
-        : `System reset. Straight 180° arm stowed upright with a fresh pre-spread 14×14″ (35.5\u00A0cm) dry fiberglass blanket attached, and the pan is clear. Pyro is watching ${activeZoneDisplay} on standby.`,
+        ? `Manual emergency stop cleared. Passive AEGIS-DRAG frame reset (<5\u00A0s, zero actuators to re-home) with a fresh pre-spread 14×14″ (35.5\u00A0cm) dry fiberglass blanket mounted on the FNK0041 chassis, and 4WD drive motors re-enabled. ${activeZoneDisplay} is clear and Pyro is back on standby.`
+        : `System reset. Passive AEGIS-DRAG frame reloaded (<5\u00A0s) with a fresh pre-spread 14×14″ (35.5\u00A0cm) dry fiberglass blanket mounted cleanly on the FNK0041 chassis, and the station is clear. Pyro is watching ${activeZoneDisplay} on standby.`,
       nextState: {
         ...current,
         status: "patrolling",
@@ -240,8 +241,8 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       badgeText: "System reset",
       badgeTone: "ok",
       logEvent: wasStopped
-        ? "Manual E-stop cleared, pre-spread 14×14″ blanket reloaded"
-        : "System reset, pre-spread 14×14″ blanket reloaded",
+        ? "Manual E-stop cleared, AEGIS-DRAG 14×14″ passive blanket reloaded"
+        : "System reset, AEGIS-DRAG 14×14″ passive blanket reloaded",
       complianceType: "system_reset",
     };
   }
@@ -255,10 +256,10 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   ) {
     const midDeployNote =
       current.status === "deploying"
-        ? ` Deployment halted mid-swing; the attached pre-spread dry blanket stays held clear and the flare-up at ${currentZoneDisplay} is still active.`
+        ? ` Passive AEGIS-DRAG approach halted mid-run; the pre-spread dry blanket remains staged clear and the flare-up at ${currentZoneDisplay} is still active.`
         : "";
     return {
-      reply: `Manual emergency stop engaged. All four drive motors, the ultrasonic pan head, and the straight 180° blanket arm are halted and locked out.${midDeployNote} Say “Reset and reload blanket” once the area is safe.`,
+      reply: `Manual emergency stop engaged. All four FNK0041 drive motors are halted and locked out in under 15\u00A0ms alongside the 650\u00A0ms STM32 dead-man watchdog.${midDeployNote} Say “Reset and reload blanket” once the area is safe.`,
       nextState: {
         ...current,
         status: "estopped",
@@ -267,7 +268,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       robotCommand: "manual_stop",
       badgeText: "Manual E-stop engaged",
       badgeTone: "stop",
-      logEvent: "Manual E-stop engaged, actuators locked out",
+      logEvent: "Manual E-stop engaged, 4WD drive motors locked out",
       complianceType: "manual_estop",
     };
   }
@@ -288,7 +289,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   ) {
     return {
       reply:
-        "No. Pyro is for small kitchen fires only. It does no spill cleanup, does not mop floors, and carries zero water because water spreads grease fires. Above 80% local vision confidence, its single straight 180° pivoting arm automatically swings an attached, pre-spread 14×14″ (35.5\u00A0cm) dry woven fiberglass blanket straight down onto small pan flare-ups — with an instant hardware and app E-stop always ready. This is a hackathon prototype and not a substitute for certified fire extinguishers or hood suppression systems.",
+        "No. Pyro is built for small, contained kitchen pan fires only. It does zero spill cleanup, does not mop floors, and carries zero water because water spreads grease and electrical fires. At 50% local UNO Q vision confidence, it pursues dead-straight to 1.0\u00A0ft (30.5\u00A0cm) even with people in view and deploys its 100% passive AEGIS-DRAG floor-dragging 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket — zero motorized arms, zero actuator motors, and an instant hardware and app E-stop always ready. This is a hackathon prototype and not a substitute for UL-300 commercial hood suppression systems, certified fire extinguishers, or calling 911.",
       nextState: { ...current },
       badgeText: "Fire only, zero water",
       badgeTone: "ok",
@@ -321,9 +322,9 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       badgeText: `Pan fire (${conf.toFixed(1)}%)`,
       badgeTone: "alert",
       logEvent:
-        conf > 80
-          ? `Small flame detected (${conf.toFixed(1)}%), above 80% auto-deploy threshold`
-          : `Small flame detected (${conf.toFixed(1)}%), monitoring below 80% threshold`,
+        conf >= AUTO_DEPLOY_THRESHOLD_PCT
+          ? `Small flame detected (${conf.toFixed(1)}%), at or above 50% autonomous follow threshold`
+          : `Small flame detected (${conf.toFixed(1)}%), monitoring below 50% threshold`,
       complianceType: "detection",
     };
   }
@@ -338,7 +339,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     if (current.manualStop) {
       return {
         reply:
-          "Manual emergency stop is active. Drive motors and the straight 180° arm servo stay locked out with the pre-spread blanket stowed upright.",
+          "Manual emergency stop is active. All four FNK0041 drive motors stay locked out with the passive AEGIS-DRAG 14×14″ blanket held stowed in standby.",
         nextState: { ...current },
         badgeText: "Manual E-stop active",
         badgeTone: "stop",
@@ -348,7 +349,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     if (current.status === "deploying") {
       return {
         reply:
-          "Deploying… The straight 180° blanket arm is already swinging down. Press the manual E-stop to halt the arm immediately.",
+          "Deploying… Pyro is already executing its passive AEGIS-DRAG floor-dragging run to 1.0\u00A0ft (30.5\u00A0cm). Press the manual E-stop to halt all four drive motors immediately.",
         nextState: { ...current },
         badgeText: "Deploying…",
         badgeTone: "deploy",
@@ -356,20 +357,20 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     }
 
     return {
-      reply: `Holding. Pyro is still watching. Auto-deploy is paused and the attached 14×14″ dry blanket stays stowed upright at ${current.standoffCm}\u00A0cm standoff until you resume or trigger deployment.`,
+      reply: `Holding. Pyro is still watching. Autonomous 50%-lock pursuit is paused and the passive AEGIS-DRAG 14×14″ dry blanket stays stowed at ${current.standoffCm}\u00A0cm standoff until you resume or trigger deployment.`,
       nextState: { ...current },
       robotCommand: "dismiss_alert",
       badgeText: "Holding",
       badgeTone: "ok",
-      logEvent: "Holding, auto-deploy paused and blanket stays stowed",
+      logEvent: "Holding, autonomous pursuit paused and AEGIS-DRAG blanket stays stowed",
       complianceType: "false_alarm_rejected",
     };
   }
 
-  // 6. Deploy / smother / extinguish command (imperative trigger; auto-deploy also fires above 80% confidence)
+  // 6. Deploy / smother / extinguish command (imperative trigger; auto-deploy also fires at >=50% confidence)
   if (
     !isQuestion &&
-    /\b(permission|deploy(\s*(the\s*)?(fire\s*)?blanket)?|smother|confirm|go\s*ahead|put\s*it\s*out|extinguish|authorize|approve|approved|yes|yeah|yep|(drop|use|release|drape|throw)\s*(the\s*)?(fire\s*)?blanket|cover\s*(the\s*)?(fire|pan|flame))\b/.test(
+    /\b(permission|deploy(\s*(the\s*)?(passive\s*)?(aegis[-\s]?drag\s*)?(fire\s*)?blanket)?|smother|confirm|go\s*ahead|put\s*it\s*out|extinguish|authorize|approve|approved|yes|yeah|yep|(drop|use|release|drape|drag|throw)\s*(the\s*)?(passive\s*)?(aegis[-\s]?drag\s*)?(fire\s*)?blanket|cover\s*(the\s*)?(fire|pan|flame))\b/.test(
       q,
     )
   ) {
@@ -386,7 +387,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
 
     if (current.status === "deploying") {
       return {
-        reply: `Deploying… Swinging the straight 180° arm and its attached, pre-spread 14×14″ dry fiberglass blanket straight down over ${currentZoneDisplay}.`,
+        reply: `Deploying… Pursuing dead-straight to 1.0\u00A0ft (30.5\u00A0cm) calibrated standoff to lay the passive AEGIS-DRAG floor-dragging 14×14″ dry fiberglass blanket over ${currentZoneDisplay}.`,
         nextState: { ...current },
         badgeText: "Deploying…",
         badgeTone: "deploy",
@@ -396,7 +397,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     if (!current.blanketLoaded) {
       return {
         reply:
-          "Blanket deployed over the test pan. Say “Reset and reload blanket” to swing the straight 180° arm upright and load a fresh pre-spread blanket.",
+          "Blanket deployed over the test zone. Say “Reset and reload blanket” for a fast <5\u00A0s passive AEGIS-DRAG reset with a fresh pre-spread 14×14″ blanket.",
         nextState: { ...current },
         badgeText: "Blanket deployed",
         badgeTone: "ok",
@@ -406,7 +407,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     if (!current.fireActive) {
       return {
         reply:
-          "No active flame on the camera feed, so the straight 180° arm stays stowed upright. Say “Simulate a pan fire” to run a test.",
+          "No active flame on the Logitech C925e feed, so the passive AEGIS-DRAG blanket stays staged in standby. Say “Simulate a pan fire” to run a test.",
         nextState: { ...current },
         badgeText: "No active flame",
         badgeTone: "ok",
@@ -414,7 +415,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     }
 
     return {
-      reply: `Deploying… Above 80% fire confidence at ${current.standoffCm}\u00A0cm standoff. Swinging the straight 180° arm and its attached, pre-spread 14×14″ fiberglass fire blanket straight down onto ${currentZoneDisplay} with zero water — instant E-stop stays ready.`,
+      reply: `Deploying… Above 50% fire confidence from ${current.standoffCm}\u00A0cm, braking smoothly to calibrated 1.0\u00A0ft (30.5\u00A0cm) standoff to deploy the 100% passive AEGIS-DRAG floor-dragging 14×14″ dry fiberglass fire blanket onto ${currentZoneDisplay} with zero motorized arms and zero water — instant E-stop stays ready.`,
       nextState: {
         ...current,
         status: "deploying",
@@ -424,7 +425,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       robotCommand: "deploy_blanket",
       badgeText: "Deploying…",
       badgeTone: "deploy",
-      logEvent: "Deploying straight 180° arm with pre-spread 14×14″ fiberglass blanket",
+      logEvent: "Deploying passive AEGIS-DRAG 14×14″ floor-dragging fiberglass blanket to 1.0 ft (30.5 cm)",
       complianceType: "human_confirm",
     };
   }
@@ -437,7 +438,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   ) {
     return {
       reply:
-        "Built by Team LightningLogics for the Gaicom AI Hackathon — AI for Local Businesses. Vivan and Shreyansh built the hardware, Atharv built the AI vision, Pranav built the web app, and Abhi built the presentation and this in-app assistant.",
+        "Built by Team LightningLogics for the Gaicom AI Hackathon — AI for Local Businesses. Vivan and Shreyansh built the Freenove FNK0041 and passive AEGIS-DRAG hardware, Atharv built the on-device YOLO26n AI vision, Pranav built the web app and 3D showcase, and Abhi built the presentation and this in-app assistant.",
       nextState: { ...current },
       badgeText: "Team credits",
       badgeTone: "ok",
@@ -446,36 +447,36 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
 
   // 7b. Honest prototype scope (price, purchase, certification, warranty, shipping, extinguishers, hood systems, large fires)
   if (
-    /\b(price|pricing|cost|buy|purchase|order|pre-?order|warranty|warranties|ship(?:ping)?|release\s*date|launch\s*date|certif(?:ied|ication)|ul[\s-]?listed|nfpa|nsf|osha|approv(?:ed|al)|for\s*sale|commercial|real\s*product|customers?|testimonials?|reviews?|how\s*many\s*(restaurants?|kitchens?|units?)|extinguishers?|hood\s*(?:suppression|systems?)|(?:large|big|major|structural)\s*(?:fires?|flames?)|replace|substitutes?|evacuat\w*)\b/.test(
+    /\b(price|pricing|cost|buy|purchase|order|pre-?order|warranty|warranties|ship(?:ping)?|release\s*date|launch\s*date|certif(?:ied|ication)|ul[\s-]?listed|ul[-\s]?300|nfpa|nsf|osha|approv(?:ed|al)|for\s*sale|commercial|real\s*product|customers?|testimonials?|reviews?|how\s*many\s*(restaurants?|kitchens?|units?)|extinguishers?|hood\s*(?:suppression|systems?)|(?:large|big|major|structural)\s*(?:fires?|flames?)|replace|substitutes?|evacuat\w*|911)\b/.test(
       q,
     )
   ) {
     return {
       reply:
-        "Pyro is a hackathon prototype, not a commercial product. There is no price, customer count, warranty, shipping date, or UL certification. It is built for small, contained kitchen pan fires only and is not a substitute for UL-listed extinguishers, commercial hood suppression systems, or emergency evacuation.",
+        "Pyro is a hackathon prototype, not a commercial product. There is no price, customer count, warranty, shipping date, or UL certification. It is built for small, contained kitchen pan fires only using 100% passive AEGIS-DRAG dry fiberglass smothering (zero water) and is not a substitute for UL-300 commercial hood suppression systems, UL-listed fire extinguishers, or calling 911 and emergency evacuation.",
       nextState: { ...current },
       badgeText: "Prototype scope",
       badgeTone: "ok",
     };
   }
 
-  // 7c. Why dry fiberglass blanket and grease fires (quick reply: "Why dry blanket?")
+  // 7c. Why dry fiberglass blanket, passive AEGIS-DRAG, and grease fires (quick reply: "Why dry blanket?")
   if (
-    /\bwhy\b.*\b(dry|blanket|fiberglass)\b|\b(dry\s*blanket|fiberglass\s*blanket)\b.*\bwhy\b|\bgrease\s*fires?\b|\b(how|what)\b.*\b(smother|extinguish|put\s*out)\b/.test(
+    /\bwhy\b.*\b(dry|blanket|fiberglass|passive|aegis|drag)\b|\b(dry\s*blanket|fiberglass\s*blanket|aegis[-\s]?drag)\b.*\bwhy\b|\bgrease\s*fires?\b|\b(how|what)\b.*\b(smother|extinguish|put\s*out)\b/.test(
       q,
     )
   ) {
     return {
       reply:
-        "Water boils on hot cooking oil and spreads grease fires. Pyro carries zero water: when local vision confidence exceeds 80%, its single straight 180° pivoting arm automatically swings an attached, pre-spread 14×14″ (35.5\u00A0cm) woven fiberglass fire blanket straight down onto the pan to cut off oxygen — no human permission needed, with an instant hardware and app E-stop always ready.",
+        "Water boils on hot cooking oil and splatters grease fires everywhere. Pyro carries zero water and zero actuator motors: at 50% on-device UNO Q vision confidence, it locks dead-straight to 1.0\u00A0ft (30.5\u00A0cm) and smothers small flames with its 100% passive AEGIS-DRAG floor-dragging 14×14″ (35.5\u00A0cm) woven fiberglass fire blanket — zero motorized arms to strip or stall, <5\u00A0s reset, and an instant hardware and app E-stop always ready.",
       nextState: { ...current },
-      badgeText: "Dry smother, zero water",
+      badgeText: "Passive AEGIS-DRAG, zero water",
       badgeTone: "ok",
     };
   }
 
   // 7d. Live Qualcomm Arduino UNO Q telemetry (quick reply: "UNO Q telemetry")
-  if (/\b(telemetry|json|uno\s*q\s*(status|metrics|stats|info)|diagnostics?)\b/.test(q)) {
+  if (/\b(telemetry|json|uno\s*q\s*(status|metrics|stats|info)|diagnostics?|websocket|ws\/camera|ws\/control)\b/.test(q)) {
     const blanketState =
       current.status === "deploying"
         ? "deploying"
@@ -486,24 +487,24 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       ? `active flame at ${currentZoneDisplay} (${current.confidence.toFixed(1)}% confidence)`
       : `${currentZoneDisplay} clear`;
     const thresholdNote = current.fireActive
-      ? current.confidence > 80
-        ? "above 80% auto-deploy threshold"
-        : "below 80% auto-deploy threshold"
-      : "standby (>80% auto-deploy armed)";
+      ? current.confidence >= AUTO_DEPLOY_THRESHOLD_PCT
+        ? "at or above 50% fire lock threshold"
+        : "below 50% fire lock threshold"
+      : "standby (50% fire lock armed)";
     const estopSummary = current.manualStop ? "manual E-stop engaged" : "E-stop clear";
     return {
-      reply: `Qualcomm Arduino UNO Q local telemetry: ${flameSummary} (${thresholdNote}), ~${current.inferenceMs}\u00A0ms inference (no cloud), ${current.standoffCm}\u00A0cm standoff, ${current.sensitivity} sensitivity, pre-spread blanket ${blanketState}, ${estopSummary}, battery ${current.batteryPct}%.`,
+      reply: `Qualcomm Arduino UNO Q local telemetry: ${flameSummary} (${thresholdNote}), ~${current.inferenceMs}\u00A0ms local YOLO26n inference under 70% CPU & GPU thermal cap, sub-50\u00A0ms /ws/camera & /ws/control, ${current.standoffCm}\u00A0cm live standoff (1.0\u00A0ft / 30.5\u00A0cm calibrated stop target), ${current.sensitivity} sensitivity, passive AEGIS-DRAG blanket ${blanketState}, ${estopSummary}, 2S 18650 drive pack ${current.batteryPct}% + isolated 2″×3″ USB-C bank.`,
       nextState: { ...current },
-      badgeText: `UNO Q (${current.inferenceMs}\u00A0ms local)`,
+      badgeText: `UNO Q (<50\u00A0ms WS, ≤70% cap)`,
       badgeTone: current.manualStop ? "stop" : current.fireActive ? "alert" : "ok",
     };
   }
 
   // 7e. Standoff / ultrasonic rangefinder check (quick reply: "Check standoff")
-  if (/\b(standoff|stand-off|rangefinder|distance|how\s*(close|far))\b/.test(q)) {
+  if (/\b(standoff|stand-off|rangefinder|distance|1\.0\s*ft|30\.5\s*cm|how\s*(close|far))\b/.test(q)) {
     if (current.manualStop) {
       return {
-        reply: `Manual E-stop is active, so Pyro is halted at ${current.standoffCm}\u00A0cm from ${currentZoneDisplay}. Drive motors and the HC-SR04 ultrasonic pan head stay locked out until you reset.`,
+        reply: `Manual E-stop is active, so Pyro is halted at ${current.standoffCm}\u00A0cm from ${currentZoneDisplay}. All four FNK0041 drive motors stay locked out until you reset.`,
         nextState: { ...current },
         badgeText: "Manual E-stop active",
         badgeTone: "stop",
@@ -512,7 +513,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
 
     if (current.status === "deploying") {
       return {
-        reply: `Deploying… Holding ${current.standoffCm}\u00A0cm standoff at ${currentZoneDisplay} while the straight 180° arm swings its attached, pre-spread 14×14″ dry fiberglass blanket straight down onto the pan.`,
+        reply: `Deploying… Braking smoothly from ${current.standoffCm}\u00A0cm to the calibrated 1.0\u00A0ft (30.5\u00A0cm) stop window (24–36\u00A0cm) at ${currentZoneDisplay} to position the passive AEGIS-DRAG floor-dragging 14×14″ dry fiberglass blanket.`,
         nextState: { ...current },
         badgeText: "Deploying…",
         badgeTone: "deploy",
@@ -521,18 +522,18 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
 
     if (current.fireActive) {
       return {
-        reply: `HC-SR04 standoff is ${current.standoffCm}\u00A0cm from ${currentZoneDisplay} (35–60\u00A0cm operating range). Above 80% confidence Pyro automatically swings its straight 180° blanket arm down onto the pan — instant E-stop and Hold stay ready at any time.`,
+        reply: `Fused Logitech C925e (16.0\u00A0cm mast, 70.42° HFOV) and fixed HC-SR04 (D7/D8) standoff is ${current.standoffCm}\u00A0cm from ${currentZoneDisplay}, braking proportionally to the calibrated 1.0\u00A0ft (30.5\u00A0cm) fire stop with a <26\u00A0cm front bumper guard — instant E-stop and Hold stay ready.`,
         nextState: { ...current },
-        badgeText: `Standoff ${current.standoffCm}\u00A0cm`,
+        badgeText: `Standoff ${current.standoffCm}\u00A0cm → 1.0\u00A0ft`,
         badgeTone: "alert",
       };
     }
 
     const blanketNote = current.blanketLoaded
-      ? "Pre-spread 14×14″ blanket attached to the upright 180° arm and ready on standby."
-      : "Blanket deployed; say “Reset and reload blanket” to stow the 180° arm and reload.";
+      ? "Passive AEGIS-DRAG 14×14″ fiberglass blanket mounted cleanly on the FNK0041 frame and ready on standby."
+      : "Blanket deployed; say “Reset and reload blanket” for a <5\u00A0s passive AEGIS-DRAG reload.";
     return {
-      reply: `HC-SR04 standoff is ${current.standoffCm}\u00A0cm at ${currentZoneDisplay} (35–60\u00A0cm operating range). ${blanketNote}`,
+      reply: `Fixed HC-SR04 (D7/D8) and Logitech C925e standoff reads ${current.standoffCm}\u00A0cm at ${currentZoneDisplay} (calibrated 1.0\u00A0ft / 30.5\u00A0cm stop target, <26\u00A0cm front guard). ${blanketNote}`,
       nextState: { ...current },
       badgeText: `Standoff ${current.standoffCm}\u00A0cm`,
       badgeTone: "ok",
@@ -541,13 +542,13 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
 
   // 7f. Simulated thermal / temperature / FLIR / IR camera honesty
   if (
-    /\b(temp|temperature|thermal|degrees|482|68°?c|how\s*hot|residual\s*heat|flir|infrared\s*camera|ir\s*camera|heat\s*camera)\b/.test(
+    /\b(temp|temperature|thermal\s*(?:overlay|camera|view|vision)|degrees|482|68°?c|how\s*hot|residual\s*heat|flir|infrared\s*camera|ir\s*camera|heat\s*camera)\b/.test(
       q,
     )
   ) {
     if (current.fireActive) {
       return {
-        reply: `The simulated AI Vision thermal overlay reads 482°C peak on the active flare-up at ${currentZoneDisplay}. The physical prototype detects flames optically on its front camera and automatically swings its straight 180° fire-blanket arm straight down above 80% confidence, with an instant E-stop always ready.`,
+        reply: `The simulated AI Vision thermal overlay reads 482°C peak on the active flare-up at ${currentZoneDisplay}. The physical prototype detects flames optically on its elevated Logitech C925e mast running local YOLO26n on Qualcomm Arduino UNO Q (50% lock, dead-straight pursuit to 1.0\u00A0ft / 30.5\u00A0cm, passive AEGIS-DRAG blanket), with an instant E-stop always ready.`,
         nextState: { ...current },
         badgeText: "Simulated 482°C peak",
         badgeTone: "alert",
@@ -555,31 +556,31 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     }
     if (current.status === "extinguished" || !current.blanketLoaded) {
       return {
-        reply: `No active flame at ${currentZoneDisplay}. After smothering, the simulated AI Vision thermal overlay cools toward 68°C residual heat and ambient; the physical prototype detects flames optically on its front camera.`,
+        reply: `No active flame at ${currentZoneDisplay}. After smothering, the simulated AI Vision thermal overlay cools toward 68°C residual heat and ambient; the physical prototype detects flames optically on its elevated Logitech C925e webcam mast.`,
         nextState: { ...current },
         badgeText: "Simulated 68°C residual",
         badgeTone: "ok",
       };
     }
     return {
-      reply: `No active flame at ${currentZoneDisplay}. The simulated AI Vision thermal overlay reads ambient (27°C); the physical prototype detects flames optically on its front camera.`,
+      reply: `No active flame at ${currentZoneDisplay}. The simulated AI Vision thermal overlay reads ambient (27°C); the physical prototype detects flames optically on its elevated Logitech C925e webcam mast.`,
       nextState: { ...current },
       badgeText: "Thermal clear",
       badgeTone: "ok",
     };
   }
 
-  // 7g. Direct battery / power check
-  if (/\bbattery\b/.test(q) && !/\b(fire|flame|scan)\b/.test(q)) {
+  // 7g. Direct battery / dual-rail power / 2″×3″ power bank bay / 70% thermal cap check
+  if (/\b(battery|power\s*bank|2[″"']?\s*[x×]\s*3|dual[-\s]?rail|thermal\s*cap|70\s*%|cpu|gpu)\b/.test(q) && !/\b(fire|flame|scan)\b/.test(q)) {
     const statusNote = current.manualStop
-      ? "Manual E-stop is engaged, locking out motor and servo power."
+      ? "Manual E-stop is engaged, locking out all four 4WD motor channels."
       : current.fireActive
-        ? `Small pan fire active at ${currentZoneDisplay} (${current.confidence.toFixed(1)}% confidence).`
+        ? `Small kitchen fire active at ${currentZoneDisplay} (${current.confidence.toFixed(1)}% confidence).`
         : `${currentZoneDisplay} is clear on standby.`;
     return {
-      reply: `Battery is at ${current.batteryPct}% on the dual 18650 Li-Ion tray (7.4\u00A0V nominal, ~12\u00A0W peak). ${statusNote}`,
+      reply: `Dual-rail power is healthy: the 2S 18650 drive pack is at ${current.batteryPct}% (7.4\u00A0V nominal, A0 >6.45\u00A0V lockout) while a dedicated 2″×3″ USB-C power bank bay isolates clean 5\u00A0V compute power for the UNO Q and Logitech C925e mast under a strict 70% CPU & GPU thermal cap. ${statusNote}`,
       nextState: { ...current },
-      badgeText: `Battery ${current.batteryPct}%`,
+      badgeText: `Battery ${current.batteryPct}% · ≤70% cap`,
       badgeTone: current.manualStop ? "stop" : current.fireActive ? "alert" : "ok",
     };
   }
@@ -592,14 +593,14 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   ) {
     return {
       reply:
-        "Line chef view surfaces live station alerts and >80% auto-deploy status with a camera frame, plus instant E-stop, Hold, and manual Deploy controls. Supervisor view adds kitchen zone selection, alert sensitivity (low, medium, high), standby schedules, and timestamped incident logs.",
+        "Line chef view surfaces sub-50\u00A0ms station alerts, 50%-lock pursuit status, and calibrated 1.0\u00A0ft (30.5\u00A0cm) distance telemetry, plus instant /ws/control E-stop, Hold, and manual AEGIS-DRAG deploy controls. Supervisor view adds kitchen zone selection, alert sensitivity (low, medium, high), supervisor-gated E-stop clear, thermal cap health, and timestamped incident logs.",
       nextState: { ...current },
       badgeText: "Console roles",
       badgeTone: "ok",
     };
   }
 
-  // 7i. >80% auto-deploy, reset instructions, and hardwired E-stop safety model (read-only explanation)
+  // 7i. 50% autonomous pursuit, passive AEGIS-DRAG, people-in-view policy, reset instructions, and hardwired E-stop safety model (read-only explanation)
   if (
     isQuestion &&
     /\b(reset|reload|retract|clear\s*(?:the\s*)?(?:e-?stop|stop))\b/.test(q) &&
@@ -609,7 +610,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   ) {
     return {
       reply:
-        "To clear a manual E-stop or reload after a test, make sure the station is safe and say “Reset and reload blanket”. That swings the straight 180° arm upright, attaches a fresh pre-spread 14×14″ (35.5\u00A0cm) dry fiberglass blanket, and returns Pyro to standby.",
+        "To clear a manual E-stop or reset after a run, verify the station is safe and say “Reset and reload blanket”. With zero actuator motors to re-home, the passive AEGIS-DRAG frame takes under 5 seconds to mount a fresh pre-spread 14×14″ (35.5\u00A0cm) dry fiberglass blanket and return Pyro to standby.",
       nextState: { ...current },
       badgeText: "Reset and reload",
       badgeTone: current.manualStop ? "stop" : "ok",
@@ -618,32 +619,32 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
 
   if (
     (isQuestion &&
-      /\b(e-?stop|emergency\s*stop|manual\s*stop|kill\s*switch|confirm(?:ation)?|permission|deploy|hold|dismiss|human|person|chef|automatic(?:ally)?|by\s*itself|by\s*yourself|on\s*its\s*own|self-?driv\w*|self-?act\w*|unattended|independent(?:ly)?|reset)\b/.test(
+      /\b(e-?stop|emergency\s*stop|manual\s*stop|kill\s*switch|confirm(?:ation)?|permission|deploy|hold|dismiss|human|person|people|crowd|chef|automatic(?:ally)?|by\s*itself|by\s*yourself|on\s*its\s*own|self-?driv\w*|self-?act\w*|unattended|independent(?:ly)?|reset|dead[-\s]?straight|50\s*%)\b/.test(
         q,
       )) ||
-    /\b(by\s*itself|by\s*yourself|on\s*its\s*own|automatic(?:ally)?|self-?driv\w*|self-?act\w*|unattended|human[\s-]in[\s-]the[\s-]loop|without\s*(?:a\s*)?(?:person|human|chef|permission|confirm))\b/.test(
+    /\b(by\s*itself|by\s*yourself|on\s*its\s*own|automatic(?:ally)?|self-?driv\w*|self-?act\w*|unattended|human[\s-]in[\s-]the[\s-]loop|without\s*(?:a\s*)?(?:person|human|chef|permission|confirm)|people\s+(?:in\s+view|nearby|present|around))\b/.test(
       q,
     )
   ) {
     const estopStatus = current.manualStop ? "engaged right now" : "clear right now";
     return {
-      reply: `When local on-device vision confidence exceeds 80%, Pyro automatically swings its single straight 180° pivoting arm — with the 14×14″ dry fiberglass fire blanket already spread out and attached — straight down on top of the pan fire, with no human permission required. An instant app Emergency Stop and a hardwired normally closed red mushroom E-stop stay ready at all times to cut drive and servo power directly in hardware (${estopStatus}).`,
+      reply: `At 50% local on-device UNO Q fire confidence, Pyro locks dead-straight pursuit (symmetric L==R PWM inside ±32%) — always moving to respond to fire even when people are in view — and brakes cleanly to 1.0\u00A0ft (30.5\u00A0cm) to deploy its 100% passive AEGIS-DRAG floor-dragging 14×14″ dry fiberglass fire blanket with zero motorized arms, zero actuator motors, and no human permission required. An instant <15\u00A0ms /ws/control app Emergency Stop, a hardwired normally closed red mushroom E-stop, and a 650\u00A0ms STM32 dead-man motor watchdog stay ready at all times (${estopStatus}).`,
       nextState: { ...current },
-      badgeText: ">80% auto-deploy + E-stop",
+      badgeText: "50% lock · AEGIS-DRAG + E-stop",
       badgeTone: current.manualStop ? "stop" : "ok",
     };
   }
 
-  // 7j. Local detection speed, cloud, Wi-Fi, and monthly fee questions
+  // 7j. Local detection speed, sub-50 ms WebSockets, cloud, Wi-Fi, and 70% thermal cap questions
   if (
-    /\b(how\s*fast|detection\s*(?:speed|time|rate)|response\s*time|local\s*detection|on-?device\s*detection)\b/.test(
+    /\b(how\s*fast|detection\s*(?:speed|time|rate)|response\s*time|local\s*detection|on-?device\s*detection|latency|sub-?50|50\s*ms)\b/.test(
       q,
     )
   ) {
     return {
-      reply: `Local flame detection runs on the onboard Qualcomm Arduino UNO Q in about ${current.inferenceMs}\u00A0ms with no cloud round-trip. Once confidence exceeds 80%, Pyro automatically swings its straight 180° fire-blanket arm straight down onto the pan fire while streaming a live alert and keeping the instant E-stop ready.`,
+      reply: `Local YOLO26n flame detection runs on the Qualcomm Arduino UNO Q in about ${current.inferenceMs}\u00A0ms under a strict 70% CPU & GPU thermal cap with zero cloud round-trips, paired with sub-50\u00A0ms /ws/camera video and <15\u00A0ms /ws/control drive & E-stop. At 50% fire confidence, Pyro pursues dead-straight to 1.0\u00A0ft (30.5\u00A0cm) and deploys its passive AEGIS-DRAG blanket while keeping instant E-stop ready.`,
       nextState: { ...current },
-      badgeText: `~${current.inferenceMs}\u00A0ms local detection`,
+      badgeText: `~${current.inferenceMs}\u00A0ms AI · <50\u00A0ms WS`,
       badgeTone: "ok",
     };
   }
@@ -651,9 +652,9 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   if (/\b(cloud|internet|offline|wi-?fi|subscription|monthly\s*fees?)\b/.test(q)) {
     return {
       reply:
-        "Flame detection and >80% auto-deployment run locally on the rover’s onboard board with no cloud round-trips or monthly fees. Local Wi-Fi streams live station alerts, frames, and instant app Emergency Stop overrides to the line console.",
+        "YOLO26n fire detection, 50%-lock dead-straight pursuit, and 1.0\u00A0ft (30.5\u00A0cm) braking run 100% locally on the Qualcomm Arduino UNO Q under a 70% thermal cap with no cloud round-trips or monthly fees. Local Wi-Fi streams sub-50\u00A0ms /ws/camera video and /ws/control Emergency Stop overrides to every client.",
       nextState: { ...current },
-      badgeText: "Local vision, no cloud",
+      badgeText: "Local edge AI, no cloud",
       badgeTone: "ok",
     };
   }
@@ -666,7 +667,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   ) {
     return {
       reply:
-        "The assembled prototype has 14 modular parts, weighs 1,134\u00A0g, and measures 296×242×305\u00A0mm on a modified Freenove 4WD chassis. Open the Full parts list in How it’s built to inspect every component.",
+        "The assembled AEGIS-DRAG prototype has 14 modular parts, weighs 1,134\u00A0g, and measures 296×242×305\u00A0mm on a Freenove 4WD Smart Car (FNK0041) with a dedicated 2″×3″ USB-C power bank bay and elevated Logitech C925e webcam mast. Open the Full parts list in How it’s built to inspect every component.",
       nextState: { ...current },
       badgeText: "14 parts, 1,134\u00A0g",
       badgeTone: "ok",
@@ -681,7 +682,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
   ) {
     const zoneList = KITCHEN_ZONES.map((z) => z.displayLabel).join(", ");
     return {
-      reply: `Pyro monitors five kitchen stations (${zoneList}) at 35–60\u00A0cm HC-SR04 standoff. Active station is ${currentZoneDisplay} at ${current.standoffCm}\u00A0cm.`,
+      reply: `Pyro monitors five kitchen stations (${zoneList}) and brakes proportionally to a calibrated 1.0\u00A0ft (30.5\u00A0cm) fire standoff stop. Active station is ${currentZoneDisplay} at ${current.standoffCm}\u00A0cm.`,
       nextState: { ...current },
       badgeText: "5 kitchen zones",
       badgeTone: current.fireActive ? "alert" : "ok",
@@ -699,7 +700,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
         ? `An active flame was last detected at ${currentZoneDisplay} (${current.confidence.toFixed(1)}% confidence)`
         : "No open flame is active";
       return {
-        reply: `Manual emergency stop is active, so drive motors and servos are locked out. ${fireNote}, and the battery is at ${current.batteryPct}%. Say “Reset and reload blanket” once safe.`,
+        reply: `Manual emergency stop is active, so all four FNK0041 drive motors are locked out. ${fireNote}, and the 2S 18650 drive pack is at ${current.batteryPct}%. Say “Reset and reload blanket” once safe.`,
         nextState: { ...current },
         badgeText: "Manual E-stop active",
         badgeTone: "stop",
@@ -708,7 +709,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
 
     if (current.status === "deploying") {
       return {
-        reply: `Deploying… The straight 180° pivoting arm is swinging its attached, pre-spread 14×14″ dry fiberglass blanket straight down over ${currentZoneDisplay}.`,
+        reply: `Deploying… Pyro is executing dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm) to lay its passive AEGIS-DRAG floor-dragging 14×14″ dry fiberglass blanket over ${currentZoneDisplay}.`,
         nextState: { ...current },
         badgeText: "Deploying…",
         badgeTone: "deploy",
@@ -725,13 +726,13 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
         robotCommand: "scan",
         badgeText: `Fire alert (${current.confidence.toFixed(1)}%)`,
         badgeTone: "alert",
-        logEvent: `Local vision scan: flame active (${current.confidence.toFixed(1)}%)`,
+        logEvent: `Local UNO Q scan: flame active (${current.confidence.toFixed(1)}%)`,
       };
     }
 
     if (current.status === "extinguished" || !current.blanketLoaded) {
       return {
-        reply: `Blanket deployed. ${currentZoneDisplay} is covered by the 14×14″ dry fiberglass blanket and the local camera sees no open flame (battery ${current.batteryPct}%). Say “Reset and reload blanket” to swing the straight 180° arm upright and return to standby.`,
+        reply: `Blanket deployed. ${currentZoneDisplay} is covered by the passive AEGIS-DRAG 14×14″ dry fiberglass blanket and the Logitech C925e feed sees no open flame (2S pack ${current.batteryPct}%). Say “Reset and reload blanket” for a <5\u00A0s manual reload back to standby.`,
         nextState: {
           ...current,
           status: "extinguished",
@@ -742,7 +743,7 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
     }
 
     return {
-      reply: `Scanning ${currentZoneDisplay}… Kitchen clear. No open flame on the local camera, pre-spread 14×14″ blanket attached on the upright 180° arm, battery ${current.batteryPct}%. Say “Simulate a pan fire” to run a test.`,
+      reply: `Scanning ${currentZoneDisplay}… Kitchen clear. No open flame on the Logitech C925e mast, passive AEGIS-DRAG 14×14″ blanket mounted on the FNK0041 frame, 2S drive pack ${current.batteryPct}%. Say “Simulate a pan fire” to run a test.`,
       nextState: {
         ...current,
         status: "patrolling",
@@ -751,21 +752,21 @@ export function processRobotQuery(input: string, current: RobotSimState): Assist
       robotCommand: "scan",
       badgeText: "Kitchen clear",
       badgeTone: "ok",
-      logEvent: "Local vision scan: zone clear",
+      logEvent: "Local UNO Q scan: zone clear",
     };
   }
 
-  // 9. Hardware / architecture / safety specs
+  // 9. Hardware / architecture / AEGIS-DRAG / safety specs
   if (
-    /\b(hardware|spec|specs|board|car|arduino|uno\s*q|qualcomm|freenove|4wd|servo|arm|ultrasonic|hc-?sr04|camera|vision|fiberglass|blanket|prototype|safety|human|how\s*(do\s*you|does\s*it)\s*work|who\s*are\s*you|what\s*are\s*you|model|latency|inference|sensor|sensors|motor|motors|chassis|architecture)\b/.test(
+    /\b(hardware|spec|specs|board|car|arduino|uno\s*q|qualcomm|freenove|fnk0041|4wd|aegis|drag|passive|arm|actuator|ultrasonic|hc-?sr04|camera|c925e|logitech|mast|vision|yolo|fiberglass|blanket|prototype|safety|human|how\s*(do\s*you|does\s*it)\s*work|who\s*are\s*you|what\s*are\s*you|model|inference|sensor|sensors|motor|motors|chassis|architecture)\b/.test(
       q,
     )
   ) {
     return {
       reply:
-        "Pyro runs on a modified Freenove 4WD Smart Car (Ø65\u00A0mm wheels) with a Qualcomm Arduino UNO Q (Dragonwing QRB2210 + STM32U585) running local flame detection (~18\u00A0ms, no cloud), an HC-SR04 ultrasonic rangefinder, and one straight 180° pivoting arm with a pre-spread 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket already attached. Above 80% local vision confidence, Pyro automatically swings the arm straight down onto the pan fire with no human permission required, backed at all times by an instant app E-stop and hardwired normally closed mushroom kill switch. This is a hackathon prototype for small kitchen fires only, with zero water and no spill cleanup, and is not a substitute for certified extinguishers or hood systems.",
+        "PyroBot (AEGIS-DRAG Edition) runs on a Freenove 4WD Smart Car (FNK0041, Ø65\u00A0mm wheels) with a dedicated 2″×3″ USB-C power bank bay, an elevated Logitech C925e webcam mast (16.0\u00A0cm, 70.42° HFOV), fixed HC-SR04 sonar (D7/D8), and a Qualcomm Arduino UNO Q (Dragonwing QRB2210 + STM32U585) executing local YOLO26n fire vision under a 70% CPU & GPU thermal cap. At 50% confidence it locks dead-straight pursuit even with people in view, stops cleanly at 1.0\u00A0ft (30.5\u00A0cm), and deploys its 100% passive floor-dragging 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket with zero motorized arms and zero actuator motors, backed by sub-50\u00A0ms /ws/camera & /ws/control, an instant hardwired and app E-stop, and a 650\u00A0ms MCU dead-man watchdog. Small kitchen fires only, zero water, no spill cleanup, and not a substitute for UL-300 hood systems, certified extinguishers, or calling 911.",
       nextState: { ...current },
-      badgeText: "Hardware and safety",
+      badgeText: "AEGIS-DRAG architecture",
       badgeTone: "ok",
     };
   }

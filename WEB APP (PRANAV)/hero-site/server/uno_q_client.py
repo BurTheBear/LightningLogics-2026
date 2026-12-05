@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Companion Hardware Client for physical PyroBot 4WD (Qualcomm Arduino UNO Q).
 
+PyroBot uses a 100% passive floor-dragging fire blanket (AEGIS-DRAG) towed behind
+the Freenove 4WD chassis — zero arm motors and zero servo sweeps.
+
 Run on the rover or a tethered host to connect to the Pyro Connect Backend:
   python server/uno_q_client.py --ws ws://127.0.0.1:8787/ws?role=rover --code <PAIRING_CODE> --camera 0 --serial COM4
 """
@@ -21,6 +24,12 @@ try:
 except Exception:
     cv2 = None
 
+if cv2 is not None:
+    try:
+        cv2.setNumThreads(max(1, int((os.cpu_count() or 4) * 0.70)))
+    except Exception:
+        pass
+
 try:
     import serial  # type: ignore
 except Exception:
@@ -28,26 +37,71 @@ except Exception:
 
 import websockets  # type: ignore
 
-AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80.0
-ARM_STOWED_ANGLE_DEG = 0
-ARM_DEPLOYED_ANGLE_DEG = 180
-BLANKET_SERVO_CHANNEL = 0
-DEFAULT_SWEEP_STEP_DEG = 6
-DEFAULT_SWEEP_STEP_DELAY_S = 0.05
+AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50.0
 RECONNECT_BASE_DELAY_S = 1.0
 RECONNECT_MAX_DELAY_S = 30.0
+MAX_SERIAL_LINES_PER_DRAIN = 64
 
 
 def _utc_iso_now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        num = float(value)
+        if num != num:  # NaN check
+            return default
+        return num
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _capture_and_encode_frame(cap: Any) -> bytes | None:
+    """Blocking OpenCV capture + resize + JPEG encode helper executed off the event loop."""
+    if cap is None or cv2 is None or not cap.isOpened():
+        return None
+    ok, frame = cap.read()
+    if not ok or frame is None:
+        return None
+    resized = cv2.resize(frame, (640, 360))
+    ok_enc, jpg = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
+    if not ok_enc:
+        return None
+    return jpg.tobytes()
+
+
+def _drain_serial_lines(ser: Any) -> list[str]:
+    """Drain all queued serial lines off the asyncio event loop."""
+    if ser is None:
+        return []
+    lines: list[str] = []
+    try:
+        while getattr(ser, "in_waiting", 0) and len(lines) < MAX_SERIAL_LINES_PER_DRAIN:
+            raw = ser.readline()
+            if not raw:
+                break
+            line = raw.decode("utf-8", errors="ignore").strip()
+            if line:
+                lines.append(line)
+    except Exception:
+        pass
+    return lines
+
+
 def build_local_ai_reply(prompt: str, telemetry: dict[str, Any]) -> str:
     q = prompt.lower()
     if telemetry.get("manualStop"):
         return (
-            "UNO Q hardware E-stop is latched. Servo power is cut and autonomous "
-            "deployment is locked out until E-stop is cleared."
+            "UNO Q hardware E-stop is latched. All 4WD drive motors are halted "
+            "until E-stop is explicitly cleared."
         )
     if "temp" in q or "heat" in q:
         return (
@@ -56,48 +110,48 @@ def build_local_ai_reply(prompt: str, telemetry: dict[str, Any]) -> str:
         )
     if "standoff" in q or "distance" in q:
         return f"HC-SR04 standoff reads {telemetry.get('standoffCm', 42)} cm."
-    if "arm" in q or "blanket" in q or "deploy" in q or "servo" in q:
-        loaded = "loaded" if telemetry.get("blanketLoaded") else "deployed"
-        threshold = float(
-            telemetry.get("autoDeployThresholdPct", AUTO_DEPLOY_CONFIDENCE_THRESHOLD)
+    if "blanket" in q or "drag" in q or "aegis" in q or "smother" in q or "deploy" in q:
+        drag_state = (
+            "ready for passive floor-drag smothering"
+            if telemetry.get("passiveDragReady", True)
+            else "draped over fire source (smothered)"
+        )
+        threshold = _safe_float(
+            telemetry.get("autoDeployThresholdPct"), AUTO_DEPLOY_CONFIDENCE_THRESHOLD
         )
         return (
-            f"Single-servo straight blanket arm is at {telemetry.get('armAngleDeg', 0)}° "
-            f"(0°–180° swing), pre-spread blanket is {loaded}. Autonomous deploy triggers "
-            f"above {threshold:.0f}% fire confidence while E-stop is clear."
+            f"AEGIS-DRAG 100% passive floor-dragging fiberglass fire blanket (zero arm motors, "
+            f"zero servos) is {drag_state}. Pure 4WD drive positions the trailing blanket over "
+            f"small fires above {threshold:.0f}% confidence while E-stop is clear."
         )
     return (
         f"PyroBot UNO Q status: {telemetry.get('status', 'patrolling')}, "
         f"confidence {telemetry.get('confidence', 0)}%, peak {telemetry.get('peakTempC', 27)}°C, "
-        f"standoff {telemetry.get('standoffCm', 42)} cm, arm {telemetry.get('armAngleDeg', 0)}°, "
+        f"standoff {telemetry.get('standoffCm', 42)} cm, "
+        f"AEGIS-DRAG {'ready' if telemetry.get('passiveDragReady', True) else 'smothered'}, "
         f"battery {telemetry.get('batteryPct', 88)}%."
     )
 
 
 class UnoQBridge:
-    """Physical Qualcomm Arduino UNO Q rover bridge with single-servo 180° blanket swing."""
+    """Physical Qualcomm Arduino UNO Q 4WD rover bridge with 100% passive AEGIS-DRAG blanket."""
 
     def __init__(
         self,
-        ws: Any,
+        ws: Any = None,
         ser: Any = None,
         cap: Any = None,
         *,
         auto_deploy_threshold: float = AUTO_DEPLOY_CONFIDENCE_THRESHOLD,
-        sweep_step_deg: int = DEFAULT_SWEEP_STEP_DEG,
-        sweep_step_delay_s: float = DEFAULT_SWEEP_STEP_DELAY_S,
     ) -> None:
         self.ws = ws
         self.ser = ser
         self.cap = cap
-        self.auto_deploy_threshold = float(auto_deploy_threshold)
-        self.sweep_step_deg = max(1, int(sweep_step_deg))
-        self.sweep_step_delay_s = max(0.0, float(sweep_step_delay_s))
+        self.auto_deploy_threshold = _safe_float(
+            auto_deploy_threshold, AUTO_DEPLOY_CONFIDENCE_THRESHOLD
+        )
 
         self._ws_lock = asyncio.Lock()
-        self._estop_event = asyncio.Event()
-        self._deploy_task: asyncio.Task[bool] | None = None
-        self._deploying = False
         self._fire_alert_emitted = False
 
         self.telemetry: dict[str, Any] = {
@@ -105,6 +159,9 @@ class UnoQBridge:
             "fireActive": False,
             "fireExtinguished": None,
             "blanketLoaded": True,
+            "passiveDragReady": True,
+            "deploying": False,
+            "deployProgress": 0.0,
             "confidence": 0.0,
             "peakTempC": 27.0,
             "ambientTempC": 24.0,
@@ -115,13 +172,17 @@ class UnoQBridge:
             "wifiRssi": -46,
             "motorLeftPct": 0,
             "motorRightPct": 0,
-            "armAngleDeg": ARM_STOWED_ANGLE_DEG,
-            "deployProgress": 0.0,
-            "servoPowered": False,
+            "ledBarOn": True,
             "autoDeployEnabled": True,
             "autoDeployThresholdPct": self.auto_deploy_threshold,
             "manualStop": False,
         }
+
+    def attach_ws(self, ws: Any) -> None:
+        self.ws = ws
+
+    def detach_ws(self) -> None:
+        self.ws = None
 
     def _write_serial(self, payload: dict[str, Any]) -> None:
         if self.ser is None:
@@ -134,11 +195,15 @@ class UnoQBridge:
             pass
 
     async def _send_ws(self, payload: dict[str, Any]) -> None:
+        if self.ws is None:
+            return
         raw = json.dumps(payload)
         async with self._ws_lock:
-            await self.ws.send(raw)
+            if self.ws is not None:
+                await self.ws.send(raw)
 
     async def emit_telemetry(self) -> None:
+        self.telemetry["deploying"] = False
         await self._send_ws({"type": "telemetry", "payload": dict(self.telemetry)})
 
     async def emit_alert(
@@ -156,196 +221,75 @@ class UnoQBridge:
                 "severity": severity,
                 "message": message,
                 "timestamp": _utc_iso_now(),
-                "confidence": float(self.telemetry.get("confidence", 0.0) or 0.0),
-                "armAngleDeg": int(self.telemetry.get("armAngleDeg", 0)),
+                "confidence": _safe_float(self.telemetry.get("confidence"), 0.0),
+                "passiveDragReady": bool(self.telemetry.get("passiveDragReady", True)),
                 "blanketLoaded": bool(self.telemetry.get("blanketLoaded", False)),
                 "manualStop": bool(self.telemetry.get("manualStop", False)),
                 "telemetry": dict(self.telemetry),
             }
         )
 
-    def _cut_servo_power_immediately(self, *, estop: bool) -> None:
-        self.telemetry["servoPowered"] = False
-        self._write_serial(
-            {
-                "type": "servo",
-                "channel": BLANKET_SERVO_CHANNEL,
-                "power": False,
-                "estop": estop,
-            }
-        )
-
-    def _command_single_servo_angle(self, angle_deg: int, *, power: bool = True) -> None:
-        clamped = max(ARM_STOWED_ANGLE_DEG, min(ARM_DEPLOYED_ANGLE_DEG, int(angle_deg)))
-        self.telemetry["armAngleDeg"] = clamped
-        self.telemetry["servoPowered"] = power
-        self._write_serial(
-            {
-                "type": "servo",
-                "channel": BLANKET_SERVO_CHANNEL,
-                "angleDeg": clamped,
-                "power": power,
-            }
-        )
-
     async def trigger_estop(self, reason: str = "Hardware/operator E-stop") -> None:
-        """Immediately halt drive motors, cut servo power, and lock out autonomous deploy."""
+        """Immediately halt all 4WD drive motors and lock out motion until E-stop is cleared."""
         self.telemetry["manualStop"] = True
         self.telemetry["status"] = "estop_latched"
+        self.telemetry["deploying"] = False
         self.telemetry["motorLeftPct"] = 0
         self.telemetry["motorRightPct"] = 0
-        self._estop_event.set()
 
-        # Halt servo power and chassis drive instantly on the physical UNO Q.
-        self._cut_servo_power_immediately(estop=True)
         self._write_serial({"type": "command", "cmd": "estop", "reason": reason})
-
-        if self._deploy_task is not None and not self._deploy_task.done():
-            self._deploy_task.cancel()
-
         await self.emit_telemetry()
 
     async def clear_estop(self) -> None:
-        """Clear latched E-stop and re-enable motion and autonomous fire suppression."""
+        """Clear latched E-stop while preserving fire_smothered or active fire state."""
         self.telemetry["manualStop"] = False
-        self._estop_event.clear()
-        self.telemetry["status"] = (
-            "fire_detected" if self.telemetry.get("fireActive") else "patrolling"
+        self.telemetry["deploying"] = False
+        was_smothered = (
+            self.telemetry.get("fireExtinguished") is True
+            or not self.telemetry.get("passiveDragReady", True)
+            or not self.telemetry.get("blanketLoaded", True)
         )
+        if self.telemetry.get("fireActive"):
+            self.telemetry["status"] = "fire_detected"
+        elif was_smothered:
+            self.telemetry["status"] = "fire_smothered"
+        else:
+            self.telemetry["status"] = "patrolling"
+
         self._write_serial({"type": "command", "cmd": "clear_estop"})
         await self.emit_telemetry()
-        await self.evaluate_autonomous_deploy()
+        if not was_smothered:
+            await self.evaluate_fire_telemetry()
 
-    async def deploy_straight_arm_180(self, *, autonomous: bool = False) -> bool:
-        """Single-servo 180° straight blanket-arm swing (0° → 180°) with pre-spread blanket."""
-        if self.telemetry["manualStop"] or self._estop_event.is_set():
-            self._cut_servo_power_immediately(estop=True)
-            return False
-        if not self.telemetry.get("blanketLoaded", False) or self._deploying:
-            return False
-
-        self._deploying = True
-        try:
-            # Stop rover wheels so the pre-spread blanket lands squarely over the flame.
-            self.telemetry["motorLeftPct"] = 0
-            self.telemetry["motorRightPct"] = 0
-            self._write_serial({"type": "command", "cmd": "stop"})
-
-            self.telemetry["status"] = "deploying"
-            self.telemetry["fireExtinguished"] = None
-            self.telemetry["deployProgress"] = 0.0
-            self._command_single_servo_angle(ARM_STOWED_ANGLE_DEG, power=True)
-
-            if autonomous:
-                conf = float(self.telemetry.get("confidence", 0.0) or 0.0)
-                await self.emit_alert(
-                    "auto_deploy_started",
-                    (
-                        f"Autonomous blanket deployment started ({conf:.1f}% fire confidence): "
-                        "sweeping single-servo straight arm 0° → 180°."
-                    ),
-                    severity="critical",
-                )
-            await self.emit_telemetry()
-
-            angles = list(range(ARM_STOWED_ANGLE_DEG, ARM_DEPLOYED_ANGLE_DEG + 1, self.sweep_step_deg))
-            if angles[-1] != ARM_DEPLOYED_ANGLE_DEG:
-                angles.append(ARM_DEPLOYED_ANGLE_DEG)
-
-            for idx, angle in enumerate(angles):
-                if self.telemetry["manualStop"] or self._estop_event.is_set():
-                    self._cut_servo_power_immediately(estop=True)
-                    return False
-
-                self._command_single_servo_angle(angle, power=True)
-                self.telemetry["deployProgress"] = round(angle / float(ARM_DEPLOYED_ANGLE_DEG), 3)
-
-                if idx % 3 == 0 or angle == ARM_DEPLOYED_ANGLE_DEG:
-                    await self.emit_telemetry()
-
-                if angle < ARM_DEPLOYED_ANGLE_DEG and self.sweep_step_delay_s > 0:
-                    try:
-                        await asyncio.wait_for(
-                            self._estop_event.wait(),
-                            timeout=self.sweep_step_delay_s,
-                        )
-                        # E-stop event triggered mid-sweep: cut servo power immediately.
-                        self._cut_servo_power_immediately(estop=True)
-                        return False
-                    except asyncio.TimeoutError:
-                        pass
-
-            if self.telemetry["manualStop"] or self._estop_event.is_set():
-                self._cut_servo_power_immediately(estop=True)
-                return False
-
-            # Blanket is now draped across the fire source at 180°.
-            self.telemetry["armAngleDeg"] = ARM_DEPLOYED_ANGLE_DEG
-            self.telemetry["deployProgress"] = 1.0
-            self.telemetry["blanketLoaded"] = False
-            self.telemetry["fireActive"] = False
-            self.telemetry["fireExtinguished"] = True
-            self.telemetry["status"] = "fire_smothered"
-            self._cut_servo_power_immediately(estop=False)
-
-            await self.emit_alert(
-                "fire_smothered",
-                "180° straight blanket-arm swing complete — pre-spread fire blanket deployed and fire smothered.",
-                severity="info",
-            )
-            await self.emit_telemetry()
-            return True
-        except asyncio.CancelledError:
-            if self.telemetry["manualStop"] or self._estop_event.is_set():
-                self._cut_servo_power_immediately(estop=True)
-            raise
-        finally:
-            self._deploying = False
-
-    def _start_deploy_task(self, *, autonomous: bool) -> bool:
-        if self.telemetry["manualStop"] or self._estop_event.is_set():
-            return False
-        if not self.telemetry.get("blanketLoaded", False) or self._deploying:
-            return False
-        if self._deploy_task is not None and not self._deploy_task.done():
-            return False
-
-        self._deploy_task = asyncio.create_task(
-            self.deploy_straight_arm_180(autonomous=autonomous)
-        )
-        return True
-
-    async def evaluate_autonomous_deploy(self) -> bool:
-        """Evaluate on-device fire confidence and autonomously trigger 180° blanket swing."""
-        confidence = float(self.telemetry.get("confidence", 0.0) or 0.0)
-        blanket_loaded = bool(self.telemetry.get("blanketLoaded", False))
+    async def evaluate_fire_telemetry(self) -> bool:
+        """Evaluate on-device fire confidence and emit passive AEGIS-DRAG fire alerts."""
+        confidence = _safe_float(self.telemetry.get("confidence"), 0.0)
+        passive_ready = bool(self.telemetry.get("passiveDragReady", True))
         manual_stop = bool(self.telemetry.get("manualStop", False))
 
         if confidence <= self.auto_deploy_threshold:
-            if not self._deploying:
-                self._fire_alert_emitted = False
+            self._fire_alert_emitted = False
             return False
 
         self.telemetry["fireActive"] = True
-        if not manual_stop and not self._deploying and blanket_loaded:
+        self.telemetry["deploying"] = False
+        if not manual_stop:
             self.telemetry["status"] = "fire_detected"
 
         if not self._fire_alert_emitted:
             self._fire_alert_emitted = True
             if manual_stop:
-                detail = "Autonomous deploy locked out by active E-stop."
-            elif blanket_loaded:
-                detail = "Triggering autonomous 180° straight blanket-arm deployment."
+                detail = "4WD drive locked out by active E-stop."
+            elif passive_ready:
+                detail = "AEGIS-DRAG passive floor-dragging fire blanket ready — 4WD drive smothering armed."
             else:
-                detail = "Blanket already deployed; manual reload required."
+                detail = "Passive fire blanket already deployed; inspect and reset before next pass."
             await self.emit_alert(
                 "fire_detected",
                 f"On-device UNO Q detected fire at {confidence:.1f}% confidence. {detail}",
                 severity="critical",
             )
-
-        if confidence > self.auto_deploy_threshold and blanket_loaded and not manual_stop:
-            return self._start_deploy_task(autonomous=True)
+            return True
         return False
 
     def ingest_serial_packet(self, pkt: dict[str, Any]) -> bool:
@@ -358,6 +302,7 @@ class UnoQBridge:
 
         key_map = {
             "blanket_loaded": "blanketLoaded",
+            "passive_drag_ready": "passiveDragReady",
             "fire_active": "fireActive",
             "fire_extinguished": "fireExtinguished",
             "peak_temp_c": "peakTempC",
@@ -369,28 +314,64 @@ class UnoQBridge:
             "wifi_rssi": "wifiRssi",
             "motor_left_pct": "motorLeftPct",
             "motor_right_pct": "motorRightPct",
-            "arm_angle_deg": "armAngleDeg",
-            "arm_angle": "armAngleDeg",
+            "led_bar_on": "ledBarOn",
             "deploy_progress": "deployProgress",
-            "servo_powered": "servoPowered",
+        }
+        ignored_servo_keys = {
+            "manualStop",
+            "manual_stop",
+            "estop",
+            "armAngleDeg",
+            "arm_angle_deg",
+            "arm_angle",
+            "servoPowered",
+            "servo_powered",
+            "deploying",
+        }
+
+        float_fields = {
+            "confidence",
+            "peakTempC",
+            "ambientTempC",
+            "inferenceMs",
+            "batteryV",
+            "deployProgress",
+        }
+        int_fields = {
+            "standoffCm",
+            "batteryPct",
+            "wifiRssi",
+            "motorLeftPct",
+            "motorRightPct",
         }
 
         normalized: dict[str, Any] = {}
         for k, v in pkt.items():
-            if k in ("manualStop", "manual_stop", "estop"):
+            if k in ignored_servo_keys:
                 continue
             target_key = key_map.get(k, k)
-            normalized[target_key] = v
+            if target_key in float_fields:
+                try:
+                    num = float(v)
+                    if num == num:
+                        normalized[target_key] = num
+                except (TypeError, ValueError):
+                    continue
+            elif target_key in int_fields:
+                try:
+                    normalized[target_key] = int(round(float(v)))
+                except (TypeError, ValueError):
+                    continue
+            else:
+                normalized[target_key] = v
 
-        # Protect latched E-stop and active sweep state from stale serial updates.
+        # Protect latched E-stop from stale serial motor/status updates.
         if self.telemetry["manualStop"] or hardware_estop:
-            for protected in ("status", "motorLeftPct", "motorRightPct", "servoPowered"):
+            for protected in ("status", "motorLeftPct", "motorRightPct"):
                 normalized.pop(protected, None)
-        if self._deploying:
-            for sweep_field in ("status", "armAngleDeg", "deployProgress", "blanketLoaded", "servoPowered"):
-                normalized.pop(sweep_field, None)
 
         self.telemetry.update(normalized)
+        self.telemetry["deploying"] = False
         return hardware_estop
 
     async def handle_message(self, msg: dict[str, Any]) -> None:
@@ -400,8 +381,10 @@ class UnoQBridge:
             return
 
         if mtype == "welcome":
-            if msg.get("manualStop"):
+            if msg.get("manualStop") and not self.telemetry["manualStop"]:
                 await self.trigger_estop("Backend E-stop active on connect")
+            elif self.telemetry["manualStop"]:
+                await self.emit_telemetry()
             return
 
         if mtype == "command":
@@ -421,52 +404,73 @@ class UnoQBridge:
                 ext = bool(msg.get("extinguished"))
                 self.telemetry["fireExtinguished"] = ext
                 self.telemetry["fireActive"] = not ext
+                self.telemetry["deploying"] = False
+                self.telemetry["passiveDragReady"] = not ext
+                self.telemetry["blanketLoaded"] = not ext
+                self.telemetry["deployProgress"] = 1.0 if ext else 0.0
+                if ext:
+                    self.telemetry["confidence"] = 0.0
+                    self._fire_alert_emitted = False
                 if not self.telemetry["manualStop"]:
                     self.telemetry["status"] = "fire_smothered" if ext else "fire_detected"
+                if ext:
+                    await self.emit_alert(
+                        "fire_smothered",
+                        "AEGIS-DRAG passive floor-dragging fire blanket smothering confirmed — fire extinguished.",
+                        severity="info",
+                    )
+                await self.emit_telemetry()
+                return
+
+            if cmd in ("led", "led_bar"):
+                enabled = bool(msg.get("enabled", msg.get("on", True)))
+                self.telemetry["ledBarOn"] = enabled
+                self._write_serial({"type": "command", "cmd": "led", "enabled": enabled})
                 await self.emit_telemetry()
                 return
 
             if self.telemetry["manualStop"]:
-                self._cut_servo_power_immediately(estop=True)
+                self.telemetry["motorLeftPct"] = 0
+                self.telemetry["motorRightPct"] = 0
+                self.telemetry["deploying"] = False
                 await self.emit_telemetry()
                 return
 
             if cmd == "stop":
-                self._write_serial(msg)
+                self._write_serial({"type": "command", "cmd": "stop"})
                 self.telemetry["motorLeftPct"] = 0
                 self.telemetry["motorRightPct"] = 0
+                self.telemetry["deploying"] = False
                 await self.emit_telemetry()
-            elif cmd == "arm":
-                angle = int(max(ARM_STOWED_ANGLE_DEG, min(ARM_DEPLOYED_ANGLE_DEG, int(msg.get("angleDeg", 0)))))
-                self._command_single_servo_angle(angle, power=True)
-                await self.emit_telemetry()
-            elif cmd in ("deploy_blanket", "deploy_straight_arm_180", "deploy"):
-                self._start_deploy_task(autonomous=False)
-            elif cmd == "reload_blanket":
-                if not self._deploying:
-                    self.telemetry["blanketLoaded"] = True
-                    self.telemetry["deployProgress"] = 0.0
-                    self.telemetry["fireExtinguished"] = None
-                    self._fire_alert_emitted = False
-                    self._command_single_servo_angle(ARM_STOWED_ANGLE_DEG, power=True)
-                    self.telemetry["status"] = (
-                        "fire_detected" if self.telemetry.get("fireActive") else "patrolling"
-                    )
-                    self._write_serial(msg)
-                    await self.emit_telemetry()
             elif cmd == "drive":
-                self._write_serial(msg)
-                thr = max(-1.0, min(1.0, float(msg.get("throttle", 0.0))))
-                st = max(-1.0, min(1.0, float(msg.get("steer", 0.0))))
-                lim = max(0.2, min(1.0, float(msg.get("speedLimit", 0.65))))
+                thr = max(-1.0, min(1.0, _safe_float(msg.get("throttle"), 0.0)))
+                st = max(-1.0, min(1.0, _safe_float(msg.get("steer"), 0.0)))
+                lim = max(0.2, min(1.0, _safe_float(msg.get("speedLimit"), 0.65)))
                 raw_l = thr + st * 0.7
                 raw_r = thr - st * 0.7
                 peak = max(1.0, abs(raw_l), abs(raw_r))
                 self.telemetry["motorLeftPct"] = int(round((raw_l / peak) * lim * 100))
                 self.telemetry["motorRightPct"] = int(round((raw_r / peak) * lim * 100))
+                self._write_serial(
+                    {
+                        "type": "command",
+                        "cmd": "drive",
+                        "throttle": thr,
+                        "steer": st,
+                        "speedLimit": lim,
+                    }
+                )
                 await self.emit_telemetry()
-            else:
-                self._write_serial(msg)
+            elif cmd in ("reset_drag", "reset_passive_drag"):
+                self.telemetry["passiveDragReady"] = True
+                self.telemetry["blanketLoaded"] = True
+                self.telemetry["deploying"] = False
+                self.telemetry["deployProgress"] = 0.0
+                self.telemetry["fireActive"] = False
+                self.telemetry["fireExtinguished"] = None
+                self._fire_alert_emitted = False
+                self.telemetry["status"] = "patrolling"
+                await self.emit_telemetry()
             return
 
         if mtype == "ai_message":
@@ -481,32 +485,28 @@ class UnoQBridge:
             )
 
     async def send_camera_frame(self) -> None:
-        if self.cap is None or cv2 is None or not self.cap.isOpened():
+        if self.cap is None or cv2 is None:
             return
-        ok, frame = self.cap.read()
-        if not ok:
+        jpg_bytes = await asyncio.to_thread(_capture_and_encode_frame, self.cap)
+        if not jpg_bytes:
             return
-        frame = cv2.resize(frame, (640, 360))
-        ok_enc, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
-        if ok_enc:
-            await self._send_ws(
-                {
-                    "type": "camera_frame",
-                    "mime": "image/jpeg",
-                    "width": 640,
-                    "height": 360,
-                    "data": base64.b64encode(jpg.tobytes()).decode("ascii"),
-                }
-            )
+        await self._send_ws(
+            {
+                "type": "camera_frame",
+                "mime": "image/jpeg",
+                "width": 640,
+                "height": 360,
+                "data": base64.b64encode(jpg_bytes).decode("ascii"),
+            }
+        )
 
     async def shutdown(self) -> None:
-        if self._deploy_task is not None and not self._deploy_task.done():
-            self._deploy_task.cancel()
-            try:
-                await self._deploy_task
-            except asyncio.CancelledError:
-                pass
-        self._cut_servo_power_immediately(estop=False)
+        """Stop drive motors on disconnect while preserving latched state across reconnects."""
+        self.telemetry["motorLeftPct"] = 0
+        self.telemetry["motorRightPct"] = 0
+        self.telemetry["deploying"] = False
+        self._write_serial({"type": "command", "cmd": "stop"})
+        self.detach_ws()
 
 
 async def run_client(
@@ -519,6 +519,14 @@ async def run_client(
     cap = cv2.VideoCapture(camera_index) if cv2 is not None else None
     ser = serial.Serial(serial_port, baud, timeout=0.05) if (serial and serial_port) else None
 
+    # Persist UnoQBridge state (manualStop, fireActive, status, passiveDragReady) across reconnects.
+    bridge = UnoQBridge(
+        ws=None,
+        ser=ser,
+        cap=cap,
+        auto_deploy_threshold=auto_deploy_threshold,
+    )
+
     backoff_s = RECONNECT_BASE_DELAY_S
     try:
         while True:
@@ -526,22 +534,18 @@ async def run_client(
                 async with websockets.connect(
                     ws_url, max_size=4 * 1024 * 1024, ping_interval=20, ping_timeout=10
                 ) as ws:
-                    bridge = UnoQBridge(
-                        ws,
-                        ser=ser,
-                        cap=cap,
-                        auto_deploy_threshold=auto_deploy_threshold,
-                    )
+                    bridge.attach_ws(ws)
 
                     await bridge._send_ws(
                         {
                             "type": "hello",
-                            "name": "PyroBot 4WD (Physical UNO Q)",
+                            "name": "PyroBot 4WD (Physical UNO Q · AEGIS-DRAG)",
                             "board": "Qualcomm Arduino UNO Q",
-                            "firmware": "uno-q-bridge-2.0-single-servo-180",
+                            "firmware": "uno-q-bridge-3.0-aegis-drag-4wd",
                             "isSimulator": False,
                         }
                     )
+                    await bridge.emit_telemetry()
                     backoff_s = RECONNECT_BASE_DELAY_S
 
                     async def receiver() -> None:
@@ -559,9 +563,11 @@ async def run_client(
                     async def streamer() -> None:
                         last_tel = 0.0
                         while True:
-                            if ser is not None and ser.in_waiting:
-                                line = ser.readline().decode("utf-8", errors="ignore").strip()
-                                if line.startswith("{"):
+                            if ser is not None:
+                                lines = await asyncio.to_thread(_drain_serial_lines, ser)
+                                for line in lines:
+                                    if not line.startswith("{"):
+                                        continue
                                     try:
                                         pkt = json.loads(line)
                                         if isinstance(pkt, dict):
@@ -571,7 +577,7 @@ async def run_client(
                                                     "Hardware E-stop switch latched"
                                                 )
                                             else:
-                                                await bridge.evaluate_autonomous_deploy()
+                                                await bridge.evaluate_fire_telemetry()
                                     except Exception:
                                         pass
 
@@ -580,7 +586,7 @@ async def run_client(
                             now = time.monotonic()
                             if now - last_tel >= 0.25:
                                 last_tel = now
-                                await bridge.evaluate_autonomous_deploy()
+                                await bridge.evaluate_fire_telemetry()
                                 await bridge.emit_telemetry()
 
                             await asyncio.sleep(0.08)
@@ -638,7 +644,9 @@ def append_pairing_code(ws_url: str, code: str | None) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="PyroBot 4WD UNO Q companion hardware bridge")
+    parser = argparse.ArgumentParser(
+        description="PyroBot 4WD UNO Q companion hardware bridge (AEGIS-DRAG passive blanket)"
+    )
     parser.add_argument("--ws", default="ws://127.0.0.1:8787/ws?role=rover", help="Backend WebSocket URL")
     parser.add_argument(
         "--code",
@@ -652,7 +660,7 @@ def main() -> None:
         "--auto-threshold",
         type=float,
         default=AUTO_DEPLOY_CONFIDENCE_THRESHOLD,
-        help="On-device fire confidence threshold (>%%) for autonomous 180° blanket-arm deploy",
+        help="On-device fire confidence threshold (>%%) for passive AEGIS-DRAG smother alerts",
     )
     args = parser.parse_args()
     ws_url = append_pairing_code(args.ws, args.code)

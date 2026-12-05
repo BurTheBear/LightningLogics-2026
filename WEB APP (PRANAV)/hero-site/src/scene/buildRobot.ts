@@ -5147,30 +5147,28 @@ function* buildFreenovePyroBotSteps(
       beginComponent("ai-camera");
     const housingDark = useMat(baseMats.darkAnodized);
     const aluminum = useMat(baseMats.brushedAluminum);
-    // Translucent dark AR multi-coated front wide-angle meniscus revealing genuine optical cavity depth & coating glint
-    const outerLensGlass = trackMat(baseMats.cameraLensGlass.clone()) as THREE.MeshPhysicalMaterial;
-    outerLensGlass.color.set("#06132a");
-    outerLensGlass.roughness = 0.02;
-    outerLensGlass.clearcoat = 1.0;
-    outerLensGlass.clearcoatRoughness = 0.012;
-    outerLensGlass.iridescence = 1.0;
-    outerLensGlass.iridescenceIOR = 1.38;
-    outerLensGlass.iridescenceThicknessRange = [280, 470];
-    outerLensGlass.transparent = true;
-    outerLensGlass.opacity = 0.44;
-    outerLensGlass.depthWrite = false;
-    outerLensGlass.envMapIntensity = 2.35;
+    // Translucent dark AR coated front wide-angle meniscus (MeshStandardMaterial avoids costly iridescence shader)
+    const outerLensGlass = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: "#06132a",
+        metalness: 0.85,
+        roughness: 0.04,
+        transparent: true,
+        opacity: 0.44,
+        depthWrite: false,
+        envMapIntensity: 2.2,
+      }),
+    );
 
-    // Deep multi-coated inner objective glass element visible cleanly through the translucent front optic
-    const innerLensGlass = trackMat(baseMats.cameraLensGlass.clone()) as THREE.MeshPhysicalMaterial;
-    innerLensGlass.color.set("#050e20");
-    innerLensGlass.roughness = 0.018;
-    innerLensGlass.clearcoat = 1.0;
-    innerLensGlass.clearcoatRoughness = 0.015;
-    innerLensGlass.iridescence = 1.0;
-    innerLensGlass.iridescenceIOR = 1.44;
-    innerLensGlass.iridescenceThicknessRange = [340, 540];
-    innerLensGlass.envMapIntensity = 2.35;
+    // Deep coated inner objective glass element visible cleanly through the translucent front optic
+    const innerLensGlass = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: "#050e20",
+        metalness: 0.88,
+        roughness: 0.035,
+        envMapIntensity: 2.2,
+      }),
+    );
 
     // Precision multi-coated sapphire-titanium aperture retainer glint ring recessed inside the hollow optical throat
     const innerBarrelGlintMat = trackMat(
@@ -7736,10 +7734,6 @@ function* buildFreenovePyroBotSteps(
     updateUnoHeartbeatLed(mode, effectiveTime);
     updatePullTabMicroTension(mode, effectiveTime);
 
-    if (!skipCanvasRedraw) {
-      baseMats.unoMatrixDisplay.update(mode, effectiveTime);
-    }
-
     if (
       mode === lastDotMode &&
       prefersReducedMotion === lastReducedMotion &&
@@ -7750,6 +7744,10 @@ function* buildFreenovePyroBotSteps(
     lastDotMode = mode;
     lastDotTime = time;
     lastReducedMotion = prefersReducedMotion;
+
+    if (!skipCanvasRedraw) {
+      baseMats.unoMatrixDisplay.update(mode, effectiveTime);
+    }
 
     updateLiveStatusLeds(mode, effectiveTime);
 

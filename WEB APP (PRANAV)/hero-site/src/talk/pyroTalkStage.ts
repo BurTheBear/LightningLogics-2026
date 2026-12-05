@@ -32,9 +32,10 @@ export interface PyroTalkStageController {
 }
 
 const DESKTOP_BREAKPOINT_PX = 900;
-const DESKTOP_MAX_DPR = 1.75;
+const DESKTOP_MAX_DPR = 1.5;
 const MOBILE_MAX_DPR = 1.35;
 const MAX_DT_SEC = 0.05;
+const MIN_FRAME_MS = 22;
 
 // Graceful slow 180° straight CNC arm preview cycle (0 -> 1.15 rad -> poised hold -> 0)
 const ARM_DEMO_PEAK_RAD = 1.15;
@@ -126,6 +127,7 @@ export function createPyroTalkStage(): PyroTalkStageController {
 
   let rafId = 0;
   let lastFrameMs = 0;
+  let lastRenderedMs = -Infinity;
   let elapsed = 0;
   let introElapsed = 0;
   let armDemoElapsed = 0;
@@ -593,7 +595,14 @@ export function createPyroTalkStage(): PyroTalkStageController {
       return;
     }
 
-    const rawDt = lastFrameMs > 0 ? (nowMs - lastFrameMs) * 0.001 : 1 / 60;
+    // Smooth GPU duty-cycle pacing (~45 FPS max, <= 70% GPU/CPU budget)
+    if (lastRenderedMs > 0 && nowMs - lastRenderedMs < MIN_FRAME_MS) {
+      rafId = requestAnimationFrame(renderFrame);
+      return;
+    }
+    lastRenderedMs = nowMs;
+
+    const rawDt = lastFrameMs > 0 ? (nowMs - lastFrameMs) * 0.001 : 1 / 45;
     lastFrameMs = nowMs;
     const dt = THREE.MathUtils.clamp(Number.isFinite(rawDt) ? rawDt : 1 / 60, 0, MAX_DT_SEC);
 

@@ -57,6 +57,16 @@ export function isQwenLoaded(): boolean {
   return loadedEngine !== null;
 }
 
+/** Interrupts any active WebLLM streaming generation immediately (e.g. Clear clicked mid-stream). */
+export function interruptPyroGeneration(): void {
+  if (!loadedEngine) return;
+  try {
+    loadedEngine.interruptGenerate();
+  } catch {
+    // ignore if no generation is currently in flight
+  }
+}
+
 async function pickModel(): Promise<string> {
   const adapter = await requestGpuAdapter();
   if (!adapter) {
@@ -106,7 +116,7 @@ function stripThinkTags(text: string): string {
 }
 
 const ARM_DEMO_RE =
-  /\b(180°|180\s*deg(?:ree)?s?|blanket\s*arm|pivot\s*arm|straight\s*arm|spreader\s*rail|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|80%|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
+  /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|blanket\s*frame|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|50%|1\.0\s*ft|30\.5\s*cm|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
 
 const ALERT_QUERY_RE =
   /\b(e-?stop|emergency\s*stop|manual\s*stop|kill\s*switch|halt|stop\s+pyro|hard\s*cutoff|911|evacuat\w*)\b/i;
@@ -236,19 +246,19 @@ type BomMatcher = {
 
 const BOM_MATCHERS: readonly BomMatcher[] = [
   { id: "brass-standoffs", pattern: /\b(brass\s*standoffs?|standoffs?|hex\s*pillars?|m3\s*[x×]\s*62)\b/i, mood: "speaking" },
-  { id: "freenove-shield", pattern: /\b(freenove\s*(?:4wd\s*)?(?:expansion\s*)?shield|expansion\s*shield|motor\s*(?:driver|shield)|h-?bridge|piezo\s*buzzer|buzzer)\b/i, mood: "speaking" },
+  { id: "freenove-shield", pattern: /\b(freenove\s*(?:4wd\s*)?(?:expansion\s*)?shield|fnk0041|expansion\s*shield|motor\s*(?:driver|shield)|h-?bridge|piezo\s*buzzer|buzzer)\b/i, mood: "speaking" },
   { id: "tt-motors", pattern: /\b(tt\s*(?:geared\s*)?(?:dc\s*)?motors?|geared\s*(?:dc\s*)?motors?|1:48|propulsion|drive\s*motors?)\b/i, mood: "speaking" },
   { id: "rubber-wheels", pattern: /\b(wheels?|tires?|tyres?|65\s*mm|five-?spoke|5-?spoke|traction)\b/i, mood: "speaking" },
-  { id: "upper-deck", pattern: /\b(upper\s*(?:acrylic\s*)?deck|top\s*(?:acrylic\s*)?plate)\b/i, mood: "speaking" },
+  { id: "upper-deck", pattern: /\b(upper\s*(?:acrylic\s*)?deck|top\s*(?:acrylic\s*)?plate|power\s*bank\s*bay)\b/i, mood: "speaking" },
   { id: "lower-deck", pattern: /\b(lower\s*(?:flared\s*)?(?:acrylic\s*)?deck|base\s*plate|bumper\s*nose)\b/i, mood: "speaking" },
-  { id: "battery-pack", pattern: /\b(18650|li-?ion|battery\s*(?:pack|tray|bay|cells?|voltage|power)|7\.4\s*v|12\s*w)\b/i, mood: "speaking" },
+  { id: "battery-pack", pattern: /\b(18650|li-?ion|battery\s*(?:pack|tray|bay|cells?|voltage|power)|7\.4\s*v|6\.45\s*v|power\s*bank)\b/i, mood: "speaking" },
   { id: "led-and-ir", pattern: /\b(rgb\s*(?:led\s*)?bar|ws2812b?|neopixel|8-?led|ir\s*(?:tracker|array|sensors?)|floor\s*edge)\b/i, mood: "speaking" },
-  { id: "ultrasonic-head", pattern: /\b(hc-?sr04|sg90|ultrasonic(?:\s*pan)?\s*(?:head|sensor|rangefinder)?|rangefinder|40\s*khz)\b/i, mood: "speaking" },
-  { id: "ai-camera", pattern: /\b(ai\s*(?:vision\s*)?camera|mipi-?csi|wide-?angle\s*(?:camera|optic)|front\s*camera)\b/i, mood: "speaking" },
+  { id: "ultrasonic-head", pattern: /\b(hc-?sr04|ultrasonic(?:\s*pan)?\s*(?:head|sensor|rangefinder)?|rangefinder|40\s*khz)\b/i, mood: "speaking" },
+  { id: "ai-camera", pattern: /\b(ai\s*(?:vision\s*)?camera|logitech|c925e|webcam\s*mast|wide-?angle\s*(?:camera|optic)|front\s*camera)\b/i, mood: "speaking" },
   { id: "arduino-uno-q", pattern: /\b(arduino\s*uno\s*q|uno\s*q|dragonwing|qrb2210|stm32u585|qwiic|qualcomm)\b/i, mood: "speaking" },
   { id: "manual-stop", pattern: /\b(mushroom\s*(?:switch|button)|nc\s*(?:series\s*)?(?:power\s*)?cutout|40\s*mm\s*mushroom)\b/i, mood: "alert" },
-  { id: "blanket-arm", pattern: /\b(cnc\s*(?:machined\s*)?(?:6061\s*)?aluminum\s*arm|pivot\s*servo|blanket\s*arm|180°\s*arm)\b/i, mood: "arm-demo" },
-  { id: "fire-blanket", pattern: /\b(e-?glass|woven\s*fiberglass|spreader-?rail|14\s*[x×]\s*14[″"]?\s*(?:dry\s*)?(?:woven\s*)?(?:fiberglass\s*)?(?:fire\s*)?blanket)\b/i, mood: "arm-demo" },
+  { id: "blanket-arm", pattern: /\b(aegis-?drag\s*(?:passive\s*)?(?:drag\s*)?frame|passive\s*drag\s*frame|drag\s*frame|carrier\s*frame)\b/i, mood: "arm-demo" },
+  { id: "fire-blanket", pattern: /\b(e-?glass|woven\s*fiberglass|14\s*[x×]\s*14[″"]?\s*(?:dry\s*)?(?:woven\s*)?(?:fiberglass\s*)?(?:fire\s*)?blanket)\b/i, mood: "arm-demo" },
 ];
 
 function formatComponentAnswer(comp: RobotComponentMeta): string {
@@ -294,7 +304,7 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
   // 2. Empty or greeting.
   if (!q || /^(hi|hello|hey|yo|howdy|good\s*(morning|afternoon|evening)|greetings|sup)[!.?]*$/i.test(q)) {
     return {
-      text: "Hi, I'm Pyro, the assistant for the PyroBot kitchen-safety rover. Ask me about our single straight 180° fire-blanket arm, >80% autonomous deployment, Emergency Stop, Arduino UNO Q hardware, or live kitchen status.",
+      text: "Hi, I'm Pyro, the assistant for the PyroBot AEGIS-DRAG kitchen-safety rover. Ask me about our 100% passive floor-dragging fire blanket (zero actuator motors), 50% autonomous fire lock and 1.0 ft stop, Emergency Stop, Arduino UNO Q hardware, or live kitchen status.",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -334,14 +344,14 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
     };
   }
 
-  // 5. Emergency Stop / halt / kill switch / override.
+  // 5. Emergency Stop / halt / kill switch / override / 70% thermal cap / sub-50 ms WS.
   if (
-    /\b(e-?stop|emergency\s*stop|manual\s*stop|kill\s*switch|hard\s*cutoff|halt|stop\s+(?:pyro|the\s+robot|the\s+rover|it|right\s+away|immediately)|override)\b/i.test(
+    /\b(e-?stop|emergency\s*stop|manual\s*stop|kill\s*switch|hard\s*cutoff|halt|stop\s+(?:pyro|the\s+robot|the\s+rover|it|right\s+away|immediately)|override|thermal\s*cap|70%|sub-?50\s*ms|websockets?)\b/i.test(
       q,
     )
   ) {
     return {
-      text: "Press the hardwired red mushroom Emergency Stop button on Pyro's deck or tap the web Emergency Stop on Connect your Pyro to halt all drive motors and the 180° blanket arm immediately. The deck switch breaks 7.4 V actuator power in hardware in under 1 ms, overriding autonomous >80% deployment at any moment.",
+      text: "Press the hardwired 40 mm red mushroom Emergency Stop button on Pyro's deck or tap the zero-RTT web Emergency Stop on Connect your Pyro (<15 ms over /ws/control) to halt all 4WD drive motors and autonomous AEGIS-DRAG pursuit immediately. A 650 ms STM32 dead-man watchdog backs every drive command, sub-50 ms binary /ws/camera streams live video, and a strict 70% CPU & GPU thermal cap overrides at any moment above 50% fire confidence.",
       engine: "instant-kb",
       suggestedMood: "alert",
     };
@@ -362,23 +372,23 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
     };
   }
 
-  // 7. Single straight 180° blanket arm, pre-spread 14×14″ fiberglass blanket, & >80% autonomous deployment.
+  // 7. Passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket & 50% autonomous dead-straight pursuit to 1.0 ft (30.5 cm).
   if (
-    /\b(180°|180\s*deg(?:ree)?s?|blanket\s*arm|pivot\s*arm|straight\s*arm|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|auto-?deploy|autonomous\w*|80%|confidence|permission|confirm\w*|human\s+in\s+the\s+loop|smother\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire|how\s+does\s+pyro\s+(?:work|deploy|suppress|extinguish|respond|act))\b/i.test(
+    /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|zero\s*(?:arm|actuator)\s*motors?|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|auto-?deploy|autonomous\w*|50%|1\.0\s*ft|30\.5\s*cm|confidence|permission|confirm\w*|human\s+in\s+the\s+loop|smother\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire|how\s+does\s+pyro\s+(?:work|deploy|suppress|extinguish|respond|act)|track\s*fires?)\b/i.test(
       q,
     )
   ) {
     return {
-      text: "Whenever local on-device fire confidence exceeds 80%, Pyro stops at safe standoff and automatically swings its single straight 180° CNC aluminum arm straight down onto the pan fire—no human permission needed. The 14×14″ (35.5 cm) dry woven fiberglass blanket is already pre-spread and attached to the spreader rail for zero unfolding delay and zero water, while both the deck and web Emergency Stop stay ready at all times.",
+      text: "At 50% or higher on-device YOLO26n fire confidence, Pyro locks dead-straight (±32% symmetric PWM) and drives automatically to a calibrated 1.0 ft (30.5 cm) stop—always moving to respond even when people are in view, with no human permission required. Its 100% passive AEGIS-DRAG floor-dragging 14×14″ (35.5 cm) pre-spread dry woven E-glass fiberglass fire blanket uses zero actuator motors, zero water, and resets in under 5 seconds while deck and web Emergency Stop stay active at all times.",
       engine: "instant-kb",
       suggestedMood: "arm-demo",
     };
   }
 
   // 8. Combined hardware + AI overview ("What hardware and AI run on PyroBot?").
-  if (/\bhardware\b/i.test(q) && /\b(ai|vision|model|compute|uno\s*q|sensors?)\b/i.test(q)) {
+  if (/\bhardware\b/i.test(q) && /\b(ai|vision|model|compute|uno\s*q|sensors?|fnk0041|freenove)\b/i.test(q)) {
     return {
-      text: "PyroBot runs on a modified Freenove 4WD rover with a Qualcomm Arduino UNO Q (Dragonwing QRB2210 + STM32U585) executing local flame-detection AI in ~18 ms with zero cloud delay. It pairs a wide-angle front camera, an HC-SR04 ultrasonic pan rangefinder, a red deck Emergency Stop switch, and one straight 180° arm carrying a pre-spread 14×14″ dry fiberglass blanket.",
+      text: "PyroBot runs on a Freenove 4WD Smart Car (FNK0041, 14 parts, 1,134 g) with a Qualcomm Arduino UNO Q (Dragonwing QRB2210 + STM32U585) running local YOLO26n fire detection (72.8% mAP50) with zero cloud delay. It pairs an elevated Logitech C925e 720p webcam mast (16.0 cm), a front HC-SR04 rangefinder, an isolated 2″×3″ USB-C power bank bay + 2S 18650 drive pack, a 40 mm red mushroom Emergency Stop, and the 100% passive AEGIS-DRAG 14×14″ floor-dragging fiberglass fire blanket (zero actuator motors).",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -386,12 +396,12 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
 
   // 9. Arduino UNO Q, local AI inference, cloud/internet/Wi-Fi/latency.
   if (
-    /\b(arduino\s*uno\s*q|uno\s*q|qualcomm|dragonwing|qrb2210|stm32\w*|on-?device\s*ai|ai\s*(?:model|vision|detection)|inference|latency|how\s*fast|cloud|internet|offline|wi-?fi|monthly\s*fees?|subscription)\b/i.test(
+    /\b(arduino\s*uno\s*q|uno\s*q|qualcomm|dragonwing|qrb2210|stm32\w*|on-?device\s*ai|ai\s*(?:model|vision|detection)|yolo\w*|inference|latency|how\s*fast|cloud|internet|offline|wi-?fi|monthly\s*fees?|subscription)\b/i.test(
       q,
     )
   ) {
     return {
-      text: "Pyro runs local flame detection directly on its Qualcomm Arduino UNO Q (Dragonwing QRB2210 SoC + STM32U585 MCU) in about 18 ms with zero cloud delay, no internet dependency, and no monthly fees. Crossing 80% confidence triggers the 180° blanket arm on-board while local Wi-Fi streams live alerts and web Emergency Stop controls to Connect your Pyro.",
+      text: "Pyro runs local YOLO26n flame detection (72.8% mAP50) directly on its Qualcomm Arduino UNO Q (Dragonwing QRB2210 ARM64 MPU + STM32U585 Zephyr MCU) with zero cloud delay, no internet dependency, and no monthly fees. Crossing 50% confidence triggers autonomous dead-straight AEGIS-DRAG pursuit to a 1.0 ft (30.5 cm) stop while sub-50 ms /ws/camera and <15 ms /ws/control stream to Connect your Pyro.",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -399,12 +409,12 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
 
   // 10. Camera, ultrasonic rangefinder, standoff distance, and auxiliary sensors.
   if (
-    /\b(camera|optic|ultrasonic|hc-?sr04|sg90|rangefinder|standoff|distance\s*sensor|obstacle|sensors?|how\s+does\s+(?:it|pyro)\s+see|thermal|flir|temperature)\b/i.test(
+    /\b(camera|optic|logitech|c925e|webcam|ultrasonic|hc-?sr04|rangefinder|standoff|distance\s*sensor|obstacle|sensors?|how\s+does\s+(?:it|pyro)\s+see|thermal|flir|temperature)\b/i.test(
       q,
     )
   ) {
     return {
-      text: "Pyro uses a tilt-mounted wide-angle front camera for local optical flame detection alongside an HC-SR04 40 kHz ultrasonic rangefinder on an SG90 pan servo to hold a 35–60 cm stove standoff and avoid obstacles. An 8-LED WS2812B RGB bar signals alert states and a 3-channel underside IR tracker monitors floor edges.",
+      text: "Pyro uses an elevated Logitech C925e 720p MJPG webcam mast (16.0 cm optical height, 70.42° HFOV) for local YOLO26n flame detection and foot/centimeter distance estimation, backed by a fixed front HC-SR04 40 kHz ultrasonic rangefinder (D7/D8) for <26 cm collision protection and a calibrated 1.0 ft (30.5 cm) fire stop. An 8-LED WS2812B RGB bar signals live states and a 3-channel underside IR tracker monitors floor edges.",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -457,12 +467,12 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
 
   // 15. Overall hardware, chassis, Freenove 4WD, mass, dimensions, BOM count, or general "what is Pyro".
   if (
-    /\b(what\s+(?:is|are)\s+(?:pyro|pyrobot|you)|who\s+are\s+you|hardware|specs?|chassis|freenove|4wd|parts\s*list|bom|how\s*many\s*parts|weigh\w*|mass|dimensions?|how\s*big|size|battery|power)\b/i.test(
+    /\b(what\s+(?:is|are)\s+(?:pyro|pyrobot|you)|who\s+are\s+you|hardware|specs?|chassis|freenove|fnk0041|4wd|parts\s*list|bom|how\s*many\s*parts|weigh\w*|mass|dimensions?|how\s*big|size|battery|power)\b/i.test(
       q,
     )
   ) {
     return {
-      text: "PyroBot is a 14-part, 1,134 g kitchen-safety rover prototype (296×242×305 mm) built on a modified Freenove 4WD chassis with a Qualcomm Arduino UNO Q, wide-angle AI camera, HC-SR04 ultrasonic head, dual 18650 Li-Ion battery tray (7.4 V), red deck Emergency Stop, and a single straight 180° arm carrying a pre-spread 14×14″ dry fiberglass blanket.",
+      text: "PyroBot is a 14-part, 1,134 g kitchen-safety rover prototype (296×242×305 mm) built on a Freenove 4WD Smart Car (FNK0041) with a Qualcomm Arduino UNO Q, elevated Logitech C925e webcam mast, fixed HC-SR04 ultrasonic rangefinder, isolated 2″×3″ USB-C power bank bay + 2S 18650 drive pack (7.4 V), 40 mm red deck Emergency Stop, and a 100% passive AEGIS-DRAG floor-dragging 14×14″ dry fiberglass blanket (zero actuator motors).",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -470,7 +480,7 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
 
   // 16. Honest fallback — never invent facts outside verified Pyro knowledge.
   return {
-    text: "I don't know that yet, but I can answer questions about Pyro's 180° fire-blanket arm, >80% autonomous deployment, Emergency Stop, Arduino UNO Q hardware, BOM parts, live kitchen status, or Team LightningLogics. You can also turn on the free in-browser Qwen3 1.7B WebGPU engine for broader conversation.",
+    text: "I don't know that yet, but I can answer questions about Pyro's passive AEGIS-DRAG floor-dragging fire blanket, 50% autonomous fire lock and 1.0 ft stop, Emergency Stop, Arduino UNO Q hardware, BOM parts, live kitchen status, or Team LightningLogics. You can also turn on the free in-browser Qwen3 1.7B WebGPU engine for broader conversation.",
     engine: "instant-kb",
     suggestedMood: ARM_DEMO_RE.test(q) ? "arm-demo" : "speaking",
   };
@@ -497,7 +507,7 @@ export async function answerPyro(
   history: ChatTurn[],
   kitchen: string,
   onText: (text: string) => void,
-  opts?: { useQwen?: boolean; onProgress?: (p: LoadProgress) => void },
+  opts?: { useQwen?: boolean; signal?: AbortSignal; onProgress?: (p: LoadProgress) => void },
 ): Promise<PyroAnswer> {
   const question = getLatestUserQuestion(history);
 
@@ -521,8 +531,22 @@ export async function answerPyro(
   }
 
   // 3. Real streaming Qwen3 1.7B WebGPU engine with graceful fallback to instant-kb.
+  const onAbort = () => {
+    interruptPyroGeneration();
+  };
+  if (opts.signal) {
+    if (opts.signal.aborted) {
+      interruptPyroGeneration();
+      return { text: "", engine: "qwen3-webgpu", suggestedMood: "idle" };
+    }
+    opts.signal.addEventListener("abort", onAbort, { once: true });
+  }
+
   try {
     const engine = await loadPyroModel(opts.onProgress);
+    if (opts.signal?.aborted) {
+      return { text: "", engine: "qwen3-webgpu", suggestedMood: "idle" };
+    }
     const trimmedKitchen = kitchen.trim();
     const systemPrompt = trimmedKitchen
       ? `${PYRO_SYSTEM_PROMPT}\n\n${trimmedKitchen}`
@@ -544,12 +568,20 @@ export async function answerPyro(
     let raw = "";
     let lastShown = "";
     for await (const chunk of stream) {
+      if (opts.signal?.aborted) {
+        interruptPyroGeneration();
+        break;
+      }
       raw += chunk.choices[0]?.delta?.content ?? "";
       const shown = stripThinkTags(raw);
       if (shown && shown !== lastShown) {
         lastShown = shown;
         onText(shown);
       }
+    }
+
+    if (opts.signal?.aborted) {
+      return { text: lastShown, engine: "qwen3-webgpu", suggestedMood: "idle" };
     }
 
     const finalText = stripThinkTags(raw).trim();
@@ -569,6 +601,9 @@ export async function answerPyro(
       suggestedMood: inferMood(question, finalText),
     };
   } catch (err) {
+    if (opts.signal?.aborted) {
+      return { text: "", engine: "qwen3-webgpu", suggestedMood: "idle" };
+    }
     const fallback = answerPyroInstant(question, kitchen);
     const note =
       err instanceof LocalAiUnsupported
@@ -580,5 +615,7 @@ export async function answerPyro(
       ...fallback,
       text: notedText,
     };
+  } finally {
+    opts.signal?.removeEventListener("abort", onAbort);
   }
 }

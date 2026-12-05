@@ -66,7 +66,7 @@ export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: nu
     recs.push(es ? "La parrilla genera más alertas: revisen la limpieza de la campana y los filtros de grasa." : "The grill causes the most alerts: check the hood and grease filters are cleaned on schedule.");
   if (smoke.length >= 2)
     recs.push(es ? "Varias alertas de humo: consideren bajar la sensibilidad de la parrilla a Media en horas pico." : "Several smoke alerts: consider grill sensitivity Medium during the rush.");
-  if (handled.length) recs.push(es ? `Reponer o revisar la manta (${handled.length} uso/s).` : `Check or replace the fire blanket (${handled.length} use${handled.length > 1 ? "s" : ""}).`);
+  if (handled.length) recs.push(es ? `Inspeccionar o reponer la manta pasiva AEGIS-DRAG (${handled.length} uso/s).` : `Inspect or replace the AEGIS-DRAG passive fire blanket (${handled.length} use${handled.length > 1 ? "s" : ""}).`);
   if (dismissed.length) recs.push(es ? "Revisar las falsas alarmas con el equipo para mejorar la detección." : "Go over the false alarms with Atharv's vision model to cut them down.");
   if (watching.length) recs.push(es ? "Hay eventos aún en observación: confirmen que se resolvieron." : "Some events are still marked watching: confirm they were resolved.");
   if (battery != null) {

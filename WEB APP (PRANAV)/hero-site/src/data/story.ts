@@ -136,10 +136,10 @@ export const PRIMARY_CTA_LABEL = "Try the kitchen demo" as const;
 
 export const HERO_COPY = {
   heading: "Meet Pyro",
-  lead: "A small rover that spots pan fires locally and swings its 180° fire-blanket arm down automatically above 80% confidence.",
+  lead: "An edge-AI rover that locks onto small kitchen fires at 50% confidence, pursues dead-straight to 1.0\u00A0ft (30.5\u00A0cm), and deploys its passive AEGIS-DRAG floor-dragging fire blanket with zero motorized arms and zero water.",
   primaryCta: PRIMARY_CTA_LABEL,
   prototypeMark: "Prototype No.\u00A001",
-  prototypeTooltip: "Gaicom AI Hackathon — AI for Local Businesses",
+  prototypeTooltip: "Gaicom AI Hackathon — AI for Local Businesses (AEGIS-DRAG Edition)",
 } as const;
 
 export const WEBGL_FALLBACK_COPY = {
@@ -149,7 +149,7 @@ export const WEBGL_FALLBACK_COPY = {
 
 export const PHONE_COPY = {
   deployButton: "Deploy blanket",
-  deployingState: "Auto-deploying…",
+  deployingState: "AEGIS-DRAG deploying…",
   deployedState: "Blanket deployed",
   holdButton: "Hold",
   holdingState: "Holding. Pyro is still watching; E-stop stays ready.",
@@ -204,13 +204,13 @@ export const MEDIA_SOURCES = {
 export const WHAT_IS_PYRO: WhatIsPyro = {
   eyebrow: "",
   heading: "What is Pyro?",
-  lead: "Pyro watches the line on its own board, no cloud, and automatically swings its straight 180° fire-blanket arm down above 80% confidence — no human permission needed, with an instant hardware and app E-stop always ready.",
+  lead: "Pyro runs local YOLO26n fire vision on its Qualcomm Arduino UNO Q — locking on at 50% confidence, driving dead-straight even with people in view, halting cleanly at 1.0\u00A0ft (30.5\u00A0cm), and smothering small kitchen flames with its 100% passive AEGIS-DRAG floor-dragging fire blanket under a 70% thermal cap.",
   body: "",
   ctaLabel: "See how it’s built",
   highlights: [
-    { value: "~18\u00A0ms", label: "Local detection" },
-    { value: ">80%", label: "Auto-deploy trigger" },
-    { value: "14″", label: "Pre-spread dry blanket" },
+    { value: "50%", label: "On-device fire lock" },
+    { value: "1.0\u00A0ft", label: "30.5\u00A0cm standoff stop" },
+    { value: "14″", label: "Passive AEGIS-DRAG" },
   ],
 };
 
@@ -220,27 +220,27 @@ export const BUILD_STAGES: readonly BuildStage[] = [
     index: "1",
     title: "Assembled",
     label: "Assembled",
-    summary: "A modified Freenove 4WD rover carrying a single straight 180° fire-blanket arm.",
+    summary: "A Freenove 4WD Smart Car (FNK0041) carrying the 100% passive AEGIS-DRAG floor-dragging fire blanket.",
     detail:
-      "Dual acrylic decks keep the center of gravity low over four geared traction wheels, leaving clear sightlines for the front camera, ultrasonic rangefinder, and the pre-spread 14×14″ dry fiberglass fire blanket attached to the straight 180° arm.",
+      "Dual acrylic decks house a dedicated 2″×3″ USB-C power bank bay and elevated Logitech C925e webcam mast over four geared traction wheels, carrying the pre-spread 14×14″ dry woven fiberglass fire blanket with zero motorized arms, zero actuator motors, and zero water.",
   },
   {
     id: "disassemble",
     index: "2",
     title: "Disassemble",
     label: "Disassemble",
-    summary: "All 14 parts lift clear one by one so you can inspect every hardware layer.",
+    summary: "All 14 modular parts lift clear one by one so you can inspect every hardware layer.",
     detail:
-      "Each assembly separates in sequence — from the attached, pre-spread 14×14″ fiberglass blanket and straight 180° pivoting arm down to the onboard UNO Q board, motor shield, and dual-cell 18650 battery bay.",
+      "Each assembly separates in sequence — from the pre-spread 14×14″ AEGIS-DRAG fiberglass blanket and passive drag frame down to the elevated Logitech C925e mast, Qualcomm Arduino UNO Q, FNK0041 shield, and isolated dual-rail power bay.",
   },
   {
     id: "data-flow",
     index: "3",
     title: "Data flow",
     label: "Data flow",
-    summary: "On-board vision runs locally; >80% fire confidence auto-deploys the straight 180° arm while E-stop stays live.",
+    summary: "On-board UNO Q vision locks on at 50% fire confidence for dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm) while sub-50\u00A0ms E-stop stays live.",
     detail:
-      "Burner frames stay on the UNO Q (~18\u00A0ms); crossing 80% pan-fire confidence automatically swings the straight 180° blanket arm down onto the fire while streaming a live alert and keeping hardware and app E-stop ready.",
+      "Local YOLO26n inference runs under a 70% CPU & GPU thermal cap with zero cloud lag; crossing 50% fire confidence drives symmetrically even with people in view, brakes proportionally to 1.0\u00A0ft (30.5\u00A0cm) for AEGIS-DRAG smothering, and streams sub-50\u00A0ms /ws/camera and /ws/control E-stop telemetry.",
   },
   {
     id: "reassemble",
@@ -249,7 +249,7 @@ export const BUILD_STAGES: readonly BuildStage[] = [
     label: "Reassemble",
     summary: "All 14 parts glide smoothly back together before Pyro rolls onto the kitchen line.",
     detail:
-      "Brass standoffs align both acrylic decks as each assembly seats back home, the straight 180° arm parks upright with its pre-spread 14×14″ fiberglass blanket attached, and Pyro enters quiet standby ready for the line.",
+      "Brass standoffs align both FNK0041 acrylic decks as each assembly seats back home, the passive AEGIS-DRAG frame locks its pre-spread 14×14″ fiberglass blanket flush to the floor plane, and Pyro enters quiet standby ready for the kitchen line.",
   },
 ];
 
@@ -257,77 +257,77 @@ export const SIGNAL_FLOW_STEPS: readonly SignalFlowStep[] = [
   {
     id: "camera-to-unoq",
     step: 1,
-    from: "Front camera and rangefinder",
+    from: "Logitech C925e mast & HC-SR04",
     to: "Qualcomm Arduino UNO Q",
-    title: "Local vision to UNO Q",
-    channel: "MIPI-CSI + HC-SR04",
+    title: "Local YOLO26n vision to UNO Q",
+    channel: "USB-C UVC + D7/D8 HC-SR04",
     detail:
-      "Dragonwing QRB2210 scores burner frames locally (~18\u00A0ms, no cloud) alongside HC-SR04 standoff against the >80% auto-deploy threshold.",
+      "Dragonwing QRB2210 runs local YOLO26n fire detection under a 70% CPU cap (no cloud) alongside 75%-weighted HC-SR04 fusion to lock on at 50% confidence even with people in view.",
   },
   {
     id: "phone-to-actuators",
     step: 2,
     from: "Qualcomm Arduino UNO Q",
-    to: "Straight 180° blanket-arm servo",
-    title: "Autonomous >80% 180° arm swing",
-    channel: "STM32U585 PWM bus",
+    to: "FNK0041 4WD drive & AEGIS-DRAG",
+    title: "Dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm)",
+    channel: "STM32U585 D3–D6 PWM",
     detail:
-      "Above 80% confidence, STM32 PWM automatically swings the single straight 180° arm and its attached, pre-spread 14×14″ fiberglass blanket straight onto the pan fire.",
+      "At 50% fire confidence, STM32U585 drives symmetric L==R wheel PWM inside ±32% (with 65–68% anti-stall pivots) to drag the passive 14×14″ AEGIS-DRAG fiberglass blanket and halt cleanly at 1.0\u00A0ft (30.5\u00A0cm) with zero actuator arms.",
   },
   {
     id: "unoq-to-phone",
     step: 3,
     from: "Qualcomm Arduino UNO Q",
-    to: "Line console",
-    title: "Live line alert and app E-stop",
-    channel: "Local Wi-Fi telemetry",
+    to: "Line console & clients",
+    title: "Sub-50\u00A0ms /ws/camera & /ws/control",
+    channel: "Binary WebSocket (<50\u00A0ms)",
     detail:
-      "Streams the live burner frame, station, and fire confidence to staff while keeping the instant app Emergency Stop and Hold override live.",
+      "Credit-paced /ws/camera streams 720p MJPG frames with calibrated foot-and-centimeter distance boxes under a 70% GPU cap while /ws/control keeps sub-15\u00A0ms app Emergency Stop and Hold live.",
   },
   {
     id: "estop-power-loop",
     step: 4,
-    from: "2×\u00A018650 battery bay (7.4\u00A0V)",
-    to: "Normally closed kill loop",
-    title: "7.4\u00A0V rail and hardware E-stop",
-    channel: "7.4\u00A0V rail + NC interlock",
+    from: "Isolated 2″×3″ USB-C bank + 2S 18650",
+    to: "Latched E-stop & 650\u00A0ms watchdog",
+    title: "Dual-rail power & hardware E-stop",
+    channel: "A0 >6.45\u00A0V + NC interlock",
     detail:
-      "The hardwired normally closed mushroom Emergency Stop opens the 7.4\u00A0V kill loop in hardware (<1\u00A0ms), cutting drive and 180° arm power immediately.",
+      "The dedicated 2″×3″ power bank isolates UNO Q compute while the hardwired normally closed mushroom Emergency Stop, app E-stop, and 650\u00A0ms MCU dead-man watchdog cut 4WD motor power immediately.",
   },
 ];
 
 export const WHY_CHOOSE_PYRO: WhyChoosePyro = {
   eyebrow: "",
   heading: "Why Pyro",
-  subtitle: "Made for small restaurant kitchens, where a pan fire is the most likely fire.",
+  subtitle: "Made for small restaurant kitchens with 100% passive AEGIS-DRAG reliability and local edge AI.",
   demoLinkLabel: "Watch the demo",
   pillars: [
     {
       id: "unattended-pan-fires",
       tag: "",
-      title: "Auto-deploys above 80%, no cloud",
+      title: "50% local lock, dead-straight to 1.0\u00A0ft",
       summary:
-        "Spots small pan flare-ups locally on the board and swings its straight 180° blanket arm down automatically above 80% confidence — no cloud delay or monthly fees.",
+        "Runs YOLO26n locally on the Qualcomm Arduino UNO Q under a 70% thermal cap, pursuing dead-straight even with people in view and stopping cleanly at 1.0\u00A0ft (30.5\u00A0cm) with no cloud delay.",
       comparisonLabel: "vs. cloud cameras",
-      comparisonPoint: "Acts locally in milliseconds with no monthly fees.",
+      comparisonPoint: "Acts locally in milliseconds with zero monthly fees.",
     },
     {
       id: "zero-water-grease",
       tag: "",
-      title: "Dry smother, no water on grease",
+      title: "Passive AEGIS-DRAG, zero water",
       summary:
-        "Swings a pre-spread 14×14″ fiberglass fire blanket straight down onto the pan so hot oil never boils over or spreads across the line.",
-      comparisonLabel: "vs. water on grease",
-      comparisonPoint: "Dry smothering with no boil-over.",
+        "Drags a pre-spread 14×14″ dry woven fiberglass fire blanket along the floor plane with zero motorized arms and zero actuator motors — starving grease flames of oxygen with no boil-over and a 5-second reset.",
+      comparisonLabel: "vs. active arms & water",
+      comparisonPoint: "Zero actuator failure points and zero oil splatter.",
     },
     {
       id: "built-for-local-restaurants",
       tag: "",
-      title: "Instant E-stop always ready",
+      title: "Sub-50\u00A0ms E-stop & dual-rail safety",
       summary:
-        "Acts immediately above 80% confidence without waiting for human permission, backed at all times by a hardwired kill switch and live app Emergency Stop.",
+        "Isolates compute inside a dedicated 2″×3″ USB-C power bank bay and backs every autonomous move with a hardwired NC kill switch, sub-15\u00A0ms /ws/control app Emergency Stop, and a 650\u00A0ms MCU dead-man watchdog.",
       comparisonLabel: "vs. unguarded automation",
-      comparisonPoint: "Hardware kill switch plus live app E-stop.",
+      comparisonPoint: "Hardware kill switch, live app E-stop, and dead-man brake.",
     },
   ],
   comparisons: [
@@ -335,19 +335,19 @@ export const WHY_CHOOSE_PYRO: WhyChoosePyro = {
       id: "vs-unattended",
       against: "Unattended pan fires",
       pyroAdvantage:
-        "Spots flare-ups locally and automatically swings its 180° blanket arm down above 80% confidence with no cloud subscription.",
+        "Locks on locally at 50% fire confidence, drives dead-straight even with people in view, and stops cleanly at 1.0\u00A0ft (30.5\u00A0cm) with zero cloud subscription.",
     },
     {
       id: "vs-water",
-      against: "Water on grease fires",
+      against: "Water on grease & fragile arms",
       pyroAdvantage:
-        "Carries zero water and swings an attached, pre-spread 14×14″ dry fiberglass blanket straight onto pan flames.",
+        "Carries zero water and zero actuator motors, dragging an attached pre-spread 14×14″ dry woven fiberglass AEGIS-DRAG blanket straight into position.",
     },
     {
       id: "local-restaurants",
       against: "Unguarded automation",
       pyroAdvantage:
-        "Streams live alerts to staff and backs every move with an instant hardwired and app Emergency Stop.",
+        "Streams sub-50\u00A0ms /ws/camera alerts to staff and backs every move with a hardwired NC kill switch, live app E-stop, and 650\u00A0ms MCU dead-man watchdog.",
     },
   ],
 };
@@ -358,7 +358,7 @@ export const KITCHEN_ZONES: KitchenZone[] = [
     label: "Grill, pan 2",
     displayLabel: "Grill, pan 2",
     shortLabel: "Grill",
-    note: "High-heat sauté and grill station watched for small, contained pan flare-ups.",
+    note: "High-heat sauté and grill station monitored at 50% fire threshold for dead-straight pursuit to calibrated 1.0\u00A0ft (30.5\u00A0cm) standoff.",
     defaultStandoffCm: 42,
   },
   {
@@ -366,7 +366,7 @@ export const KITCHEN_ZONES: KitchenZone[] = [
     label: "Fryers, station 1",
     displayLabel: "Fryers, station 1",
     shortLabel: "Fryers",
-    note: "Hot-oil fryer line watched for small grease flare-ups with zero water.",
+    note: "Hot-oil fryer line protected by passive AEGIS-DRAG dry fiberglass smothering with zero water.",
     defaultStandoffCm: 48,
   },
   {
@@ -374,7 +374,7 @@ export const KITCHEN_ZONES: KitchenZone[] = [
     label: "Prep line",
     displayLabel: "Prep line",
     shortLabel: "Prep line",
-    note: "Active prep line patrolled for small burner flame hazards only.",
+    note: "Active prep line where Pyro continues fire response even with kitchen staff in view.",
     defaultStandoffCm: 54,
   },
   {
@@ -382,7 +382,7 @@ export const KITCHEN_ZONES: KitchenZone[] = [
     label: "Pass",
     displayLabel: "Pass",
     shortLabel: "Pass",
-    note: "Plating pass watched from a clear standoff without blocking service.",
+    note: "Plating pass watched from the elevated Logitech C925e mast without blocking service.",
     defaultStandoffCm: 52,
   },
   {
@@ -390,7 +390,7 @@ export const KITCHEN_ZONES: KitchenZone[] = [
     label: "Dish",
     displayLabel: "Dish",
     shortLabel: "Dish",
-    note: "Back-of-house dish perimeter used for standby patrol only.",
+    note: "Back-of-house dish perimeter used for standby patrol only — small fires only, zero spill cleanup.",
     defaultStandoffCm: 56,
   },
 ];
@@ -444,27 +444,27 @@ export const PROBLEM_STATEMENT: ProblemStatement = {
 export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
   {
     step: 1,
-    title: "On-device vision",
+    title: "On-device UNO Q vision",
     detail:
-      "Scores live burner frames locally on the Qualcomm Arduino UNO Q in ~18\u00A0ms — zero cloud latency.",
+      "Elevated Logitech C925e mast feeds local YOLO26n fire detection on the Qualcomm Arduino UNO Q under a 70% CPU & GPU thermal cap — zero cloud latency.",
   },
   {
     step: 2,
-    title: ">80% autonomous trigger",
+    title: "50% lock & dead-straight pursuit",
     detail:
-      "Crossing 80% pan-fire confidence triggers suppression immediately on-board, with no human gate in the loop.",
+      "At 50% fire confidence, Pyro locks on with symmetric L==R wheel PWM inside ±32% and always moves to respond even when people are in view.",
   },
   {
     step: 3,
-    title: "Straight 180° arm swing",
+    title: "1.0\u00A0ft (30.5\u00A0cm) passive AEGIS-DRAG",
     detail:
-      "A single straight 180° pivoting arm swings its attached, pre-spread 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket straight down onto the pan fire.",
+      "Proportional braking halts the Freenove 4WD Smart Car (FNK0041) cleanly at 1.0\u00A0ft (30.5\u00A0cm), deploying its 100% passive floor-dragging 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket with zero motorized arms and zero water.",
   },
   {
     step: 4,
-    title: "Live alert and instant E-stop",
+    title: "Sub-50\u00A0ms link & instant E-stop",
     detail:
-      "Streams the live frame and station alert to the line console while an instant app E-stop and hardwired kill switch stand ready at all times.",
+      "Streams sub-50\u00A0ms /ws/camera video and /ws/control telemetry while a hardwired NC mushroom kill switch, <15\u00A0ms app E-stop, and 650\u00A0ms MCU dead-man watchdog stand ready at all times.",
   },
 ];
 
@@ -472,18 +472,18 @@ export const ROLE_VIEWS: RoleViews = {
   supervisor: {
     title: "Supervisor view",
     bullets: [
-      "Set active kitchen zones and alert sensitivity around the >80% auto-deploy threshold",
-      "Adjust standby patrol schedules across peak shifts",
-      "Review timestamped incident logs, auto-deploy events, and saved alert frames",
-      "Manage console Emergency Stop access and post-event reset privileges",
+      "Set active kitchen zones and alert sensitivity around the 50% on-device fire threshold",
+      "Monitor sub-50\u00A0ms /ws/camera distance boxes, 70% thermal budget, and dual-rail battery health",
+      "Review timestamped incident logs, autonomous AEGIS-DRAG runs, and saved alert frames",
+      "Manage supervisor-gated Emergency Stop clear and <5\u00A0s passive blanket reset logs",
     ],
   },
   chef: {
     title: "Line chef view",
     bullets: [
-      "Get live station fire alerts and >80% auto-deploy telemetry with a camera frame",
-      "Trigger manual blanket deployment or pause on Hold right from the line",
-      "Hit the instant app or hardware E-stop at any moment to halt motors and the 180° arm",
+      "Get sub-50\u00A0ms live station fire alerts, 50%-lock pursuit status, and calibrated 1.0\u00A0ft (30.5\u00A0cm) distance telemetry",
+      "Trigger manual AEGIS-DRAG blanket deployment or pause on Hold right from the line",
+      "Hit the instant /ws/control app or hardwired deck E-stop at any moment to halt all four drive motors",
     ],
   },
 };
@@ -491,15 +491,15 @@ export const ROLE_VIEWS: RoleViews = {
 export const SAFETY_SCOPE: SafetyScope = {
   title: "Prototype safety and scope",
   summary:
-    "Hackathon prototype for small, contained kitchen fires only: zero water, no spill cleanup, automatic >80% blanket deployment, and an instant hardware and app E-stop always ready.",
+    "Hackathon prototype for small, contained kitchen fires only: zero water, no spill cleanup, 100% passive AEGIS-DRAG floor-dragging blanket deployment at 50% fire confidence with calibrated 1.0\u00A0ft (30.5\u00A0cm) braking, and an instant hardware and app E-stop always ready.",
   notice:
-    "Not a substitute for UL-listed extinguishers, commercial hood suppression systems, or emergency evacuation.",
+    "Not a substitute for UL-300 commercial hood suppression systems, UL-listed fire extinguishers, or calling 911 and emergency evacuation.",
   points: [
     "Built as a prototype for small, contained kitchen pan fires only.",
     "Zero spill cleanup. Pyro does not detect, mop, or wipe liquids.",
-    "Zero water (water spreads grease fires). Swings an attached, pre-spread dry 14×14″ woven fiberglass blanket straight down onto the pan.",
-    "Automatically deploys above 80% local vision confidence with no human permission needed, backed by an instant hardwired NC kill switch and app Emergency Stop at all times.",
-    "Not a substitute for certified fire extinguishers, hood suppression systems, or emergency procedures.",
+    "Zero water (water spreads grease and electrical fires). Uses the 100% passive AEGIS-DRAG floor-dragging pre-spread 14×14″ dry woven fiberglass fire blanket with zero motorized arms and zero actuator motors.",
+    "Locks on at 50% local UNO Q vision confidence, pursues dead-straight even with people in view, and brakes cleanly to 1.0\u00A0ft (30.5\u00A0cm) — backed at all times by a hardwired NC kill switch, <15\u00A0ms /ws/control app Emergency Stop, 650\u00A0ms MCU dead-man watchdog, <26\u00A0cm HC-SR04 guard, and <6.45\u00A0V battery lockout.",
+    "Not a substitute for UL-300 commercial hood suppression systems, certified fire extinguishers, or emergency evacuation and calling 911.",
   ],
 };
 
@@ -510,7 +510,8 @@ export const TEAM_CREDITS: TeamCredits = {
   label: "Built by Team LightningLogics for the Gaicom AI Hackathon — AI for Local Businesses",
   attribution:
     "Built by Team LightningLogics for the Gaicom AI Hackathon — AI for Local Businesses.",
-  hardwareNote: "Built on Qualcomm Arduino UNO Q and a modified Freenove 4WD chassis.",
+  hardwareNote:
+    "Built on Qualcomm Arduino UNO Q and a Freenove 4WD Smart Car (FNK0041) with the 100% passive AEGIS-DRAG fire blanket.",
   members: ["Vivan", "Shreyansh", "Atharv", "Pranav", "Abhi"],
   signedCredits: [
     { names: "Vivan and Shreyansh", role: "hardware", line: "Vivan and Shreyansh: hardware" },
@@ -528,43 +529,43 @@ export const ENGINEERING_SPECS: EngineeringSpecRow[] = [
   {
     id: "compute",
     label: "Compute",
-    value: "Qualcomm Arduino UNO Q (Dragonwing QRB2210 + STM32U585)",
+    value: "Qualcomm Arduino UNO Q (Dragonwing QRB2210 + STM32U585, ≤70% thermal cap)",
     detail:
-      "Dual-architecture controller with onboard LED matrix, USB-C, and Qwiic header.",
+      "Dual-architecture edge controller running local YOLO26n ONNX under bounded CPU/GPU thread & duty caps with zero cloud dependency.",
   },
   {
     id: "base",
     label: "Base",
-    value: "Modified Freenove 4WD Smart Car (Ø65\u00A0mm wheels)",
+    value: "Freenove 4WD Smart Car (FNK0041, Ø65\u00A0mm wheels, Logitech C925e mast)",
     detail:
-      "Dual laser-cut acrylic decks, 4×\u00A01:48 TT geared motors, and HC-SR04 ultrasonic rangefinder.",
+      "Dual laser-cut acrylic decks, 4×\u00A01:48 TT gearmotors (D3–D6), 16.0\u00A0cm elevated Logitech C925e 720p webcam mast (70.42° HFOV), and fixed HC-SR04 sonar (D7–D8).",
   },
   {
     id: "suppression",
     label: "Suppression",
-    value: "14×14″ (35.5\u00A0cm) pre-spread dry woven fiberglass fire blanket",
+    value: "AEGIS-DRAG 14×14″ (35.5\u00A0cm) passive floor-dragging fiberglass fire blanket",
     detail:
-      "Already spread out and attached to one straight 180° pivoting arm that swings straight down onto small, contained pan fires — zero water and no spill cleanup.",
+      "100% passive floor-dragging pre-spread woven E-glass fiberglass blanket bolted directly to the FNK0041 frame — zero motorized arms, zero actuator motors, zero water, no spill cleanup, and <5\u00A0s manual reset.",
   },
   {
     id: "power",
     label: "Power",
-    value: "2×\u00A018650 Li-Ion (7.4\u00A0V nominal, ~12\u00A0W peak)",
+    value: "Isolated 2″×3″ USB-C power bank bay + 2×\u00A018650 drive pack (7.4\u00A0V, A0 >6.45\u00A0V)",
     detail:
-      "Dual-cell lower battery bay powering 4WD drive motors, the straight 180° blanket-arm servo, and onboard compute.",
+      "Dedicated 2″×3″ USB-C power bank isolates clean 5\u00A0V power for the UNO Q and Logitech C925e while the 2S 18650 pack drives all four 4WD motors brownout-free.",
   },
   {
     id: "safety",
     label: "Safety",
-    value: ">80% confidence auto-deploy + instant hardware & app E-stop",
+    value: "Hardwired NC E-stop + <15\u00A0ms /ws/control E-stop + 650\u00A0ms MCU watchdog",
     detail:
-      "Automatically swings the 180° blanket arm down above 80% local confidence without waiting for human permission; a hardwired NC mushroom switch and app E-stop cut drive and servo power immediately.",
+      "Instant hardware and app E-stop latch overrides 50%-confidence pursuit at any moment, backed by a 650\u00A0ms STM32 dead-man brake, <26\u00A0cm HC-SR04 forward guard, and <6.45\u00A0V battery cutoff.",
   },
   {
     id: "inference",
     label: "Inference",
-    value: "Local on-device vision (~18\u00A0ms, >80% auto-deploy, no cloud)",
+    value: "On-device YOLO26n (50% lock, ±32% straight pursuit, 1.0\u00A0ft / 30.5\u00A0cm stop, <50\u00A0ms WS)",
     detail:
-      "Front camera flame detection runs locally on the board and swings the straight 180° blanket arm automatically once confidence passes 80%.",
+      "Always moves to respond to fire even when people are in view, braking smoothly to calibrated 1.0\u00A0ft (30.5\u00A0cm) standoff while streaming sub-50\u00A0ms /ws/camera and /ws/control under a 70% CPU & GPU cap.",
   },
 ];

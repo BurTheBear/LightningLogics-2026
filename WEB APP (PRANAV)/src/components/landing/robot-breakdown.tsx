@@ -13,13 +13,13 @@ import { cn } from "@/lib/utils";
  * Part positions are % of the photo (public/images/pyro-demo-poster.jpg, 16:9).
  */
 const parts = [
-  { id: "blanket", name: "14×14\" fire blanket", spec: "Rolled on the rear deck", body: "Laid over a small pan fire, it cuts off the oxygen. No water, so no burning grease gets thrown around.", x: 27, y: 18, s: 2.2 },
-  { id: "arm", name: "3D-printed servo arm", spec: "Printed in-house · hobby servos", body: "Swings out over the pan and releases the blanket on its own once the AI is over 80% sure.", x: 55, y: 16, s: 2.0 },
+  { id: "blanket", name: 'AEGIS-DRAG 14×14" blanket', spec: "Passive floor-dragging sled · 0 arm motors", body: "100% passive rear-mounted woven fiberglass blanket dragged smoothly across small flames to cut off oxygen. Zero water, zero arm servos.", x: 27, y: 18, s: 2.2 },
+  { id: "powerbank", name: '2"×3" USB-C power bank bay', spec: "Top-deck power · zero servo draw", body: "Powers the Arduino UNO Q and Logitech C925e webcam cleanly so PyroBot responds immediately at 50%+ fire confidence.", x: 55, y: 16, s: 2.0 },
   { id: "board", name: "Qualcomm Arduino UNO Q", spec: "Local on-board AI", body: "Runs Pyro's vision on the robot itself, so there's no cloud delay. The blue LED grid shows its status.", x: 47, y: 37, s: 2.6 },
-  { id: "camera", name: "On-board camera", spec: "Direct local feed", body: "Watches the stove ahead and streams straight to the board, not over the internet.", x: 72, y: 44, s: 2.8 },
-  { id: "estop", name: "Manual stop button", spec: "Instant hard cutoff", body: "Built right onto the deck. One press stops the motors and the arm immediately.", x: 62, y: 50, s: 3.0 },
-  { id: "sonar", name: "Ultrasonic sensor", spec: "Safe standoff", body: "Two \"eyes\" measure distance, so Pyro halts a safe gap from the fire before it acts.", x: 71, y: 70, s: 2.6 },
-  { id: "drive", name: "4WD drive base", spec: "Four geared motors", body: "Rubber wheels on a two-level chassis, small enough to roll between kitchen stations.", x: 50, y: 83, s: 2.0 },
+  { id: "camera", name: "Logitech C925e webcam", spec: "Elevated local HD mast", body: "Watches the kitchen line ahead and streams straight to the UNO Q board, not over the internet.", x: 72, y: 44, s: 2.8 },
+  { id: "estop", name: "Manual stop button", spec: "Instant 4WD hard cutoff", body: "Built right onto the deck. One press halts all four 4WD drive motors immediately.", x: 62, y: 50, s: 3.0 },
+  { id: "sonar", name: "Ultrasonic sensor", spec: "1.0 ft (30.5 cm) standoff", body: "Two \"eyes\" measure distance so PyroBot stops cleanly at a 1.0 ft standoff before dragging the passive blanket.", x: 71, y: 70, s: 2.6 },
+  { id: "drive", name: "Freenove 4WD drive base", spec: "Four geared TT motors", body: "Rubber wheels on a two-level acrylic chassis, nimble enough to navigate between kitchen stations.", x: 50, y: 83, s: 2.0 },
 ];
 
 const HOLD = 400;
@@ -106,7 +106,7 @@ export function RobotBreakdown() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/pyro-demo-poster.jpg"
-                alt="The PyroBot prototype: a four-wheel rover with a circuit board, camera, red stop button, ultrasonic sensor and a grey servo arm holding a rolled white fire blanket"
+                alt="The PyroBot Freenove 4WD rover with Qualcomm Arduino UNO Q, Logitech C925e webcam, 2x3 inch power bank bay, red E-stop, ultrasonic sensor and passive AEGIS-DRAG floor-dragging fire blanket"
                 className="absolute inset-0 size-full select-none object-cover"
                 draggable={false}
               />
@@ -120,7 +120,7 @@ export function RobotBreakdown() {
                     </svg>
                     <span
                       data-tag
-                      className="absolute left-[58px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-black/70 px-2 py-1 text-[12px] font-medium text-white backdrop-blur [[data-anim]_&]:opacity-0"
+                      className="absolute left-[58px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-black/85 px-2 py-1 text-[12px] font-medium text-white [[data-anim]_&]:opacity-0"
                     >
                       <span className="mr-1.5 font-mono text-[#ff9a66]">{n + 1}</span>
                       {p.name}
@@ -151,9 +151,9 @@ export function RobotBreakdown() {
               </Card>
             ))}
             <Card show={active === parts.length + 1}>
-              <h3 className="text-[clamp(1.4rem,2.4vw,2rem)] font-semibold leading-[1] tracking-[-0.045em]">Seven parts. One small rover.</h3>
+              <h3 className="text-[clamp(1.4rem,2.4vw,2rem)] font-semibold leading-[1] tracking-[-0.045em]">Seven parts. Zero arm motors.</h3>
               <p className="mt-3 max-w-[34ch] text-[15px] leading-[1.55] text-white/70">
-                Everything it needs to spot a pan fire, wait for a person, and smother it, on a base small enough for a busy line.
+                Everything it needs to spot a pan fire at 50%+ confidence, respond immediately without waiting, and smother flames with its passive AEGIS-DRAG blanket — on a base small enough for a busy line.
               </p>
             </Card>
           </div>
@@ -174,8 +174,8 @@ function Card({ show, children }: { show: boolean; children: React.ReactNode }) 
     <div
       aria-hidden={!show}
       className={cn(
-        "absolute inset-x-0 bottom-0 transition-[opacity,transform,filter] duration-500 ease-[var(--ease-out-quint)] md:bottom-auto md:top-1/2 md:-translate-y-1/2",
-        show ? "opacity-100 blur-0" : "pointer-events-none translate-y-3 opacity-0 blur-[4px] md:translate-y-[calc(-50%+12px)]",
+        "absolute inset-x-0 bottom-0 transition-[opacity,transform] duration-500 ease-[var(--ease-out-quint)] md:bottom-auto md:top-1/2 md:-translate-y-1/2",
+        show ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0 md:translate-y-[calc(-50%+12px)]",
       )}
     >
       {children}

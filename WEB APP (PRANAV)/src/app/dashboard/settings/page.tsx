@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LenisPanel } from "@/components/dashboard/lenis-panel";
 import { PageHeader } from "@/components/dashboard/shell";
 import { SettingsPanel } from "@/components/dashboard/settings-panel";
 
@@ -8,9 +9,9 @@ export default function SettingsPage() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Robot settings" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <LenisPanel>
         <SettingsPanel />
-      </div>
+      </LenisPanel>
     </div>
   );
 }

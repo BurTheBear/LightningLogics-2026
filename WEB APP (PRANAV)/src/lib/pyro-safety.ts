@@ -26,7 +26,7 @@ export const EMERGENCY_ANSWER =
 export const WATER_ANSWER =
   "No. Never put water on a grease fire: the water flashes to steam and throws burning grease everywhere. " +
   "For a small pan fire, turn off the heat and smother it: cover it with a metal lid or a fire blanket " +
-  "(that's what PyroBot's arm does), or use a Class K extinguisher. " +
+  "(that's what PyroBot's AEGIS-DRAG passive fire blanket does), or use a Class K extinguisher. " +
   "If it's bigger than the pan, get out and call 911.";
 
 export const EMERGENCY_ANSWER_ES =
@@ -37,7 +37,7 @@ export const EMERGENCY_ANSWER_ES =
 export const WATER_ANSWER_ES =
   "No. Nunca eches agua a un fuego de grasa: el agua se vuelve vapor y lanza grasa ardiendo por todas partes. " +
   "Para un fuego pequeño en una sartén, apaga la estufa y sofócalo: tápalo con una tapa de metal o una manta " +
-  "contra incendios (eso hace el brazo de PyroBot), o usa un " +
+  "contra incendios (eso hace la manta pasiva AEGIS-DRAG de PyroBot), o usa un " +
   "extintor Clase K. Si es más grande que la sartén, sal y llama al 911.";
 
 /**

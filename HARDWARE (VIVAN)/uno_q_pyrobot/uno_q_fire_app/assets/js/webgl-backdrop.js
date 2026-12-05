@@ -1,22 +1,40 @@
-import * as THREE from "three";
+/**
+ * PyroBot Fire Vision — Apple Liquid Glass × Pyro Obsidian WebGL Backdrop
+ *
+ * Lightweight full-viewport WebGL2/WebGL1 atmospheric shader aligned with the
+ * main PyroBot web dashboard (PyroWebGLStage) and strictly budgeted well below
+ * a 70% GPU cap:
+ *   - DPR capped <= 1.25 with 0.52x ambient buffer scale (clamped <= 1440x810)
+ *   - Soft ~45 FPS frame pacing cap (22.2ms minimum draw interval)
+ *   - Immediate pause when document.hidden is true
+ *   - Full webglcontextlost / webglcontextrestored resource recovery
+ *   - Live prefers-reduced-motion compliance (static frame, zero idle loop)
+ *   - Graceful silent no-op fallback to CSS gradients if WebGL is unavailable
+ */
+
+const MAX_DPR = 1.25;
+const RENDER_SCALE = 0.52;
+const MAX_BUFFER_WIDTH = 1440;
+const MAX_BUFFER_HEIGHT = 810;
+const TARGET_FPS = 45;
+const MIN_FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
+const REDUCED_MOTION_TIME = 18.5;
+const TIME_WRAP_SECONDS = 6283.185;
 
 const VERTEX_SHADER = /* glsl */ `
-precision highp float;
-
-in vec3 position;
-out vec2 vUv;
+attribute vec2 aPosition;
+varying vec2 vUv;
 
 void main() {
-  vUv = position.xy * 0.5 + 0.5;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
+  vUv = aPosition * 0.5 + 0.5;
+  gl_Position = vec4(aPosition, 0.0, 1.0);
 }
 `;
 
 const FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
 
-in vec2 vUv;
-out vec4 fragColor;
+varying vec2 vUv;
 
 uniform float uTime;
 uniform vec2 uResolution;
@@ -25,259 +43,144 @@ uniform float uFireIntensity;
 uniform float uEstop;
 uniform float uReducedMotion;
 
-// Palette anchored to PyroBot design tokens
-const vec3 C_VOID      = vec3(0.00784, 0.02745, 0.03922); // #02070A
-const vec3 C_ABYSS     = vec3(0.01569, 0.06275, 0.09412); // #041018
-const vec3 C_ELECTRIC  = vec3(0.00784, 0.59216, 0.87059); // #0297DE
-const vec3 C_SAPPHIRE  = vec3(0.02353, 0.27451, 0.43137); // deep sapphire body
-const vec3 C_ICE       = vec3(0.54902, 0.87843, 1.00000); // restrained specular highlight
-const vec3 C_EMBER     = vec3(0.98824, 0.45098, 0.30196); // #FC734D
-const vec3 C_MOLTEN    = vec3(0.62000, 0.14500, 0.05500); // deep thermal underglow
-const vec3 C_CHAMPAGNE = vec3(1.00000, 0.80000, 0.64000); // delicate caustic filament
-const vec3 C_ESTOP     = vec3(0.89804, 0.28235, 0.30196); // #E5484D
+// PyroBot Apple Liquid Glass × Pyro Obsidian palette tokens
+const vec3 C_OBSIDIAN   = vec3(0.00784, 0.02745, 0.03922); // #02070A
+const vec3 C_SLATE      = vec3(0.07843, 0.09412, 0.10980); // #14181C
+const vec3 C_BLUE       = vec3(0.00784, 0.59216, 0.87059); // #0297DE
+const vec3 C_ICE        = vec3(0.54902, 0.87843, 1.00000); // Liquid Glass specular highlight
+const vec3 C_EMBER_DEEP = vec3(0.43137, 0.07843, 0.03137); // #6E1408
+const vec3 C_FLAME      = vec3(0.90980, 0.27059, 0.17255); // #E8452C
+const vec3 C_EMBER      = vec3(0.98824, 0.45098, 0.30196); // #FC734D
+const vec3 C_AMBER      = vec3(1.00000, 0.70588, 0.36863); // #FFB45E
+const vec3 C_ESTOP      = vec3(0.89804, 0.28235, 0.30196); // #E5484D
 
-vec3 mod289(vec3 x) {
-  return x - floor(x * (1.0 / 289.0)) * 289.0;
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
 }
 
-vec4 mod289(vec4 x) {
-  return x - floor(x * (1.0 / 289.0)) * 289.0;
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-vec4 permute(vec4 x) {
-  return mod289(((x * 34.0) + 10.0) * x);
-}
-
-vec4 taylorInvSqrt(vec4 r) {
-  return 1.79284291400159 - 0.85373472095314 * r;
-}
-
-// Single-pass 3D simplex noise with analytical gradient (C2-continuous 0.5 kernel).
-// Returns vec4(dN/dx, dN/dy, dN/dz, N) so 2D curl comes free with zero extra taps.
-vec4 snoiseGrad(vec3 v) {
-  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
-  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
-
-  vec3 i  = floor(v + dot(v, C.yyy));
-  vec3 x0 = v - i + dot(i, C.xxx);
-
-  vec3 g  = step(x0.yzx, x0.xyz);
-  vec3 l  = 1.0 - g;
-  vec3 i1 = min(g.xyz, l.zxy);
-  vec3 i2 = max(g.xyz, l.zxy);
-
-  vec3 x1 = x0 - i1 + C.xxx;
-  vec3 x2 = x0 - i2 + C.yyy;
-  vec3 x3 = x0 - D.yyy;
-
-  i = mod289(i);
-  vec4 p = permute(
-    permute(
-      permute(i.z + vec4(0.0, i1.z, i2.z, 1.0))
-      + i.y + vec4(0.0, i1.y, i2.y, 1.0)
-    )
-    + i.x + vec4(0.0, i1.x, i2.x, 1.0)
-  );
-
-  float n_ = 0.142857142857; // 1.0 / 7.0
-  vec3 ns = n_ * D.wyz - D.xzx;
-
-  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
-
-  vec4 x_ = floor(j * ns.z);
-  vec4 y_ = floor(j - 7.0 * x_);
-
-  vec4 x = x_ * ns.x + ns.yyyy;
-  vec4 y = y_ * ns.x + ns.yyyy;
-  vec4 h = 1.0 - abs(x) - abs(y);
-
-  vec4 b0 = vec4(x.xy, y.xy);
-  vec4 b1 = vec4(x.zw, y.zw);
-
-  vec4 s0 = floor(b0) * 2.0 + 1.0;
-  vec4 s1 = floor(b1) * 2.0 + 1.0;
-  vec4 sh = -step(h, vec4(0.0));
-
-  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
-  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
-
-  vec3 p0 = vec3(a0.xy, h.x);
-  vec3 p1 = vec3(a0.zw, h.y);
-  vec3 p2 = vec3(a1.xy, h.z);
-  vec3 p3 = vec3(a1.zw, h.w);
-
-  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
-  p0 *= norm.x;
-  p1 *= norm.y;
-  p2 *= norm.z;
-  p3 *= norm.w;
-
-  vec4 m = max(0.5 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
-  vec4 m2 = m * m;
-  vec4 m3 = m2 * m;
-  vec4 m4 = m2 * m2;
-
-  vec4 pdx = vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3));
-  vec4 temp = m3 * pdx;
-
-  vec3 grad = -8.0 * (temp.x * x0 + temp.y * x1 + temp.z * x2 + temp.w * x3)
-            + (m4.x * p0 + m4.y * p1 + m4.z * p2 + m4.w * p3);
-
-  return 105.0 * vec4(grad, dot(m4, pdx));
-}
-
-// Anti-aliased architectural hairline grid + micro-crosshair ticks
-vec2 architecturalLattice(vec2 p) {
-  // Minor orthogonal hairline lattice
-  vec2 gMinor = p / 0.16;
-  vec2 dMinor = abs(fract(gMinor - 0.5) - 0.5) / max(fwidth(gMinor), vec2(0.001));
-  float minorLine = 1.0 - min(min(dMinor.x, dMinor.y), 1.0);
-
-  // Major structural lattice
-  vec2 gMajor = p / 0.64;
-  vec2 fMajor = fract(gMajor - 0.5) - 0.5;
-  vec2 fwMajor = max(fwidth(gMajor), vec2(0.001));
-  vec2 dMajor = abs(fMajor) / fwMajor;
-  float majorLine = 1.0 - min(min(dMajor.x, dMajor.y), 1.0);
-
-  // Precision Cartier-style micro-crosshairs at major intersections
-  vec2 crossArm = abs(fMajor);
-  float armLen = 0.042;
-  float hStroke = (1.0 - smoothstep(0.0, 1.15, dMajor.y)) * step(crossArm.x, armLen);
-  float vStroke = (1.0 - smoothstep(0.0, 1.15, dMajor.x)) * step(crossArm.y, armLen);
-  float crosshair = clamp(max(hStroke, vStroke), 0.0, 1.0);
-
-  return vec2(minorLine * 0.35 + majorLine * 0.65, crosshair);
+// Lightweight 3-octave rotated FBM for silky volumetric motion at low GPU cost
+float fbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.54;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 3; i++) {
+    v += amp * noise(p);
+    p = rot * p * 2.02;
+    amp *= 0.5;
+  }
+  return v;
 }
 
 void main() {
   vec2 res = max(uResolution, vec2(1.0));
-  float minDim = min(res.x, res.y);
-  vec2 p = (gl_FragCoord.xy - 0.5 * res) / minDim;
+  float aspect = res.x / res.y;
+  vec2 uv = vUv;
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
 
-  float t = uTime;
   float fire = clamp(uFireIntensity, 0.0, 1.0);
   float estop = clamp(uEstop, 0.0, 1.0);
   vec2 ptr = uPointer * (1.0 - uReducedMotion);
+  vec2 m = ptr * vec2(aspect * 0.5, 0.5);
 
-  // Parallax depth planes: deep plasma shifts gently, foreground lattice shifts subtly more
-  vec2 pDeep = p - ptr * 0.055;
-  vec2 pMid  = p - ptr * 0.095;
-  vec2 pGrid = p - ptr * 0.135;
+  float t = uTime * 0.17;
+  float convection = t * (0.52 + 0.68 * fire);
 
-  // Pass 1: Deep volumetric current + analytical 2D curl
-  vec4 n1 = snoiseGrad(vec3(pDeep * 1.18 + vec2(0.0, -t * 0.025), t * 0.11));
-  vec2 curl1 = vec2(n1.y, -n1.x) * 0.34;
+  // Domain-warped obsidian silk / Liquid Glass refraction field
+  vec2 q = vec2(
+    fbm(p * 1.38 + vec2(t * 0.42, -t * 0.30) - m * 0.14),
+    fbm(p * 1.38 + vec2(-t * 0.28, t * 0.38) + vec2(5.2, 1.3))
+  );
+  float field = fbm(p * 1.72 + q * 1.48 + vec2(0.0, -convection));
 
-  // Pass 2: Curl-advected volumetric plasma silk
-  vec4 n2 = snoiseGrad(vec3(pMid * 1.62 + curl1 * 0.58, t * 0.145 + 11.7));
-  vec2 curl2 = vec2(n2.y, -n2.x) * 0.26;
+  // Apple Obsidian Midnight (#02070A) + subtle #14181C silk depth
+  vec3 col = mix(C_OBSIDIAN, C_SLATE, smoothstep(0.18, 0.92, field) * 0.44);
 
-  // Pass 3: Fine refractive filaments + upward thermal convection when fire is active
-  float convection = t * (0.04 + 0.34 * fire);
-  vec2 pThermal = pMid * (2.15 + 0.35 * fire) + curl2 * (0.42 + 0.28 * fire) + vec2(0.0, -convection);
-  vec4 n3 = snoiseGrad(vec3(pThermal, t * (0.17 + 0.18 * fire) + 27.3));
+  // Top atmospheric Pyro ember crest (mirrors main web dashboard FlameBackdrop)
+  float topMask = smoothstep(0.20, 1.05, uv.y + (field - 0.5) * 0.34);
+  float centerCrest = exp(-pow((uv.x - 0.5 - m.x * 0.08) * 1.55, 2.0));
+  float emberEnergy = topMask * (0.46 + 0.54 * centerCrest) * (0.58 + 0.70 * field);
+  emberEnergy *= mix(0.24, 1.05, fire) * (1.0 - 0.30 * estop);
 
-  // Sculpted obsidian spatial envelope keeping edges deep & foreground UI legible
-  vec2 focusDelta = p - ptr * 0.12 - vec2(0.08, -0.04);
-  float focalMask = exp(-dot(focusDelta, focusDelta) * 0.55);
-  float depthMask = mix(0.36, 1.0, focalMask);
+  vec3 emberCol = mix(C_EMBER_DEEP, C_FLAME, smoothstep(0.16, 0.58, field));
+  emberCol = mix(emberCol, C_EMBER, smoothstep(0.50, 0.82, field) * 0.88);
+  emberCol = mix(emberCol, C_AMBER, smoothstep(0.74, 0.96, field) * (0.48 + 0.52 * fire));
+  col += emberCol * emberEnergy * 0.54;
 
-  // Base midnight obsidian gradient
-  vec3 col = mix(C_VOID, C_ABYSS, depthMask * 0.55 * (0.75 + 0.25 * n1.w));
+  // Cool Pyro Electric Blue (#0297DE) Liquid Glass caustic ribbon & cursor sheen
+  float blueWave = fbm(p * 1.24 - q * 1.08 + vec2(t * 0.24, t * 0.16));
+  float blueHorizon = smoothstep(0.92, 0.04, uv.y) * smoothstep(0.30, 0.88, blueWave);
+  float liquidRibbon = pow(clamp(1.0 - abs(field * 1.55 - blueWave * 1.35), 0.001, 1.0), 4.2);
+  float cursorSheen = exp(-length(p - m) * 2.15) * 0.22 * (1.0 - uReducedMotion);
+  float blueEnergy = (1.0 - 0.42 * fire) * (1.0 - 0.30 * estop);
 
-  // Volumetric electric-blue plasma body & silky caustic ribbons
-  float volumeField = n1.w * 0.56 + n2.w * 0.44;
-  float softNebula = smoothstep(-0.28, 0.82, volumeField) * depthMask;
-  float ribbonPrimary = pow(clamp(1.0 - abs(n2.w * 1.08 + n1.w * 0.34), 1e-4, 1.0), 3.6);
-  float ribbonFine    = pow(clamp(1.0 - abs(n3.w * 1.05 - n2.w * 0.42), 1e-4, 1.0), 5.8);
+  col += C_BLUE * (blueHorizon * 0.17 + cursorSheen * 0.44) * blueEnergy;
+  col += mix(C_BLUE, C_ICE, 0.38) * liquidRibbon * 0.10 * blueEnergy;
 
-  // Gently yield electric blue during fire or E-STOP so telemetry hues stay pure
-  float blueEnergy = (1.0 - 0.38 * fire) * (1.0 - 0.28 * estop);
-  col += C_SAPPHIRE * softNebula * 0.34 * blueEnergy;
-  col += C_ELECTRIC * ribbonPrimary * 0.23 * depthMask * blueEnergy;
-  col += mix(C_ELECTRIC, C_ICE, 0.48) * ribbonFine * 0.14 * depthMask * blueEnergy;
-
-  // Crisp topographic iso-contours etched into the scalar potential field
-  float topoPhase = (n1.w * 0.66 + n2.w * 0.34) * 6.4;
-  float fwTopo = max(fwidth(topoPhase), 0.0015);
-  float dTopo = abs(fract(topoPhase + 0.5) - 0.5);
-  float isoHairline = 1.0 - smoothstep(0.0, fwTopo * 1.2, dTopo);
-
-  // Emphasize every third contour softly for cartographic hierarchy
-  float majorTopoPhase = topoPhase / 3.0;
-  float fwMajorTopo = max(fwidth(majorTopoPhase), 0.0015);
-  float dMajorTopo = abs(fract(majorTopoPhase + 0.5) - 0.5);
-  float isoMajor = 1.0 - smoothstep(0.0, fwMajorTopo * 1.25, dMajorTopo);
-
-  float topoVisibility = smoothstep(-0.35, 0.55, volumeField) * depthMask;
-  vec3 contourTint = mix(C_ELECTRIC, C_EMBER, fire * 0.72);
-  contourTint = mix(contourTint, C_ESTOP, estop * 0.25);
-  col += contourTint * (isoHairline * 0.065 + isoMajor * 0.055) * topoVisibility;
-
-  // Precision architectural lattice with whisper of refractive curl distortion
-  vec2 lattice = architecturalLattice(pGrid + curl1 * 0.022);
-  float latticeLight = 0.35 + 0.65 * clamp(ribbonPrimary * 1.3 + softNebula * 0.5 + fire * 0.35, 0.0, 1.0);
-  float latticeFade = 1.0 - smoothstep(0.18, 1.38, length(p));
-  vec3 latticeColor = mix(C_ELECTRIC, C_ICE, 0.28);
-  latticeColor = mix(latticeColor, C_EMBER, fire * 0.55);
-  col += latticeColor * lattice.x * 0.055 * latticeLight * latticeFade;
-  col += mix(latticeColor, vec3(1.0), 0.35) * lattice.y * 0.11 * latticeLight * latticeFade;
-
-  // Thermal ember caustic heatwaves & upward convection glow (uFireIntensity 0 -> 1)
+  // Live fire thermal underglow & upward convection filaments when dangerous fire is active
   if (fire > 0.001) {
-    float lowerGlow = pow(clamp(1.0 - vUv.y, 1e-4, 1.0), 2.15);
-    float risingPlume = 1.0 - smoothstep(-0.05, 1.05, vUv.y + n1.w * 0.18);
-
-    float heatCausticA = pow(clamp(1.0 - abs(n3.w * 0.92 + n2.w * 0.52), 1e-4, 1.0), 4.2);
-    float heatCausticB = pow(clamp(1.0 - abs(n3.w * 1.38 - n1.w * 0.38), 1e-4, 1.0), 6.8);
-
-    float convectionVeil = lowerGlow * (0.62 + 0.38 * smoothstep(-0.35, 0.75, n1.w + n3.w * 0.35));
-
-    vec3 fireCol = vec3(0.0);
-    fireCol += C_MOLTEN * convectionVeil * 0.42;
-    fireCol += C_EMBER * lowerGlow * 0.16;
-    fireCol += C_EMBER * heatCausticA * 0.36 * (0.35 + 0.65 * risingPlume);
-    fireCol += mix(C_EMBER, C_CHAMPAGNE, 0.55) * heatCausticB * 0.22 * risingPlume;
-
-    // Subtle ember shimmer along architectural contours inside thermal plume
-    fireCol += C_EMBER * isoHairline * 0.06 * risingPlume;
-
-    col += fireCol * fire;
+    float lowerHeat = pow(clamp(1.0 - uv.y, 0.001, 1.0), 2.1);
+    float caustic = pow(clamp(1.0 - abs(field * 1.65 - 0.86), 0.001, 1.0), 4.0);
+    col += C_EMBER_DEEP * lowerHeat * 0.30 * fire;
+    col += C_EMBER * caustic * 0.26 * (0.40 + 0.60 * (1.0 - uv.y)) * fire;
   }
 
-  // Crisp, restrained E-STOP perimeter pulse (#E5484D) along the viewport periphery
+  // Lightweight 2-layer procedural rising ember micro-sparks
+  float sparkAccum = 0.0;
+  float sparkTime = uTime * (1.0 - 0.85 * uReducedMotion);
+  for (int layer = 0; layer < 2; layer++) {
+    float fl = float(layer) + 1.0;
+    vec2 sp = p * (5.2 * fl) + vec2(
+      sin(sparkTime * 0.24 * fl + p.y * 1.8) * 0.32,
+      -sparkTime * (0.36 + 0.28 * fire) * fl
+    );
+    vec2 cell = floor(sp);
+    vec2 f = fract(sp) - 0.5;
+    float rnd = hash(cell + fl * 17.3);
+    vec2 offset = vec2(hash(cell + 3.1) - 0.5, hash(cell + 9.7) - 0.5) * 0.60;
+    float d = length(f - offset);
+    float spark = smoothstep(0.062 / fl, 0.0, d) * step(mix(0.925, 0.81, fire), rnd);
+    float twinkle = mix(0.55 + 0.45 * sin(sparkTime * 3.2 + rnd * 40.0), 0.80, uReducedMotion);
+    sparkAccum += spark * twinkle * smoothstep(0.06, 0.86, uv.y);
+  }
+  col += mix(C_EMBER, C_AMBER, 0.55) * sparkAccum * mix(0.22, 0.72, fire) * (1.0 - 0.45 * estop);
+
+  // Restrained E-STOP perimeter pulse (#E5484D strictly reserved for E-STOP)
   if (estop > 0.001) {
+    float minDim = min(res.x, res.y);
     vec2 pxEdge = min(gl_FragCoord.xy, res - gl_FragCoord.xy);
-    float borderNorm = min(pxEdge.x, pxEdge.y) / minDim;
-
-    // Steady calm indicator under prefers-reduced-motion; restrained pulse otherwise
-    float pulse = mix(0.62 + 0.38 * (0.5 + 0.5 * sin(t * 3.2)), 0.82, uReducedMotion);
-
-    // Tight peripheral glow hugging edges without washing out center cards
-    float outerWash = exp(-borderNorm * 11.5) * 0.30 * pulse;
-
-    // Subtle corner reinforcement
-    vec2 cornerVec = max(vec2(0.16) - pxEdge / minDim, vec2(0.0));
-    float cornerBoost = clamp(dot(cornerVec, cornerVec) * 28.0, 0.0, 1.0) * 0.16 * pulse;
-
-    // Hairline precision perimeter frame inset from screen edge
-    float insetPx = clamp(minDim * 0.014, 10.0, 18.0);
+    float borderNorm = min(pxEdge.x, pxEdge.y) / max(minDim, 1.0);
+    float pulse = mix(0.62 + 0.38 * (0.5 + 0.5 * sin(uTime * 3.4)), 0.82, uReducedMotion);
+    float outerWash = exp(-borderNorm * 11.0) * 0.30 * pulse;
+    float insetPx = clamp(minDim * 0.015, 6.0, 12.0);
     float dFrame = abs(min(pxEdge.x, pxEdge.y) - insetPx);
-    float frameHairline = (1.0 - smoothstep(0.0, 1.35, dFrame)) * (0.28 + 0.36 * pulse);
+    float frameHairline = (1.0 - smoothstep(0.0, 1.4, dFrame)) * (0.28 + 0.34 * pulse);
 
-    col += C_ESTOP * (outerWash + cornerBoost + frameHairline * 0.72) * estop;
+    col = mix(col, col * 0.78, estop * 0.55);
+    col += C_ESTOP * (outerWash + frameHairline * 0.68) * estop;
   }
 
-  // Soft edge vignette anchoring the viewport in deep obsidian #02070A
-  float edgeVig = 1.0 - smoothstep(0.25, 1.45, length(p * vec2(0.82, 0.95)));
-  col = mix(C_VOID, col, mix(0.68, 1.0, edgeVig));
+  // Deep obsidian vignette framing floating Apple Liquid Glass cards
+  float vig = 1.0 - smoothstep(0.45, 1.42, length(p * vec2(0.76, 0.98)));
+  col = mix(C_OBSIDIAN, col, mix(0.68, 1.0, vig));
 
-  // Interleaved Gradient Noise micro-dither to eliminate 8-bit dark-gradient banding
+  // Interleaved Gradient Noise micro-dither to prevent dark-mode 8-bit banding
   float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   col += (ign - 0.5) / 255.0;
 
-  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
 
@@ -288,8 +191,21 @@ function createNoopHandle() {
   };
 }
 
+function compileShader(gl, type, source) {
+  const shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
+}
+
 /**
- * Initialize the full-viewport WebGL2/Three.js shader backdrop.
+ * Initialize the GPU-budgeted full-viewport Apple Liquid Glass × Pyro Obsidian
+ * WebGL backdrop shader.
  * @param {HTMLCanvasElement | null} canvas
  * @returns {{ update(state?: object): void, dispose(): void }}
  */
@@ -308,15 +224,16 @@ export function initBackdrop(canvas) {
     antialias: false,
     depth: false,
     stencil: false,
-    powerPreference: "default",
+    powerPreference: "low-power",
     preserveDrawingBuffer: false,
     failIfMajorPerformanceCaveat: false,
   };
 
-  // Pre-probe WebGL2 context so unavailable hardware falls back silently
   let gl = null;
   try {
-    gl = canvas.getContext("webgl2", contextAttributes);
+    gl =
+      canvas.getContext("webgl2", contextAttributes) ||
+      canvas.getContext("webgl", contextAttributes);
   } catch {
     return createNoopHandle();
   }
@@ -324,55 +241,102 @@ export function initBackdrop(canvas) {
     return createNoopHandle();
   }
 
-  let renderer;
-  let scene;
-  let camera;
-  let geometry;
-  let material;
-  let mesh;
+  let program = null;
+  let vertexShader = null;
+  let fragmentShader = null;
+  let vertexBuffer = null;
+  let locations = null;
 
-  const uniforms = {
-    uTime: { value: 18.5 },
-    uResolution: { value: new THREE.Vector2(1, 1) },
-    uPointer: { value: new THREE.Vector2(0, 0) },
-    uFireIntensity: { value: 0 },
-    uEstop: { value: 0 },
-    uReducedMotion: { value: 0 },
-  };
-
-  try {
-    renderer = new THREE.WebGLRenderer({
-      canvas,
-      context: gl,
-      ...contextAttributes,
-    });
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NoToneMapping;
-    renderer.autoClear = false;
-
-    scene = new THREE.Scene();
-    camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    geometry = new THREE.PlaneGeometry(2, 2);
-    material = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER,
-      uniforms,
-      depthTest: false,
-      depthWrite: false,
-    });
-
-    mesh = new THREE.Mesh(geometry, material);
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-  } catch {
-    try {
-      geometry?.dispose();
-      material?.dispose();
-      renderer?.dispose();
-    } catch {
-      // ignore cleanup errors on failed init
+  function destroyGlResources() {
+    if (!gl || (typeof gl.isContextLost === "function" && gl.isContextLost())) {
+      program = null;
+      vertexShader = null;
+      fragmentShader = null;
+      vertexBuffer = null;
+      locations = null;
+      return;
     }
+    try {
+      if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
+      if (program) gl.deleteProgram(program);
+      if (vertexShader) gl.deleteShader(vertexShader);
+      if (fragmentShader) gl.deleteShader(fragmentShader);
+    } catch {
+      // ignore teardown errors on lost contexts
+    }
+    program = null;
+    vertexShader = null;
+    fragmentShader = null;
+    vertexBuffer = null;
+    locations = null;
+  }
+
+  function initGlResources() {
+    if (!gl || (typeof gl.isContextLost === "function" && gl.isContextLost())) {
+      return false;
+    }
+
+    vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+    fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    if (!vertexShader || !fragmentShader) {
+      destroyGlResources();
+      return false;
+    }
+
+    program = gl.createProgram();
+    if (!program) {
+      destroyGlResources();
+      return false;
+    }
+
+    gl.attachShader(program, vertexShader);
+    gl.attachShader(program, fragmentShader);
+    gl.linkProgram(program);
+
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      destroyGlResources();
+      return false;
+    }
+
+    vertexBuffer = gl.createBuffer();
+    if (!vertexBuffer) {
+      destroyGlResources();
+      return false;
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      gl.STATIC_DRAW
+    );
+
+    const aPosition = gl.getAttribLocation(program, "aPosition");
+    if (aPosition < 0) {
+      destroyGlResources();
+      return false;
+    }
+
+    locations = {
+      aPosition,
+      uTime: gl.getUniformLocation(program, "uTime"),
+      uResolution: gl.getUniformLocation(program, "uResolution"),
+      uPointer: gl.getUniformLocation(program, "uPointer"),
+      uFireIntensity: gl.getUniformLocation(program, "uFireIntensity"),
+      uEstop: gl.getUniformLocation(program, "uEstop"),
+      uReducedMotion: gl.getUniformLocation(program, "uReducedMotion"),
+    };
+
+    gl.useProgram(program);
+    gl.enableVertexAttribArray(aPosition);
+    gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    return true;
+  }
+
+  if (!initGlResources()) {
     return createNoopHandle();
   }
 
@@ -382,39 +346,69 @@ export function initBackdrop(canvas) {
       : null;
 
   let reducedMotion = Boolean(reducedMotionQuery?.matches);
-  uniforms.uReducedMotion.value = reducedMotion ? 1 : 0;
-
   let disposed = false;
   let contextLost = false;
   let rafId = 0;
-  let lastFrameMs = 0;
+  let lastDrawMs = 0;
+  let elapsedSec = REDUCED_MOTION_TIME;
+
+  let bufferWidth = 1;
+  let bufferHeight = 1;
 
   let targetFire = 0;
   let currentFire = 0;
   let targetEstop = 0;
   let currentEstop = 0;
 
-  const targetPointer = new THREE.Vector2(0, 0);
-  const currentPointer = new THREE.Vector2(0, 0);
+  let targetPointerX = 0;
+  let targetPointerY = 0;
+  let currentPointerX = 0;
+  let currentPointerY = 0;
 
   function getClampedDpr() {
-    return Math.min(window.devicePixelRatio || 1, 1.75);
+    return Math.min(window.devicePixelRatio || 1, MAX_DPR);
   }
 
   function renderFrame() {
-    if (disposed || contextLost) return;
-    renderer.render(scene, camera);
+    if (disposed || contextLost || !program || !locations) return;
+    if (typeof gl.isContextLost === "function" && gl.isContextLost()) return;
+
+    gl.useProgram(program);
+    gl.uniform1f(locations.uTime, elapsedSec);
+    gl.uniform2f(locations.uResolution, bufferWidth, bufferHeight);
+    gl.uniform2f(locations.uPointer, currentPointerX, currentPointerY);
+    gl.uniform1f(locations.uFireIntensity, currentFire);
+    gl.uniform1f(locations.uEstop, currentEstop);
+    gl.uniform1f(locations.uReducedMotion, reducedMotion ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   function syncSize() {
     if (disposed || contextLost) return;
-    const width = Math.max(1, canvas.clientWidth || window.innerWidth || 1);
-    const height = Math.max(1, canvas.clientHeight || window.innerHeight || 1);
-    const dpr = getClampedDpr();
+    const cssWidth = Math.max(1, canvas.clientWidth || window.innerWidth || 1);
+    const cssHeight = Math.max(1, canvas.clientHeight || window.innerHeight || 1);
+    const scale = getClampedDpr() * RENDER_SCALE;
 
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(width, height, false);
-    renderer.getDrawingBufferSize(uniforms.uResolution.value);
+    let nextWidth = Math.max(1, Math.floor(cssWidth * scale));
+    let nextHeight = Math.max(1, Math.floor(cssHeight * scale));
+
+    // Hard cap internal buffer on ultra-high-resolution screens to stay under GPU budget
+    if (nextWidth > MAX_BUFFER_WIDTH || nextHeight > MAX_BUFFER_HEIGHT) {
+      const clampRatio = Math.min(
+        MAX_BUFFER_WIDTH / nextWidth,
+        MAX_BUFFER_HEIGHT / nextHeight
+      );
+      nextWidth = Math.max(1, Math.floor(nextWidth * clampRatio));
+      nextHeight = Math.max(1, Math.floor(nextHeight * clampRatio));
+    }
+
+    if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+      canvas.width = nextWidth;
+      canvas.height = nextHeight;
+    }
+    bufferWidth = nextWidth;
+    bufferHeight = nextHeight;
+    gl.viewport(0, 0, bufferWidth, bufferHeight);
     renderFrame();
   }
 
@@ -422,7 +416,7 @@ export function initBackdrop(canvas) {
     return (
       Math.abs(targetFire - currentFire) > 0.0005 ||
       Math.abs(targetEstop - currentEstop) > 0.0005 ||
-      currentPointer.lengthSq() > 0.00001
+      currentPointerX * currentPointerX + currentPointerY * currentPointerY > 0.00001
     );
   }
 
@@ -431,11 +425,12 @@ export function initBackdrop(canvas) {
       window.cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    lastDrawMs = 0;
   }
 
   function startLoop() {
     if (disposed || contextLost || document.hidden || rafId) return;
-    lastFrameMs = performance.now();
+    lastDrawMs = 0;
     rafId = window.requestAnimationFrame(tick);
   }
 
@@ -443,13 +438,21 @@ export function initBackdrop(canvas) {
     rafId = 0;
     if (disposed || contextLost || document.hidden) return;
 
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) * 0.001));
-    lastFrameMs = nowMs;
+    // Soft ~45 FPS cap keeps GPU utilization comfortably below budget
+    if (lastDrawMs > 0 && nowMs - lastDrawMs < MIN_FRAME_INTERVAL_MS) {
+      rafId = window.requestAnimationFrame(tick);
+      return;
+    }
 
-    // Frame-rate-independent exponential damping
+    const dt =
+      lastDrawMs > 0
+        ? Math.min(0.06, Math.max(0.001, (nowMs - lastDrawMs) * 0.001))
+        : 0.016;
+    lastDrawMs = nowMs;
+
     const fireRate = targetFire > currentFire ? 4.2 : 2.1;
     const estopRate = targetEstop > currentEstop ? 5.5 : 2.8;
-    const pointerRate = 4.5;
+    const pointerRate = 4.2;
 
     currentFire += (targetFire - currentFire) * (1 - Math.exp(-fireRate * dt));
     currentEstop += (targetEstop - currentEstop) * (1 - Math.exp(-estopRate * dt));
@@ -458,21 +461,25 @@ export function initBackdrop(canvas) {
     if (Math.abs(targetEstop - currentEstop) < 0.0004) currentEstop = targetEstop;
 
     if (reducedMotion) {
-      targetPointer.set(0, 0);
+      targetPointerX = 0;
+      targetPointerY = 0;
     }
+
     const ptrAlpha = 1 - Math.exp(-pointerRate * dt);
-    currentPointer.lerp(targetPointer, ptrAlpha);
-    if (reducedMotion && currentPointer.lengthSq() < 0.00001) {
-      currentPointer.set(0, 0);
+    currentPointerX += (targetPointerX - currentPointerX) * ptrAlpha;
+    currentPointerY += (targetPointerY - currentPointerY) * ptrAlpha;
+
+    if (
+      reducedMotion &&
+      currentPointerX * currentPointerX + currentPointerY * currentPointerY < 0.00001
+    ) {
+      currentPointerX = 0;
+      currentPointerY = 0;
     }
 
     if (!reducedMotion) {
-      uniforms.uTime.value += dt;
+      elapsedSec = (elapsedSec + dt) % TIME_WRAP_SECONDS;
     }
-
-    uniforms.uFireIntensity.value = currentFire;
-    uniforms.uEstop.value = currentEstop;
-    uniforms.uPointer.value.copy(currentPointer);
 
     renderFrame();
 
@@ -485,14 +492,13 @@ export function initBackdrop(canvas) {
     if (disposed || reducedMotion) return;
     const w = window.innerWidth || 1;
     const h = window.innerHeight || 1;
-    targetPointer.set(
-      (event.clientX / w) * 2 - 1,
-      1 - (event.clientY / h) * 2
-    );
+    targetPointerX = (event.clientX / w) * 2 - 1;
+    targetPointerY = 1 - (event.clientY / h) * 2;
   }
 
   function onPointerReset() {
-    targetPointer.set(0, 0);
+    targetPointerX = 0;
+    targetPointerY = 0;
   }
 
   function onResize() {
@@ -513,9 +519,9 @@ export function initBackdrop(canvas) {
   function onReducedMotionChange(event) {
     if (disposed) return;
     reducedMotion = Boolean(event.matches);
-    uniforms.uReducedMotion.value = reducedMotion ? 1 : 0;
     if (reducedMotion) {
-      targetPointer.set(0, 0);
+      targetPointerX = 0;
+      targetPointerY = 0;
       if (!hasPendingTelemetryRamp()) {
         stopLoop();
         renderFrame();
@@ -529,13 +535,22 @@ export function initBackdrop(canvas) {
     event.preventDefault();
     contextLost = true;
     stopLoop();
+    program = null;
+    vertexShader = null;
+    fragmentShader = null;
+    vertexBuffer = null;
+    locations = null;
   }
 
   function onContextRestored() {
     if (disposed) return;
     contextLost = false;
+    if (!initGlResources()) {
+      contextLost = true;
+      return;
+    }
     syncSize();
-    if (!reducedMotion || hasPendingTelemetryRamp()) {
+    if (!document.hidden && (!reducedMotion || hasPendingTelemetryRamp())) {
       startLoop();
     }
   }
@@ -571,9 +586,16 @@ export function initBackdrop(canvas) {
     update(state) {
       if (disposed) return;
       targetFire = state?.navigation?.is_dangerous_fire ? 1 : 0;
-      targetEstop = state?.safety?.manual_stop ? 1 : 0;
+      targetEstop =
+        state?.safety?.manual_stop || state?.navigation?.action === "ESTOP_HALT"
+          ? 1
+          : 0;
 
-      if (!contextLost && !document.hidden && (!reducedMotion || hasPendingTelemetryRamp())) {
+      if (
+        !contextLost &&
+        !document.hidden &&
+        (!reducedMotion || hasPendingTelemetryRamp())
+      ) {
         startLoop();
       }
     },
@@ -604,13 +626,7 @@ export function initBackdrop(canvas) {
         resizeObserver = null;
       }
 
-      try {
-        geometry.dispose();
-        material.dispose();
-        renderer.dispose();
-      } catch {
-        // ignore WebGL teardown errors if context was already lost
-      }
+      destroyGlResources();
     },
   };
 }

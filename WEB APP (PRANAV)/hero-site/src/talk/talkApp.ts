@@ -9,6 +9,7 @@ import {
   PYRO_MODEL_NAME,
   answerPyro,
   hasWebGpuSupport,
+  interruptPyroGeneration,
   isQwenLoaded,
   loadPyroModel,
   type ChatTurn,
@@ -33,15 +34,15 @@ const MAX_HISTORY_TURNS = 24;
 const MAX_INPUT_HEIGHT_PX = 112;
 
 const WELCOME_MESSAGE =
-  "Hi — I’m Pyro. Ask me how my 180° fire-blanket arm works, what triggers above 80% fire confidence, or any kitchen pan-fire safety question.";
+  "Hi — I’m Pyro. Ask me how my passive AEGIS-DRAG floor-dragging fire blanket works with zero actuator motors, what triggers at 50% fire confidence, or any kitchen pan-fire safety question.";
 
 const ARM_TOPIC_RE =
-  /\b(180°|180\s*deg(?:ree)?s?|blanket\s*arm|pivot\s*arm|straight\s*arm|spreader\s*rail|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|80%|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
+  /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|50%|1\.0\s*ft|30\.5\s*cm|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
 
 const PART_QUERY_ALIASES: Readonly<Record<string, string>> = {
   arm: "blanket-arm",
-  "180-arm": "blanket-arm",
-  "cnc-arm": "blanket-arm",
+  "drag-frame": "blanket-arm",
+  "aegis-drag": "blanket-arm",
   blanket: "fire-blanket",
   "fire-blanket": "fire-blanket",
   uno: "arduino-uno-q",
@@ -75,7 +76,7 @@ const MOOD_LABELS: Readonly<Record<PyroTalkMood, string>> = {
   thinking: "Pyro · Thinking",
   speaking: "Pyro · Speaking",
   alert: "Pyro · Safety Alert",
-  "arm-demo": "Pyro · 180° Arm Demo",
+  "arm-demo": "Pyro · AEGIS-DRAG Demo",
 };
 
 const SAFETY_BADGE_LABELS: Readonly<Record<SafetyRule, string>> = {
@@ -497,11 +498,24 @@ function initTalkApp(): void {
     }
   };
 
+  let activeTurnAbort: AbortController | null = null;
+
+  const abortActiveGeneration = (): void => {
+    if (activeTurnAbort) {
+      activeTurnAbort.abort();
+      activeTurnAbort = null;
+    }
+    interruptPyroGeneration();
+  };
+
   const submitQuestion = async (rawQuestion: string): Promise<void> => {
     const question = rawQuestion.trim();
     if (!question || isBusy || !messagesEl) return;
 
     const turnEpoch = conversationEpoch;
+    abortActiveGeneration();
+    const turnAbort = new AbortController();
+    activeTurnAbort = turnAbort;
 
     if (voiceListening) {
       voiceInput?.abort();
@@ -531,7 +545,7 @@ function initTalkApp(): void {
 
     try {
       const snapshot = await fetchLivePyroSnapshot().catch(() => null);
-      if (turnEpoch !== conversationEpoch || stageDisposed) return;
+      if (turnEpoch !== conversationEpoch || turnAbort.signal.aborted || stageDisposed) return;
 
       const briefing = buildKitchenContextBriefing(snapshot);
       let switchedToStreamingMood = false;
@@ -540,7 +554,7 @@ function initTalkApp(): void {
         history,
         briefing,
         (streamedText) => {
-          if (turnEpoch !== conversationEpoch || stageDisposed) return;
+          if (turnEpoch !== conversationEpoch || turnAbort.signal.aborted || stageDisposed) return;
           if (!switchedToStreamingMood && streamedText.trim().length > 0) {
             switchedToStreamingMood = true;
             setMood(prefersArmDemo ? "arm-demo" : "speaking", false);
@@ -549,10 +563,10 @@ function initTalkApp(): void {
           setAssistantBubbleText(assistantBubble, streamedText);
           scrollMessagesToBottom();
         },
-        { useQwen: qwenReady },
+        { useQwen: qwenReady, signal: turnAbort.signal },
       );
 
-      if (turnEpoch !== conversationEpoch || stageDisposed) return;
+      if (turnEpoch !== conversationEpoch || turnAbort.signal.aborted || stageDisposed) return;
 
       assistantBubble.article.classList.remove("is-streaming");
       assistantBubble.article.dataset.engine = answer.engine;
@@ -576,7 +590,7 @@ function initTalkApp(): void {
         speakText(answer.text);
       }
     } catch {
-      if (turnEpoch !== conversationEpoch || stageDisposed) return;
+      if (turnEpoch !== conversationEpoch || turnAbort.signal.aborted || stageDisposed) return;
       assistantBubble.article.classList.remove("is-streaming");
       assistantBubble.engineTag.textContent = "Instant Pyro";
       setAssistantBubbleText(
@@ -586,6 +600,9 @@ function initTalkApp(): void {
       setMood("idle", false);
       scrollMessagesToBottom();
     } finally {
+      if (activeTurnAbort === turnAbort) {
+        activeTurnAbort = null;
+      }
       if (turnEpoch === conversationEpoch && !stageDisposed) {
         setBusyState(false);
       }
@@ -594,6 +611,7 @@ function initTalkApp(): void {
 
   const resetConversation = (): void => {
     conversationEpoch += 1;
+    abortActiveGeneration();
     clearIdleTimer();
     stopSpeaking();
     if (voiceListening) {
@@ -791,19 +809,31 @@ function initTalkApp(): void {
     });
   }
 
-  // Clean up Three.js WebGL context & voice controllers when leaving the page
-  const cleanup = (): void => {
-    if (stageDisposed) return;
-    stageDisposed = true;
+  // Clean up Three.js WebGL context & voice controllers when leaving the page,
+  // while preserving bfcache restores (event.persisted === true).
+  const handlePageHide = (event: PageTransitionEvent): void => {
     clearIdleTimer();
     clearProgressHideTimer();
+    abortActiveGeneration();
     voiceInput?.abort();
     stopSpeaking();
-    stage?.dispose();
-    stage = null;
+    if (!event.persisted) {
+      if (stageDisposed) return;
+      stageDisposed = true;
+      stage?.dispose();
+      stage = null;
+    }
   };
 
-  window.addEventListener("pagehide", cleanup, { once: true });
+  const handlePageShow = (event: PageTransitionEvent): void => {
+    if (event.persisted && !stage) {
+      stageDisposed = false;
+      mountLive3dStage();
+    }
+  };
+
+  window.addEventListener("pagehide", handlePageHide);
+  window.addEventListener("pageshow", handlePageShow);
 }
 
 if (document.readyState === "loading") {

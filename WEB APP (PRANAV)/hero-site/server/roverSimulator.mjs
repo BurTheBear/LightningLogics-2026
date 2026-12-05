@@ -40,7 +40,7 @@ function easeGentleSCurve(t) {
   return u * u * (3 - 2 * u);
 }
 
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
 const AUTO_DEPLOY_HOLD_MS = 1800;
 const DEPLOY_DURATION_MS = 2200;
 const DEPLOY_TICK_MS = 100;
@@ -69,6 +69,23 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
   let running = false;
   let alertSeq = 0;
 
+  function clearAllTimers() {
+    if (tickTimer) {
+      clearInterval(tickTimer);
+      tickTimer = null;
+    }
+    if (frameTimer) {
+      clearInterval(frameTimer);
+      frameTimer = null;
+    }
+    if (deployTimer) {
+      clearInterval(deployTimer);
+      deployTimer = null;
+    }
+    for (const timer of replyTimers) clearTimeout(timer);
+    replyTimers.clear();
+  }
+
   const sim = {
     xOffset: 0,
     standoffCm: 42,
@@ -77,13 +94,12 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     speedLimit: 0.65,
     motorLeftPct: 0,
     motorRightPct: 0,
-    armAngleDeg: 0,
-    targetArmAngleDeg: 0,
     ledBarOn: true,
     manualStop: false,
     fireActive: true,
     fireExtinguished: null,
     blanketLoaded: true,
+    passiveDragReady: true,
     deploying: false,
     deployProgress: 0,
     status: "fire_detected",
@@ -213,16 +229,16 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
           `
           : "";
 
-    const armSwingMarkup =
+    const passiveDragMarkup =
       sim.deployProgress > 0.01 && sim.blanketLoaded
         ? (() => {
             const p = clamp(sim.deployProgress, 0, 1);
-            const armTopY = Math.round(panY - 120 * (1 - p) - 6);
-            const blanketW = Math.round(panRx * (0.7 + 0.58 * p));
-            const blanketH = Math.round(panRy * (0.75 + 0.6 * p));
+            const dragY = Math.round(panY + 46 * (1 - p) - 2);
+            const blanketW = Math.round(panRx * (0.85 + 0.43 * p));
+            const blanketH = Math.round(panRy * (0.85 + 0.5 * p));
             return `
-              <line x1="${cx}" y1="${Math.max(46, armTopY - 46)}" x2="${cx}" y2="${armTopY}" stroke="#d1d5db" stroke-width="5" stroke-linecap="round"/>
-              <ellipse cx="${cx}" cy="${armTopY + 4}" rx="${blanketW}" ry="${blanketH}" fill="${isThermal ? paletteStops[2] : "#d8d3c8"}" stroke="${isThermal ? paletteStops[3] : "#f0ece2"}" stroke-width="2" opacity="0.92"/>
+              <ellipse cx="${cx}" cy="${dragY}" rx="${blanketW}" ry="${blanketH}" fill="${isThermal ? paletteStops[2] : "#d8d3c8"}" stroke="${isThermal ? paletteStops[3] : "#f0ece2"}" stroke-width="2" opacity="0.92"/>
+              <text x="${cx}" y="${dragY + 4}" text-anchor="middle" fill="${isThermal ? "#ffffff" : "#22252b"}" font-family="monospace" font-size="10" font-weight="700">AEGIS-DRAG PASSIVE BLANKET</text>
             `;
           })()
         : "";
@@ -237,7 +253,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     const statusText = sim.manualStop
       ? "E-STOP LATCHED"
       : sim.deploying
-        ? "AUTO DEPLOYING"
+        ? "AEGIS-DRAG ACTIVE"
         : sim.fireActive
           ? "FIRE DETECTED"
           : !sim.blanketLoaded
@@ -284,7 +300,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       <ellipse cx="${cx}" cy="${panY + 4}" rx="${panRx}" ry="${panRy}" fill="${panFill}" stroke="${panRim}" stroke-width="2"/>
       <line x1="${cx + panRx - 4}" y1="${panY + 2}" x2="${cx + panRx + Math.round(68 * scale)}" y2="${panY - Math.round(14 * scale)}" stroke="${panRim}" stroke-width="${Math.max(4, Math.round(6 * scale))}" stroke-linecap="round"/>
       ${flameMarkup}
-      ${armSwingMarkup}
+      ${passiveDragMarkup}
       ${detectionMarkup}
       <rect x="14" y="14" width="218" height="26" rx="5" fill="rgba(5,6,8,0.78)" stroke="rgba(255,255,255,0.12)"/>
       <circle cx="28" cy="27" r="4.5" fill="${statusBadgeColor}"/>
@@ -308,33 +324,33 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
         : sim.visionMode;
 
     if (sim.manualStop) {
-      return `Emergency Stop is latched on the UNO Q hardware interlock. Drive motors, straight arm (${Math.round(sim.armAngleDeg)}°), and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% blanket deployment are frozen (pan reading ${temp}, standoff ${standoff}, vision ${modeDesc}). Clear E-stop to resume monitoring.`;
+      return `Emergency Stop is latched on the UNO Q hardware interlock. All 4WD drive motors and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% AEGIS-DRAG floor-drag smothering are frozen (reading ${temp}, standoff ${standoff}, vision ${modeDesc}). Clear E-stop to resume monitoring.`;
     }
     if (/(see|camera|vision|look|detect|status|report|scan|mode|palette|led)/.test(q)) {
       if (sim.fireActive) {
-        return `On-device UNO Q vision (${modeDesc}, sensitivity ${sim.sensitivity}, LED bar ${sim.ledBarOn ? "on" : "off"}) sees an active small pan flare-up at ${standoff} standoff (${conf} confidence, peak ${temp}, ambient ${amb}, inference ${sim.inferenceMs.toFixed(1)} ms). Blanket is ${sim.blanketLoaded ? `loaded for autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% straight-arm deployment` : "already deployed"}.`;
+        return `On-device UNO Q vision (${modeDesc}, sensitivity ${sim.sensitivity}, LED bar ${sim.ledBarOn ? "on" : "off"}) sees an active small fire at ${standoff} standoff (${conf} confidence, peak ${temp}, ambient ${amb}, inference ${sim.inferenceMs.toFixed(1)} ms). Passive AEGIS-DRAG blanket is ${sim.passiveDragReady ? `ready for autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% 4WD floor-drag smothering` : "already draped over the fire"}.`;
       }
-      return `Camera feed (${modeDesc}) is all clear at ${standoff} standoff (confidence ${conf}, surface ${temp}, ambient ${amb}). ${!sim.blanketLoaded ? "Previous pan fire was autonomously smothered by the 14×14″ fiberglass blanket." : "No active flame detected."}`;
+      return `Camera feed (${modeDesc}) is all clear at ${standoff} standoff (confidence ${conf}, surface ${temp}, ambient ${amb}). ${!sim.blanketLoaded ? "Previous fire was smothered by the 100% passive AEGIS-DRAG floor-dragging fiberglass blanket." : "No active flame detected."}`;
     }
     if (/(temp|heat|hot|thermal|degree|cool)/.test(q)) {
-      return `Radiometric thermal peak is ${temp} against ${amb} kitchen ambient in ${modeDesc} view (${sim.fireActive ? "active pan flame" : "post-smother cooling"}).`;
+      return `Radiometric thermal peak is ${temp} against ${amb} kitchen ambient in ${modeDesc} view (${sim.fireActive ? "active flame" : "post-smother cooling"}).`;
     }
     if (/(standoff|distance|close|far|ultrasonic|hc-sr04)/.test(q)) {
-      return `Front HC-SR04 ultrasonic standoff reads ${standoff} (target safe range 35–60 cm). Lateral pan offset is ${sim.xOffset >= 0 ? "+" : ""}${sim.xOffset.toFixed(1)} cm.`;
+      return `Front HC-SR04 ultrasonic standoff reads ${standoff} (target 1.0 ft / 30.5 cm safety stop). Lateral offset is ${sim.xOffset >= 0 ? "+" : ""}${sim.xOffset.toFixed(1)} cm.`;
     }
-    if (/(battery|power|volt|wifi|signal|health|self.?test|motor|arm|drive)/.test(q)) {
-      return `System self-check nominal: 2× 18650 pack at ${sim.batteryPct}% (${sim.batteryV.toFixed(2)} V), Wi-Fi ${sim.wifiRssi} dBm, straight arm at ${Math.round(sim.armAngleDeg)}°, motors L:${sim.motorLeftPct}% / R:${sim.motorRightPct}%, vision ${modeDesc}, E-stop clear.`;
+    if (/(battery|power|volt|wifi|signal|health|self.?test|motor|drive)/.test(q)) {
+      return `System self-check nominal: 2× 18650 pack at ${sim.batteryPct}% (${sim.batteryV.toFixed(2)} V), Wi-Fi ${sim.wifiRssi} dBm, 4WD motors L:${sim.motorLeftPct}% / R:${sim.motorRightPct}%, AEGIS-DRAG passive blanket ${sim.passiveDragReady ? "ready" : "deployed"} (zero arm motors), vision ${modeDesc}, E-stop clear.`;
     }
-    if (/(deploy|blanket|smother|extinguish)/.test(q)) {
+    if (/(deploy|blanket|smother|extinguish|drag|aegis)/.test(q)) {
       if (!sim.blanketLoaded) {
-        return `The 14×14″ woven fiberglass fire blanket is already deployed over the pan at 180° (current peak ${temp}, status ${sim.status}). Use reload_blanket to reset for the next run.`;
+        return `The 100% passive AEGIS-DRAG 14×14″ woven fiberglass fire blanket is already draped over the fire source (current peak ${temp}, status ${sim.status}). Reset passive drag state for the next run.`;
       }
-      return `Pyro deploys autonomously — no human permission token required. Whenever fire confidence holds above ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}%, the single straight arm automatically rotates 0° → 180° to smother the pan (current confidence ${conf}, peak ${temp}, standoff ${standoff}).`;
+      return `Pyro uses a 100% passive AEGIS-DRAG floor-dragging fire blanket with zero arm motors or servos. Above ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% fire confidence, the 4WD chassis drives cleanly to drag the trailing fiberglass blanket across the fire and smother it (current confidence ${conf}, peak ${temp}, standoff ${standoff}).`;
     }
     if (/(water|spill|clean|extinguisher)/.test(q)) {
-      return `Pyro uses a dry 14×14″ fiberglass blanket for small contained pan fires only — zero water on grease and no spill cleanup. For large or spreading fires, evacuate and use a UL-listed Class K extinguisher.`;
+      return `Pyro uses a dry passive 14×14″ fiberglass floor-dragging blanket (AEGIS-DRAG) for small contained fires only — zero water on grease and no spill cleanup. For large or spreading fires, evacuate and use a UL-listed Class K extinguisher.`;
     }
-    return `UNO Q on-car AI received “${text.slice(0, 80)}”. Live readout (${modeDesc}): ${sim.fireActive ? "active pan fire" : !sim.blanketLoaded ? "smothered" : "all clear"}, confidence ${conf}, peak ${temp} (ambient ${amb}), standoff ${standoff}, arm ${Math.round(sim.armAngleDeg)}°, battery ${sim.batteryPct}% (${sim.batteryV.toFixed(2)} V). Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% protection active.`;
+    return `UNO Q on-car AI received “${text.slice(0, 80)}”. Live readout (${modeDesc}): ${sim.fireActive ? "active fire" : !sim.blanketLoaded ? "smothered" : "all clear"}, confidence ${conf}, peak ${temp} (ambient ${amb}), standoff ${standoff}, AEGIS-DRAG ${sim.passiveDragReady ? "ready" : "deployed"}, battery ${sim.batteryPct}% (${sim.batteryV.toFixed(2)} V). Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% protection active.`;
   }
 
   function sendJson(obj) {
@@ -353,6 +369,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       fireActive: sim.fireActive,
       fireExtinguished: sim.fireExtinguished,
       blanketLoaded: sim.blanketLoaded,
+      passiveDragReady: sim.passiveDragReady,
       deploying: sim.deploying,
       confidence: sim.confidence,
       peakTempC: Math.round(sim.peakTempC * 10) / 10,
@@ -369,7 +386,6 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       wifiRssi: sim.wifiRssi,
       motorLeftPct: sim.motorLeftPct,
       motorRightPct: sim.motorRightPct,
-      armAngleDeg: Math.round(sim.armAngleDeg),
       autoDeployThresholdPct: AUTO_DEPLOY_CONFIDENCE_THRESHOLD,
       detections: sim.fireActive
         ? [
@@ -395,14 +411,14 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     if (!running || !ws || ws.readyState !== WebSocket.OPEN) return;
     sendJson({
       type: "camera_frame",
-      mime: "image/svg+xml",
+      mime: "image/jpeg",
       width: 640,
       height: 360,
       data: renderLiveCameraSvg(),
     });
   }
 
-  function startAutonomousDeploy({ autonomous = true } = {}) {
+  function startPassiveDragSmother({ autonomous = true } = {}) {
     if (!running || sim.manualStop || sim.deploying || !sim.blanketLoaded) {
       return false;
     }
@@ -417,25 +433,23 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
 
     sim.deploying = true;
     sim.confidenceHoldSince = null;
-    sim.throttle = 0;
+    sim.throttle = 0.45;
     sim.steer = 0;
-    sim.motorLeftPct = 0;
-    sim.motorRightPct = 0;
+    sim.motorLeftPct = 35;
+    sim.motorRightPct = 35;
     sim.status = "deploying";
     sim.fireExtinguished = null;
     sim.deployProgress = startProgress;
-    sim.armAngleDeg = Math.round(startProgress * 180);
-    sim.targetArmAngleDeg = 180;
 
     emitAlert({
       level: "deploy",
       code: autonomous ? "autonomous_deploy" : "manual_deploy",
       title: autonomous
-        ? `Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% straight-arm deploy triggered`
-        : "Straight-arm blanket deploy triggered",
+        ? `Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% AEGIS-DRAG pass triggered`
+        : "AEGIS-DRAG passive floor-drag smother triggered",
       detail: autonomous
-        ? `Vision confidence ${sim.confidence.toFixed(1)}% exceeded ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% threshold. Rotating single straight arm 0° → 180° onto pan automatically.`
-        : "Direct blanket deployment command accepted. Rotating single straight arm 0° → 180° onto pan.",
+        ? `Vision confidence ${sim.confidence.toFixed(1)}% exceeded ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% threshold. 4WD chassis dragging passive fiberglass fire blanket across the flame (zero arm motors).`
+        : "Direct passive floor-drag smother command accepted. 4WD chassis dragging AEGIS-DRAG fire blanket across the flame.",
       fireDetected: sim.fireActive,
       confidence: sim.confidence,
       autonomous,
@@ -459,8 +473,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       const finished = elapsedRatio >= 1 || rawProgress >= 0.9995;
       const progress = finished ? 1 : Math.min(0.999, Math.max(sim.deployProgress, Math.round(rawProgress * 1000) / 1000));
       sim.deployProgress = progress;
-      sim.armAngleDeg = Math.round(progress * 180);
-      sim.targetArmAngleDeg = sim.armAngleDeg;
+      sim.standoffCm = Math.round(clamp(42 - progress * 11.5, 30.5, 42) * 10) / 10;
 
       let fireJustExtinguished = false;
       if (progress >= DEPLOY_EXTINGUISH_PROGRESS && sim.fireActive) {
@@ -477,12 +490,15 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
         }
         sim.deploying = false;
         sim.deployProgress = 1;
-        sim.armAngleDeg = 180;
-        sim.targetArmAngleDeg = 180;
+        sim.throttle = 0;
+        sim.steer = 0;
+        sim.motorLeftPct = 0;
+        sim.motorRightPct = 0;
         sim.blanketLoaded = false;
+        sim.passiveDragReady = false;
         sim.fireActive = false;
         sim.fireExtinguished = true;
-        sim.status = "smothered";
+        sim.status = "fire_smothered";
         sim.confidence = computeConfidence();
         emitTelemetry();
         emitCameraFrame();
@@ -490,14 +506,14 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
           level: "clear",
           code: "fire_smothered",
           title: "Fire smothered — All clear",
-          detail: `Single straight arm reached 180° and sealed the 14×14″ fiberglass blanket over the pan. Flame extinguished; confidence dropped to ${sim.confidence.toFixed(1)}%.`,
+          detail: `AEGIS-DRAG passive floor-dragging fiberglass fire blanket sealed across the flame at 30.5 cm (1.0 ft) stop. Confidence dropped to ${sim.confidence.toFixed(1)}%.`,
           fireDetected: false,
           confidence: sim.confidence,
           autonomous,
         });
         sendJson({
           type: "ai_reply",
-          text: `14×14″ fiberglass blanket ${autonomous ? "autonomously " : ""}deployed at 180° over the skillet. Fire smothered — all clear (${sim.confidence.toFixed(1)}% confidence).`,
+          text: `Passive AEGIS-DRAG 14×14″ fiberglass blanket ${autonomous ? "autonomously " : ""}dragged across the fire via 4WD chassis. Fire smothered — all clear (${sim.confidence.toFixed(1)}% confidence).`,
           telemetry: buildTelemetryPayload(),
         });
         return;
@@ -525,7 +541,6 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     sim.steer = 0;
     sim.motorLeftPct = 0;
     sim.motorRightPct = 0;
-    sim.targetArmAngleDeg = sim.armAngleDeg;
     sim.status = "estop_latched";
 
     emitAlert({
@@ -533,8 +548,8 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       code: "estop_engaged",
       title: "Emergency stop engaged",
       detail: wasDeploying
-        ? `${reason}. Deployment frozen mid-swing at ${Math.round(sim.armAngleDeg)}° (${Math.round(sim.deployProgress * 100)}%) and autonomous deployment locked out.`
-        : `${reason}. Motors halted and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% deployment locked out until cleared.`,
+        ? `${reason}. 4WD AEGIS-DRAG smother pass frozen at ${Math.round(sim.deployProgress * 100)}% and autonomous drive locked out.`
+        : `${reason}. All 4WD motors halted and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% smothering locked out until cleared.`,
       fireDetected: sim.fireActive,
       confidence: sim.confidence,
       autonomous: false,
@@ -549,11 +564,13 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       sim.fireActive && sim.blanketLoaded && sim.confidence > AUTO_DEPLOY_CONFIDENCE_THRESHOLD
         ? Date.now()
         : null;
+    const wasSmothered =
+      sim.fireExtinguished === true || !sim.blanketLoaded || !sim.passiveDragReady;
     sim.status = sim.fireActive
       ? "fire_detected"
-      : sim.blanketLoaded
-        ? "all_clear"
-        : "smothered";
+      : wasSmothered
+        ? "fire_smothered"
+        : "all_clear";
 
     emitAlert({
       level: "info",
@@ -610,8 +627,8 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       }
       return;
     }
-    if (cmd === "led_bar") {
-      sim.ledBarOn = Boolean(cmdMsg.enabled);
+    if (cmd === "led_bar" || cmd === "led") {
+      sim.ledBarOn = Boolean(cmdMsg.enabled ?? cmdMsg.on);
       emitTelemetry();
       emitCameraFrame();
       return;
@@ -620,7 +637,11 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       sim.fireExtinguished = Boolean(cmdMsg.extinguished);
       if (sim.fireExtinguished) {
         sim.fireActive = false;
-        sim.status = "smothered";
+        sim.blanketLoaded = false;
+        sim.passiveDragReady = false;
+        sim.deploying = false;
+        sim.deployProgress = 1;
+        sim.status = "fire_smothered";
       } else {
         sim.fireActive = true;
         sim.fireStartedAt = Date.now();
@@ -640,9 +661,9 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       sim.fireActive = true;
       sim.fireExtinguished = null;
       sim.blanketLoaded = true;
+      sim.passiveDragReady = true;
       sim.deployProgress = 0;
-      sim.armAngleDeg = 0;
-      sim.targetArmAngleDeg = 0;
+      sim.standoffCm = 42;
       sim.peakTempC = 482;
       sim.fireStartedAt = Date.now();
       sim.status = sim.manualStop ? "estop_latched" : "fire_detected";
@@ -654,7 +675,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
         level: "fire",
         code: "fire_detected",
         title: "Pan fire detected",
-        detail: `Live pan fire ignited (${sim.confidence.toFixed(1)}% confidence, ${Math.round(sim.peakTempC)}°C). Autonomous straight-arm deployment armed above ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}%.`,
+        detail: `Live pan fire ignited (${sim.confidence.toFixed(1)}% confidence, ${Math.round(sim.peakTempC)}°C). Autonomous AEGIS-DRAG passive smother armed above ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}%.`,
         fireDetected: true,
         confidence: sim.confidence,
         autonomous: true,
@@ -663,7 +684,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       emitCameraFrame();
       return;
     }
-    if (cmd === "reload_blanket") {
+    if (cmd === "reload_blanket" || cmd === "reset_drag") {
       if (deployTimer) {
         clearInterval(deployTimer);
         deployTimer = null;
@@ -672,9 +693,13 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       sim.fireActive = false;
       sim.fireExtinguished = null;
       sim.blanketLoaded = true;
+      sim.passiveDragReady = true;
       sim.deployProgress = 0;
-      sim.armAngleDeg = 0;
-      sim.targetArmAngleDeg = 0;
+      sim.standoffCm = 42;
+      sim.throttle = 0;
+      sim.steer = 0;
+      sim.motorLeftPct = 0;
+      sim.motorRightPct = 0;
       sim.peakTempC = 26.5;
       sim.confidenceHoldSince = null;
       sim.fireAlertEmitted = false;
@@ -683,8 +708,8 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       emitAlert({
         level: "clear",
         code: "all_clear",
-        title: "Blanket reloaded — All clear",
-        detail: "14×14″ fiberglass blanket reloaded and straight arm stowed at 0°. Calm monitoring active.",
+        title: "AEGIS-DRAG reset — All clear",
+        detail: "Passive 14×14″ fiberglass floor-dragging blanket reset and ready. Calm monitoring active.",
         fireDetected: false,
         confidence: sim.confidence,
         autonomous: false,
@@ -695,6 +720,14 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
     }
     if (sim.manualStop) return;
 
+    if (cmd === "stop") {
+      sim.throttle = 0;
+      sim.steer = 0;
+      sim.motorLeftPct = 0;
+      sim.motorRightPct = 0;
+      emitTelemetry();
+      return;
+    }
     if (cmd === "drive") {
       sim.throttle = clamp(cmdMsg.throttle ?? 0, -1, 1, 0);
       sim.steer = clamp(cmdMsg.steer ?? 0, -1, 1, 0);
@@ -707,17 +740,8 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       emitTelemetry();
       return;
     }
-    if (cmd === "arm") {
-      if (sim.deploying) return;
-      const angle = Math.round(clamp(Number(cmdMsg.angleDeg) || 0, 0, 180));
-      sim.armAngleDeg = angle;
-      sim.targetArmAngleDeg = angle;
-      emitTelemetry();
-      emitCameraFrame();
-      return;
-    }
     if (cmd === "deploy_blanket") {
-      startAutonomousDeploy({ autonomous: Boolean(cmdMsg.autonomous) });
+      startPassiveDragSmother({ autonomous: Boolean(cmdMsg.autonomous) });
     }
   }
 
@@ -734,6 +758,14 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
         resolve();
       };
 
+      socket.on("close", () => {
+        running = false;
+        clearAllTimers();
+        if (ws === socket) {
+          ws = null;
+        }
+      });
+
       socket.once("open", () => {
         if (!running) {
           try {
@@ -748,9 +780,9 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
         sim.confidence = computeConfidence();
         sendJson({
           type: "hello",
-          name: "PyroBot 4WD Simulator (UNO Q)",
+          name: "PyroBot 4WD Simulator (UNO Q · AEGIS-DRAG)",
           board: "Qualcomm Arduino UNO Q",
-          firmware: "pyro-sim-2.0",
+          firmware: "pyro-sim-3.0-aegis-drag",
           isSimulator: true,
         });
         emitTelemetry();
@@ -765,7 +797,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
             level: "fire",
             code: "fire_detected",
             title: "Pan fire detected",
-            detail: `Live pan flare-up detected (${sim.confidence.toFixed(1)}% confidence, ${Math.round(sim.peakTempC)}°C). Holding briefly before autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% straight-arm deployment.`,
+            detail: `Live pan flare-up detected (${sim.confidence.toFixed(1)}% confidence, ${Math.round(sim.peakTempC)}°C). Holding briefly before autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% AEGIS-DRAG floor-drag smother.`,
             fireDetected: true,
             confidence: sim.confidence,
             autonomous: true,
@@ -780,10 +812,9 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
             sim.motorLeftPct = Math.round(left * 100);
             sim.motorRightPct = Math.round(right * 100);
             motorLoad = (Math.abs(left) + Math.abs(right)) * 0.5;
-            sim.standoffCm = clamp(sim.standoffCm - sim.throttle * sim.speedLimit * 4.2, 18, 130);
-            sim.xOffset = clamp(sim.xOffset + sim.steer * sim.speedLimit * 2.8, -38, 38);
-            if (!sim.deploying && Math.abs(sim.targetArmAngleDeg - sim.armAngleDeg) > 0.2) {
-              sim.armAngleDeg += (sim.targetArmAngleDeg - sim.armAngleDeg) * 0.35;
+            if (!sim.deploying) {
+              sim.standoffCm = clamp(sim.standoffCm - sim.throttle * sim.speedLimit * 4.2, 18, 130);
+              sim.xOffset = clamp(sim.xOffset + sim.steer * sim.speedLimit * 2.8, -38, 38);
             }
           } else {
             sim.motorLeftPct = 0;
@@ -813,7 +844,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
               level: "fire",
               code: "fire_detected",
               title: "Pan fire detected",
-              detail: `Live pan flare-up detected (${sim.confidence.toFixed(1)}% confidence, ${Math.round(sim.peakTempC)}°C). Holding briefly before autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% straight-arm deployment.`,
+              detail: `Live pan flare-up detected (${sim.confidence.toFixed(1)}% confidence, ${Math.round(sim.peakTempC)}°C). Holding briefly before autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% AEGIS-DRAG floor-drag smother.`,
               fireDetected: true,
               confidence: sim.confidence,
               autonomous: true,
@@ -830,7 +861,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
             if (sim.confidenceHoldSince === null) {
               sim.confidenceHoldSince = Date.now();
             } else if (Date.now() - sim.confidenceHoldSince >= AUTO_DEPLOY_HOLD_MS) {
-              startAutonomousDeploy({ autonomous: true });
+              startPassiveDragSmother({ autonomous: true });
               return;
             }
           } else if (!sim.deploying) {
@@ -866,10 +897,6 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
           if (msg.vision?.mode) sim.visionMode = msg.vision.mode;
           if (msg.vision?.palette) sim.palette = msg.vision.palette;
           if (msg.vision?.sensitivity) sim.sensitivity = msg.vision.sensitivity;
-          if (!sim.deploying && typeof msg.actuators?.armAngleDeg === "number") {
-            sim.armAngleDeg = clamp(msg.actuators.armAngleDeg, 0, 180);
-            sim.targetArmAngleDeg = sim.armAngleDeg;
-          }
           if (typeof msg.actuators?.ledBarOn === "boolean") {
             sim.ledBarOn = msg.actuators.ledBarOn;
           }
@@ -907,14 +934,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
 
   async function stop() {
     running = false;
-    if (tickTimer) clearInterval(tickTimer);
-    if (frameTimer) clearInterval(frameTimer);
-    if (deployTimer) clearInterval(deployTimer);
-    for (const timer of replyTimers) clearTimeout(timer);
-    replyTimers.clear();
-    tickTimer = null;
-    frameTimer = null;
-    deployTimer = null;
+    clearAllTimers();
 
     const socket = ws;
     ws = null;

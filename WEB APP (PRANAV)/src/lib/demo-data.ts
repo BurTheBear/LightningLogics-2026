@@ -30,7 +30,7 @@ export const robot = {
   model: "PyroBot P1",
   state: "Patrolling",
   battery: 82,
-  blanket: "Loaded", // fire blanket on the arm
+  blanket: "AEGIS-DRAG Passive", // 100% passive floor-dragging fire blanket (zero arm motors)
   position: { x: 47, y: 30 },
   lastSeen: "just now",
 };

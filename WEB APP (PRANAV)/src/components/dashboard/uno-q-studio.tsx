@@ -6,8 +6,8 @@ import Lenis from "lenis";
 import {
   Cpu,
   OctagonX,
-  Flame,
-  RotateCcw,
+  Pause,
+  ShieldCheck,
   RefreshCw,
   ExternalLink,
   Camera,
@@ -16,6 +16,7 @@ import {
   Wifi,
   WifiOff,
   Trash2,
+  X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ import {
   discoverUnoQUrl,
   getDefaultUnoQUrl,
   getSavedUnoQUrl,
+  isValidUnoQSnapshot,
   saveUnoQUrl,
   subscribeUnoQUrl,
   syncUnoQDefaultTunnelOnce,
@@ -75,7 +77,7 @@ type UnoQStatus = {
   fps: number;
   battery?: UnoQBatteryStatus | null;
   triangulation?: UnoQTriangulation | null;
-  inference_ms: { fire: number; obstacle: number; verifier?: number };
+  inference_ms?: { fire?: number; obstacle?: number; verifier?: number };
   fire_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
   obstacle_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
   verifier_model?: { name: string; backend: string; imgsz: number } | null;
@@ -88,16 +90,13 @@ type UnoQStatus = {
     zone: string;
     speed_limit: number;
     motors_armed: boolean;
-    auto_deploy_enabled: boolean;
     auto_patrol?: boolean;
   };
   safety: {
     manual_stop: boolean;
-    blanket_loaded: boolean;
-    deploying: boolean;
-    arm_angle_deg: number;
     stm32_bridge_connected: boolean;
     stm32_last_error: string | null;
+    blanket_mode?: string;
   };
   fire_detections: Detection[];
   obstacle_detections: Detection[];
@@ -117,7 +116,6 @@ type UnoQStatus = {
     person_clear: boolean;
     obstacle_blocking: boolean;
     ready_to_deploy: boolean;
-    arm_angle_deg: number;
     is_dangerous_fire: boolean;
     confidence: number;
     timestamp: string;
@@ -157,7 +155,7 @@ export function UnoQStudio() {
   const [twinPreset, setTwinPreset] = useState<TwinCameraPreset>("hero");
   const [streamNonce, setStreamNonce] = useState(0);
   const [busyAction, setBusyAction] = useState(false);
-  const [confirmDeploy, setConfirmDeploy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [batteryMsg, setBatteryMsg] = useState<string | null>(null);
 
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
@@ -212,6 +210,28 @@ export function UnoQStudio() {
 
     let lenis: Lenis | null = null;
     let rafId = 0;
+    let hidden = document.hidden;
+    let lastTickMs = 0;
+    const MIN_FRAME_MS = 22;
+
+    const tick = (t: number) => {
+      if (hidden) return;
+      rafId = window.requestAnimationFrame(tick);
+      if (lastTickMs !== 0 && t - lastTickMs < MIN_FRAME_MS) return;
+      lastTickMs = t;
+      lenis?.raf(t);
+    };
+    const onVisibility = () => {
+      hidden = document.hidden;
+      if (hidden) {
+        if (rafId) window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (lenis && !rafId) {
+        lastTickMs = 0;
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
     try {
       lenis = new Lenis({
         wrapper,
@@ -219,18 +239,41 @@ export function UnoQStudio() {
         smoothWheel: true,
         lerp: 0.12,
       });
-      const tick = (t: number) => {
-        lenis?.raf(t);
+      document.addEventListener("visibilitychange", onVisibility);
+      if (!hidden) {
         rafId = window.requestAnimationFrame(tick);
-      };
-      rafId = window.requestAnimationFrame(tick);
+      }
     } catch {
       // fallback to native scroll
     }
 
+    // Subtle Apple Liquid Glass pointer specular reflection across [data-specular] cards
+    let specRaf = 0;
+    let lastPointer: PointerEvent | null = null;
+    const updateSpecular = () => {
+      specRaf = 0;
+      const e = lastPointer;
+      if (!e) return;
+      const card = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-specular]");
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+      const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+      card.style.setProperty("--mx", `${x.toFixed(1)}%`);
+      card.style.setProperty("--my", `${y.toFixed(1)}%`);
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      lastPointer = e;
+      if (!specRaf) specRaf = window.requestAnimationFrame(updateSpecular);
+    };
+    wrapper.addEventListener("pointermove", onPointerMove, { passive: true });
+
     return () => {
       ctx.revert();
+      document.removeEventListener("visibilitychange", onVisibility);
+      wrapper.removeEventListener("pointermove", onPointerMove);
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (specRaf) window.cancelAnimationFrame(specRaf);
       lenis?.destroy();
     };
   }, []);
@@ -244,7 +287,11 @@ export function UnoQStudio() {
       const res = await fetch(`${targetUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
       window.clearTimeout(tid);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as UnoQStatus;
+      const raw: unknown = await res.json().catch(() => null);
+      if (!isValidUnoQSnapshot(raw)) {
+        throw new Error("Invalid UNO Q status payload");
+      }
+      const data = raw as unknown as UnoQStatus;
       if (!mountedRef.current || baseUrlRef.current !== targetUrl) return;
       setStatus(data);
       setOnline(true);
@@ -296,7 +343,7 @@ export function UnoQStudio() {
     if (!ctx) return;
 
     const drawHud = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const w = canvas.clientWidth || 640;
       const h = canvas.clientHeight || 360;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -356,10 +403,10 @@ export function UnoQStudio() {
         ctx.fillText(label, labelX + 6, labelY + 13);
       };
 
-      for (const ob of status.obstacle_detections || []) {
+      for (const ob of Array.isArray(status.obstacle_detections) ? status.obstacle_detections : []) {
         drawBox(ob, ob.label === "person" ? "#F59E0B" : "#0297DE");
       }
-      for (const fd of status.fire_detections || []) {
+      for (const fd of Array.isArray(status.fire_detections) ? status.fire_detections : []) {
         drawBox(fd, fd.label === "dangerous_fire" ? "#FC734D" : fd.label === "safe_candle_or_flame" ? "#2ECC71" : "#94A3B8");
       }
     };
@@ -371,28 +418,59 @@ export function UnoQStudio() {
     return () => ro.disconnect();
   }, [status, hudMode, online]);
 
+  useEffect(() => {
+    if (!actionError) return;
+    const id = window.setTimeout(() => setActionError(null), 6500);
+    return () => window.clearTimeout(id);
+  }, [actionError]);
+
   async function postApi(path: string, payload?: Record<string, unknown>) {
-    setBusyAction(true);
+    const isEstop = path === "/api/estop";
+    if (!isEstop) setBusyAction(true);
+    setActionError(null);
     const ctrl = new AbortController();
     const tid = window.setTimeout(() => ctrl.abort(), 4000);
     try {
-      await fetch(`${baseUrl}${path}`, {
+      const res = await fetch(`${baseUrl}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload ?? {}),
         signal: ctrl.signal,
       });
       window.clearTimeout(tid);
+      const data = (await res.json().catch(() => null)) as { ok?: unknown; detail?: unknown; error?: unknown } | null;
+      if (!res.ok) {
+        const msg =
+          (typeof data?.detail === "string" && data.detail) ||
+          (typeof data?.error === "string" && data.error) ||
+          `HTTP ${res.status} (${path})`;
+        if (mountedRef.current) setActionError(msg);
+      } else if (data && data.ok === false) {
+        const msg =
+          (typeof data.detail === "string" && data.detail) ||
+          (typeof data.error === "string" && data.error) ||
+          `Command rejected (${path})`;
+        if (mountedRef.current) setActionError(msg);
+      }
       await fetchStatus();
     } catch {
       window.clearTimeout(tid);
+      if (mountedRef.current) {
+        setActionError(
+          isEstop
+            ? "Could not reach Arduino UNO Q for E-STOP — press the physical red E-STOP switch on the robot immediately."
+            : `Network error calling ${path} — Arduino UNO Q unreachable.`,
+        );
+      }
     } finally {
-      if (mountedRef.current) setBusyAction(false);
+      if (!isEstop && mountedRef.current) setBusyAction(false);
     }
   }
 
   function handleConnect() {
     const clean = saveUnoQUrl(normalizeBaseUrl(urlInput));
+    baseUrlRef.current = clean;
+    setActionError(null);
     setUrlInput(clean);
     setBaseUrl(clean);
     setStreamNonce((n) => n + 1);
@@ -406,11 +484,10 @@ export function UnoQStudio() {
   const verifierMs = status?.inference_ms?.verifier ?? ver?.inference_ms ?? null;
   const firePresentPct = ver ? Math.round(ver.fire_present_prob * 100) : null;
   const dangerPct = ver ? Math.round(ver.is_dangerous_prob * 100) : null;
-  const fireDets = status?.fire_detections ?? [];
-  const obsDets = status?.obstacle_detections ?? [];
+  const fireDets = Array.isArray(status?.fire_detections) ? status.fire_detections : [];
+  const obsDets = Array.isArray(status?.obstacle_detections) ? status.obstacle_detections : [];
   const lPct = nav?.motor_left_pct ?? 0;
   const rPct = nav?.motor_right_pct ?? 0;
-  const armDeg = Math.round(safety?.arm_angle_deg ?? nav?.arm_angle_deg ?? 0);
 
   // Merge live UNO Q on-chip models with the 3 pre-installed Atharv ONNX models
   const availableByName = new Map((status?.available_models ?? []).map((m) => [m.name, m]));
@@ -489,65 +566,146 @@ export function UnoQStudio() {
   }
 
   return (
-    <div ref={scrollWrapRef} className="h-full overflow-y-auto bg-app">
+    <div ref={scrollWrapRef} className="h-full overflow-y-auto bg-transparent">
       <div className="mx-auto flex max-w-[1380px] flex-col gap-5 p-5 md:p-6">
-        {/* UNO Q Connection Header Bar — iOS FlameBackdrop + Liquid Glass pills */}
-        <section className="unoq-reveal ios-flame-hero flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-white/[0.12] bg-surface p-5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span
-              className={cn(
-                "ios-hero-badge",
-                online ? "border-brand/55" : "border-white/[0.15]",
-              )}
-            >
-              {online ? <Wifi className="size-3.5 text-brand" /> : <WifiOff className="size-3.5 text-ink-3" />}
-              {online ? "Arduino UNO Q Online" : "UNO Q Offline"}
-            </span>
-            <span className="ios-hero-badge text-[12px] text-ink-2">
-              <Camera className="size-3.5 text-brand" />
-              {status?.camera_source || "Waiting for UNO Q USB camera"}
-            </span>
-            <span className="ios-hero-badge text-[12px] text-ink-2">
-              <Cpu className="size-3.5 text-brand" />
-              STM32 Bridge: {safety?.stm32_bridge_connected ? `Connected (arm ${safety.arm_angle_deg}°)` : "Standby"}
-            </span>
+        {/* Compact Apple Liquid Glass Hardware Identity Banner with Blended Blender Macro Render */}
+        <section
+          data-specular
+          className="unoq-reveal apple-glass-hero relative px-5 py-4 md:px-6 md:py-4.5"
+        >
+          {/* Right-side Blender UNO Q hardware macro render smoothly masked into obsidian glass */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 hidden w-[44%] max-w-[520px] select-none overflow-hidden sm:block"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/renders/pyro-closeup-unoq.png"
+              alt=""
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+              }}
+              className="h-full w-full object-cover object-center opacity-75 mix-blend-lighten"
+              style={{
+                maskImage:
+                  "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.42) 28%, rgba(0,0,0,0.92) 72%, rgba(0,0,0,0.68) 100%)",
+                WebkitMaskImage:
+                  "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.42) 28%, rgba(0,0,0,0.92) 72%, rgba(0,0,0,0.68) 100%)",
+              }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0a0e12]/90 via-[#0a0e12]/35 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0a0e12]/70 via-transparent to-transparent" />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleConnect()}
-              aria-label="Arduino UNO Q URL"
-              placeholder="http://127.0.0.1:7000"
-              className="h-9 w-56 rounded-lg border border-line bg-fill px-3 font-mono text-[12px] text-ink focus:border-brand focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleConnect}
-              className="ios-cta-primary h-9 px-4 text-[12.5px]"
-            >
-              Connect
-            </button>
-            <a
-              href={`${baseUrl}/`}
-              target="_blank"
-              rel="noreferrer"
-              className="press obsidian-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-medium text-ink"
-            >
-              Full WebGL Studio <ExternalLink className="size-3.5" />
-            </a>
+          <div className="relative z-10 flex flex-col gap-3">
+            {/* Top Row: Compact Hardware Identity + URL Connect Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-brand">
+                    Qualcomm QRB2210 · STM32U585 · Edge AI
+                  </span>
+                  <span className="hidden h-3 w-px bg-white/[0.14] sm:inline-block" aria-hidden />
+                  <span className="font-mono text-[10.5px] text-ink-2 tabular">
+                    {(status?.fps ?? 0).toFixed(1)} FPS · {status?.frame_count ?? 0} frames
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-2.5">
+                  <h1 className="font-display text-[19px] font-extrabold tracking-tight text-ink md:text-[21px]">
+                    Arduino UNO Q Studio
+                  </h1>
+                  <span
+                    className={cn(
+                      "ios-hero-badge py-1 text-[12px]",
+                      online ? "border-brand/55" : "border-white/[0.15]",
+                    )}
+                  >
+                    {online ? <Wifi className="size-3.5 text-brand" /> : <WifiOff className="size-3.5 text-ink-3" />}
+                    {online ? "Arduino UNO Q Online" : "UNO Q Offline"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.10] bg-[#0a0e12]/60 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl">
+                <input
+                  type="text"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleConnect()}
+                  aria-label="Arduino UNO Q URL"
+                  placeholder="http://127.0.0.1:7000"
+                  className="h-9 w-52 rounded-xl border border-white/[0.12] bg-[#02070a]/75 px-3 font-mono text-[12px] text-ink placeholder:text-ink-3 focus:border-brand focus:outline-none sm:w-56"
+                />
+                <button
+                  type="button"
+                  onClick={handleConnect}
+                  className="ios-cta-primary h-9 px-4 text-[12.5px]"
+                >
+                  Connect
+                </button>
+                <a
+                  href={`${baseUrl}/`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="press obsidian-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-medium text-ink"
+                >
+                  Full WebGL Studio <ExternalLink className="size-3.5" />
+                </a>
+              </div>
+            </div>
+
+            {/* Bottom Row: Hardware Sensors + AEGIS-DRAG + On-Chip Model Status Pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="ios-hero-badge py-1 text-[11.5px] text-ink-2">
+                <Camera className="size-3.5 text-brand" />
+                {status?.camera_source || "Waiting for UNO Q USB camera"}
+              </span>
+              <span className="ios-hero-badge py-1 text-[11.5px] text-ink-2">
+                <Cpu className="size-3.5 text-brand" />
+                STM32 4WD Bridge: {safety?.stm32_bridge_connected ? "Connected" : "Standby"}
+              </span>
+              <span className="ios-hero-badge border-ember/35 py-1 text-[11.5px] text-ink">
+                <ShieldCheck className="size-3.5 text-ember" />
+                AEGIS-DRAG Passive Fire Blanket · Zero Arm Motors
+              </span>
+              <span className="ios-hero-badge py-1 font-mono text-[11px] text-ink-2">
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    !status?.fire_model ? "bg-ink-3" : nav?.is_dangerous_fire ? "bg-ember" : "bg-brand",
+                  )}
+                />
+                Fire {status?.fire_model ? `${status.inference_ms?.fire ?? 0}ms` : "Standby"}
+              </span>
+              <span className="ios-hero-badge py-1 font-mono text-[11px] text-ink-2">
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    !status?.obstacle_model ? "bg-ink-3" : nav?.obstacle_blocking ? "bg-ember" : "bg-brand",
+                  )}
+                />
+                Obs {status?.obstacle_model ? `${status.inference_ms?.obstacle ?? 0}ms` : "Standby"}
+              </span>
+              <span className="ios-hero-badge py-1 font-mono text-[11px] text-ink-2">
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    !verifierName ? "bg-ink-3" : (ver?.is_dangerous_prob ?? 0) >= 0.5 ? "bg-ember" : "bg-brand",
+                  )}
+                />
+                v5 {verifierName && verifierMs != null ? `${verifierMs}ms` : "Standby"}
+              </span>
+            </div>
           </div>
         </section>
 
         {/* Primary Grid: Live UNO Q RGB Camera + Robot Movement Guidance */}
         <section className="unoq-reveal grid gap-5 lg:grid-cols-[1.45fr_1fr]">
-          <div className="flex flex-col gap-3 rounded-[22px] border border-line bg-surface p-5">
+          <div data-specular className="apple-glass-card flex flex-col gap-3.5 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <h2 className="text-[15px] font-semibold text-ink">Arduino UNO Q Live Camera</h2>
-                <div className="inline-flex rounded-full border border-line bg-fill p-0.5 text-[11px] font-semibold">
+                <h2 className="text-[15px] font-semibold tracking-tight text-ink">Arduino UNO Q Live Camera</h2>
+                <div className="inline-flex rounded-full border border-white/[0.12] bg-[#02070a]/65 p-0.5 text-[11px] font-semibold backdrop-blur-md">
                   <button
                     type="button"
                     onClick={() => setHudMode("optical")}
@@ -570,12 +728,12 @@ export function UnoQStudio() {
                   </button>
                 </div>
               </div>
-              <span className="font-mono text-[12px] text-ink-2">
+              <span className="font-mono text-[12px] text-ink-2 tabular">
                 {(status?.fps ?? 0).toFixed(1)} FPS ·{" "}
                 {status?.fire_model || status?.obstacle_model || verifierName
                   ? [
-                      status?.fire_model ? `Fire ${status.inference_ms.fire} ms` : null,
-                      status?.obstacle_model ? `Obs ${status.inference_ms.obstacle} ms` : null,
+                      status?.fire_model ? `Fire ${status.inference_ms?.fire ?? 0} ms` : null,
+                      status?.obstacle_model ? `Obs ${status.inference_ms?.obstacle ?? 0} ms` : null,
                       verifierName && verifierMs != null ? `v5 ${verifierMs} ms` : null,
                     ]
                       .filter(Boolean)
@@ -584,13 +742,13 @@ export function UnoQStudio() {
               </span>
             </div>
 
-            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-black">
+            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.12] bg-black shadow-[0_18px_42px_-24px_rgba(0,0,0,0.95)]">
               {online ? (
                 <>
                   <ZeroLagCamera baseUrl={baseUrl} streamNonce={streamNonce} objectFit="contain" />
                   <canvas ref={hudCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
                   {hudMode === "optical" && ver && (
-                    <div className="pointer-events-none absolute bottom-3 left-3 max-w-[85%] rounded-lg border border-brand/60 bg-app/85 px-3 py-1.5 backdrop-blur-md">
+                    <div className="pointer-events-none absolute bottom-3 left-3 max-w-[85%] rounded-xl border border-brand/55 bg-[#02070a]/80 px-3 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl">
                       <div className="font-mono text-[11px] font-bold text-ink">
                         ATHARV V5 VERIFIER: {ver.scene_class.toUpperCase()} · LEVEL {ver.fire_level.toUpperCase()} · DANGER {dangerPct}%
                       </div>
@@ -611,7 +769,7 @@ export function UnoQStudio() {
 
             {/* Active Atharv On-Chip Models */}
             <div className="grid gap-2.5 sm:grid-cols-3">
-              <div className="rounded-xl border border-line bg-fill p-3">
+              <div className="apple-metric-tile p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Fire Detector</span>
                   <span
@@ -626,12 +784,12 @@ export function UnoQStudio() {
                 </p>
                 <p className="mt-0.5 font-mono text-[11px] text-ink-2">
                   {status?.fire_model
-                    ? `${status.fire_model.imgsz}px · ${status.inference_ms.fire} ms`
+                    ? `${status.fire_model.imgsz}px · ${status.inference_ms?.fire ?? 0} ms`
                     : "Awaiting fire .onnx"}
                 </p>
               </div>
 
-              <div className="rounded-xl border border-line bg-fill p-3">
+              <div className="apple-metric-tile p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Obstacle / Human</span>
                   <span
@@ -646,12 +804,12 @@ export function UnoQStudio() {
                 </p>
                 <p className="mt-0.5 font-mono text-[11px] text-ink-2">
                   {status?.obstacle_model
-                    ? `${status.obstacle_model.imgsz}px · ${status.inference_ms.obstacle} ms`
+                    ? `${status.obstacle_model.imgsz}px · ${status.inference_ms?.obstacle ?? 0} ms`
                     : "Awaiting obstacle .onnx"}
                 </p>
               </div>
 
-              <div className="rounded-xl border border-line bg-fill p-3">
+              <div className="apple-metric-tile p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">v5 Scene Verifier</span>
                   <span
@@ -673,25 +831,25 @@ export function UnoQStudio() {
             </div>
 
             {/* Live Atharv v5 Scene Verifier Telemetry */}
-            <div className="rounded-xl border border-line bg-fill p-3.5">
+            <div className="apple-metric-tile p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11.5px] font-semibold uppercase tracking-wider text-ink-2">
                   Atharv v5 Scene Verifier Metrics
                 </span>
-                <span className="font-mono text-[11.5px] text-ink-2">
+                <span className="font-mono text-[11.5px] text-ink-2 tabular">
                   {ver ? `${ver.inference_ms} ms` : online ? "Awaiting frame" : "Offline"}
                 </span>
               </div>
 
               <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                <div className="rounded-xl border border-white/[0.08] bg-[#02070a]/65 px-2.5 py-2">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Scene Class</span>
                   <p className="mt-0.5 truncate font-mono text-[13px] font-semibold text-ink">
                     {ver ? ver.scene_class : "—"}
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                <div className="rounded-xl border border-white/[0.08] bg-[#02070a]/65 px-2.5 py-2">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Fire Level</span>
                   <p
                     className={cn(
@@ -703,12 +861,12 @@ export function UnoQStudio() {
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                <div className="rounded-xl border border-white/[0.08] bg-[#02070a]/65 px-2.5 py-2">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Fire Present</span>
-                  <p className="mt-0.5 font-mono text-[13px] font-bold text-ink">
+                  <p className="mt-0.5 font-mono text-[13px] font-bold text-ink tabular">
                     {firePresentPct != null ? `${firePresentPct}%` : "—"}
                   </p>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-fill">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
                     <div
                       className="h-full w-full origin-left bg-brand transition-transform duration-150"
                       style={{ transform: `scaleX(${ver ? Math.min(1, Math.max(0, ver.fire_present_prob)) : 0})` }}
@@ -716,17 +874,17 @@ export function UnoQStudio() {
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                <div className="rounded-xl border border-white/[0.08] bg-[#02070a]/65 px-2.5 py-2">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Dangerous Prob</span>
                   <p
                     className={cn(
-                      "mt-0.5 font-mono text-[13px] font-bold",
+                      "mt-0.5 font-mono text-[13px] font-bold tabular",
                       ver && ver.is_dangerous_prob >= 0.5 ? "text-ember" : "text-ink",
                     )}
                   >
                     {dangerPct != null ? `${dangerPct}%` : "—"}
                   </p>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-fill">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
                     <div
                       className={cn(
                         "h-full w-full origin-left transition-transform duration-150",
@@ -737,9 +895,9 @@ export function UnoQStudio() {
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-line bg-app px-2.5 py-2">
+                <div className="rounded-xl border border-white/[0.08] bg-[#02070a]/65 px-2.5 py-2">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Inference</span>
-                  <p className="mt-0.5 font-mono text-[13px] font-bold text-ink">
+                  <p className="mt-0.5 font-mono text-[13px] font-bold text-ink tabular">
                     {ver ? `${ver.inference_ms} ms` : "—"}
                   </p>
                 </div>
@@ -747,7 +905,7 @@ export function UnoQStudio() {
             </div>
 
             {/* Live Fire & Obstacle Detection Tags */}
-            <div className="flex flex-col gap-2 rounded-xl border border-line bg-fill p-3">
+            <div className="apple-metric-tile flex flex-col gap-2 p-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-ink-2">Fire Tags:</span>
                 {fireDets.length > 0 ? (
@@ -767,7 +925,7 @@ export function UnoQStudio() {
                     </span>
                   ))
                 ) : (
-                  <span className="inline-flex items-center rounded-full border border-line bg-app px-2.5 py-0.5 font-mono text-[11.5px] text-ink-2">
+                  <span className="inline-flex items-center rounded-full border border-white/[0.10] bg-[#02070a]/60 px-2.5 py-0.5 font-mono text-[11.5px] text-ink-2">
                     No fire detections
                   </span>
                 )}
@@ -792,7 +950,7 @@ export function UnoQStudio() {
                     </span>
                   ))
                 ) : (
-                  <span className="inline-flex items-center rounded-full border border-line bg-app px-2.5 py-0.5 font-mono text-[11.5px] text-ink-2">
+                  <span className="inline-flex items-center rounded-full border border-white/[0.10] bg-[#02070a]/60 px-2.5 py-0.5 font-mono text-[11.5px] text-ink-2">
                     Path clear (no humans or obstacles)
                   </span>
                 )}
@@ -802,25 +960,26 @@ export function UnoQStudio() {
 
           {/* Robot Movement Guidance & Safety Controls */}
           <div
+            data-specular
             className={cn(
-              "flex flex-col justify-between gap-4 rounded-[22px] border bg-surface p-5",
+              "apple-glass-card flex flex-col justify-between gap-4 p-5",
               safety?.manual_stop
-                ? "border-estop"
+                ? "!border-estop/80 shadow-[0_0_0_1px_rgba(229,72,77,0.34),0_24px_56px_-28px_rgba(229,72,77,0.34)]"
                 : nav?.is_dangerous_fire
-                  ? "border-ember"
-                  : "border-line",
+                  ? "!border-ember/75 shadow-[0_0_0_1px_rgba(252,115,77,0.30),0_24px_56px_-28px_rgba(252,115,77,0.30)]"
+                  : "",
             )}
           >
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-semibold text-ink">Where to Move PyroBot</h2>
-                <span className="rounded-md border border-line bg-fill px-2.5 py-1 font-mono text-[11px] font-bold text-brand">
+                <h2 className="text-[15px] font-semibold tracking-tight text-ink">Where to Move PyroBot</h2>
+                <span className="obsidian-pill rounded-full px-2.5 py-1 font-mono text-[11px] font-bold text-brand">
                   {nav?.action || "OFFLINE"}
                 </span>
               </div>
 
-              <div className="flex items-center gap-3.5 rounded-xl border border-line bg-fill p-3.5">
-                <div className="grid size-14 shrink-0 place-items-center rounded-xl border border-line bg-app text-[28px] font-bold text-brand">
+              <div className="apple-metric-tile flex items-center gap-3.5 p-3.5">
+                <div className="grid size-14 shrink-0 place-items-center rounded-xl border border-white/[0.10] bg-[#02070a]/75 text-[28px] font-bold text-brand shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                   {nav?.arrow || "•"}
                 </div>
                 <div className="min-w-0">
@@ -828,45 +987,45 @@ export function UnoQStudio() {
                     {nav?.direction_text || "Connect to the Arduino UNO Q to receive live movement guidance."}
                   </p>
                   <p className="mt-1 font-mono text-[11.5px] text-ink-2">
-                    Target: 1.0 ft (30.5 cm) · Blanket: {safety?.blanket_loaded ? "Loaded (0°)" : "Deployed (180°)"}
+                    Standoff: 1.0 ft (30.5 cm) · AEGIS-DRAG Passive Blanket · Zero Arm Motors
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div className="rounded-xl border border-line bg-fill p-2.5">
+                <div className="apple-metric-tile p-2.5">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Left Wheels</span>
-                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink">
+                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink tabular">
                     {lPct > 0 ? `+${lPct}%` : `${lPct}%`}
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-app">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#02070a]/75">
                     <div
                       className="h-full w-full origin-left bg-brand transition-transform duration-150"
                       style={{ transform: `scaleX(${Math.min(1, Math.abs(lPct) / 100)})` }}
                     />
                   </div>
                 </div>
-                <div className="rounded-xl border border-line bg-fill p-2.5">
+                <div className="apple-metric-tile p-2.5">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Right Wheels</span>
-                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink">
+                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink tabular">
                     {rPct > 0 ? `+${rPct}%` : `${rPct}%`}
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-app">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#02070a]/75">
                     <div
                       className="h-full w-full origin-left bg-brand transition-transform duration-150"
                       style={{ transform: `scaleX(${Math.min(1, Math.abs(rPct) / 100)})` }}
                     />
                   </div>
                 </div>
-                <div className="rounded-xl border border-line bg-fill p-2.5">
+                <div className="apple-metric-tile p-2.5">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Standoff</span>
-                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink">
+                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink tabular">
                     {nav?.standoff_cm != null ? `~${Math.round(nav.standoff_cm)} cm` : "—"}
                   </div>
                 </div>
-                <div className="rounded-xl border border-line bg-fill p-2.5">
+                <div className="apple-metric-tile p-2.5">
                   <span className="text-[10.5px] uppercase tracking-wider text-ink-2">Bearing</span>
-                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink">
+                  <div className="mt-0.5 font-mono text-[15px] font-bold text-ink tabular">
                     {nav?.bearing_deg ? `${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°` : "0°"}
                   </div>
                 </div>
@@ -881,7 +1040,7 @@ export function UnoQStudio() {
               />
 
               {/* Battery Power Check + 3D Triangulation Zero Pose */}
-              <div className="flex flex-col gap-2 rounded-xl border border-line bg-fill p-3">
+              <div className="apple-metric-tile flex flex-col gap-2 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Battery Power</span>
@@ -919,12 +1078,12 @@ export function UnoQStudio() {
                         if (mountedRef.current) setBatteryMsg("Could not reach battery sensor");
                       }
                     }}
-                    className="shrink-0 rounded-lg border border-line bg-app px-2.5 py-1.5 text-[11.5px] font-semibold text-ink hover:bg-surface disabled:opacity-45"
+                    className="press obsidian-pill shrink-0 rounded-full px-3 py-1.5 text-[11.5px] font-semibold text-ink disabled:opacity-45"
                   >
                     Check Battery
                   </button>
                 </div>
-                <div className="mt-1 flex items-center justify-between gap-2 border-t border-line pt-2">
+                <div className="mt-1 flex items-center justify-between gap-2 border-t border-white/[0.08] pt-2">
                   <div className="min-w-0">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">
                       3D Triangulation · {status?.triangulation?.external_camera?.connected ? "Dual Cam" : "Car Cam"}
@@ -939,7 +1098,7 @@ export function UnoQStudio() {
                     type="button"
                     disabled={!online || busyAction}
                     onClick={() => postApi("/api/triangulation/reset_pose", { x_m: 0, y_m: 0, heading_deg: 0 })}
-                    className="shrink-0 rounded-lg border border-line bg-app px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface disabled:opacity-45"
+                    className="press obsidian-pill shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold text-ink disabled:opacity-45"
                   >
                     Zero Pose
                   </button>
@@ -954,16 +1113,7 @@ export function UnoQStudio() {
                     disabled={!online || busyAction}
                     onChange={(e) => postApi("/api/config", { motors_armed: e.target.checked })}
                   />
-                  <span>Send autonomous drive commands to STM32 motors</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(cfg?.auto_deploy_enabled)}
-                    disabled={!online || busyAction}
-                    onChange={(e) => postApi("/api/config", { auto_deploy_enabled: e.target.checked })}
-                  />
-                  <span>Autonomous 180° fire-blanket deploy when centered (&ge;50%)</span>
+                  <span>Send autonomous drive commands to STM32 4WD motors (&ge;50% fire lock)</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -975,9 +1125,40 @@ export function UnoQStudio() {
                   <span>AI Autonomous Patrol &amp; Obstacle Avoidance (&le;50% speed)</span>
                 </label>
               </div>
+
+              <div className="apple-metric-tile !border-ember/30 bg-ember-soft/45 px-3.5 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wider text-ember">
+                    <ShieldCheck className="size-3.5" /> AEGIS-DRAG Passive Fire Blanket
+                  </span>
+                  <span className="rounded-full border border-ember/40 bg-[#02070a]/75 px-2 py-0.5 font-mono text-[10px] font-semibold text-ink">
+                    ZERO ARM MOTORS
+                  </span>
+                </div>
+                <p className="mt-1 text-[12px] leading-snug text-ink-2">
+                  14&quot;&times;14&quot; rear floor-dragging fiberglass sled &mdash; approaches at &ge;50% fire confidence to 1.0 ft (30.5 cm) standoff or drags across flames via drive control.
+                </p>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2.5">
+              {actionError && (
+                <div
+                  role="alert"
+                  className="msg-in flex items-start justify-between gap-2 rounded-2xl border border-alert/45 bg-alert-soft px-3 py-2 text-[12.5px] text-alert backdrop-blur-md"
+                >
+                  <span className="min-w-0 leading-snug">{actionError}</span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss error"
+                    onClick={() => setActionError(null)}
+                    className="shrink-0 rounded p-0.5 text-alert/80 hover:text-alert"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
+
               {safety?.manual_stop ? (
                 isSupervisor ? (
                   <button
@@ -989,88 +1170,45 @@ export function UnoQStudio() {
                     Clear E-STOP
                   </button>
                 ) : (
-                  <div className="rounded-xl border border-estop/40 bg-alert-soft px-3.5 py-2.5 text-center text-[12.5px] font-medium text-ink">
-                    E-STOP latched — ask a <span className="font-semibold text-alert">Supervisor</span> (Dana) to clear E-STOP.
+                  <div className="rounded-2xl border border-estop/40 bg-alert-soft px-3.5 py-2.5 text-center text-[12.5px] font-medium text-ink">
+                    E-STOP latched &mdash; ask a <span className="font-semibold text-alert">Supervisor</span> (Dana) to clear E-STOP.
                   </div>
                 )
               ) : (
                 <button
                   type="button"
-                  disabled={!online || busyAction}
-                  onClick={() => {
-                    setConfirmDeploy(false);
-                    void postApi("/api/estop");
-                  }}
-                  className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-estop text-[14px] font-bold uppercase tracking-wider text-white shadow-[0_10px_28px_-10px_rgba(229,72,77,0.7)] hover:brightness-110 disabled:opacity-50"
+                  onClick={() => void postApi("/api/estop")}
+                  className="estop-dome flex h-12 w-full items-center justify-center gap-2 rounded-full text-[14px] font-bold uppercase tracking-wider text-white"
                 >
                   <OctagonX className="size-5" /> Emergency Stop (E-STOP)
                 </button>
               )}
-              {confirmDeploy && online && !safety?.manual_stop && !safety?.deploying && safety?.blanket_loaded ? (
-                <div
-                  role="alertdialog"
-                  aria-label="Confirm fire blanket deployment"
-                  className="msg-in rounded-2xl border border-ember/45 bg-ember-soft p-3.5"
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!online || busyAction || Boolean(safety?.manual_stop)}
+                  onClick={() => void postApi("/api/drive", { throttle: 0, steer: 0, duration_ms: 0 })}
+                  className="press obsidian-pill inline-flex h-11 items-center justify-center gap-1.5 rounded-full text-[13px] font-semibold text-ink hover:border-brand/60 disabled:opacity-40"
                 >
-                  <p className="text-[14px] font-semibold text-ink">Deploy 180° fire blanket now?</p>
-                  <p className="mt-0.5 text-[12.5px] text-ink-2">
-                    Only for a small pan fire at ~1.0 ft (30.5 cm). Keep hands clear of the arm.
-                  </p>
-                  <div className="mt-2.5 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeploy(false)}
-                      className="press h-10 rounded-xl border border-line bg-surface text-[13px] font-medium text-ink hover:bg-fill"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => {
-                        setConfirmDeploy(false);
-                        void postApi("/api/deploy_blanket");
-                      }}
-                      className="ios-cta-flame h-10 text-[13px] disabled:opacity-40"
-                    >
-                      Yes, deploy
-                    </button>
-                  </div>
+                  <Pause className="size-4" /> Halt 4WD Wheels
+                </button>
+                <div className="apple-metric-tile flex h-11 items-center justify-center gap-1.5 !border-brand/35 px-3 text-center font-mono text-[11.5px] font-semibold text-ink">
+                  <ShieldCheck className="size-4 shrink-0 text-brand" />
+                  <span className="truncate">AEGIS-DRAG Ready</span>
                 </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={!online || busyAction || Boolean(safety?.manual_stop) || Boolean(safety?.deploying) || !safety?.blanket_loaded}
-                    onClick={() => setConfirmDeploy(true)}
-                    className="ios-cta-flame inline-flex h-11 items-center justify-center gap-1.5 text-[13px] disabled:opacity-40"
-                  >
-                    <Flame className="size-4" /> Deploy 180° Blanket
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!online || busyAction}
-                    onClick={() => {
-                      setConfirmDeploy(false);
-                      void postApi("/api/reload_blanket");
-                    }}
-                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-fill text-[13px] font-medium text-ink hover:border-brand/60 disabled:opacity-40"
-                  >
-                    <RotateCcw className="size-4" /> Reload (0°)
-                  </button>
-                </div>
-              )}
+              </div>
             </div>
           </div>
         </section>
 
         {/* Bottom Grid: Three.js 3D Digital Twin + Installed On-Chip Atharv Models */}
         <section className="unoq-reveal grid gap-5 lg:grid-cols-[1.35fr_1fr]">
-          <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4">
+          <div data-specular className="apple-glass-card flex flex-col gap-3.5 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-[15px] font-semibold text-ink">3D PyroBot Digital Twin</h2>
-                <div className="inline-flex rounded-full border border-line bg-fill p-0.5 text-[11px] font-semibold">
+                <h2 className="text-[15px] font-semibold tracking-tight text-ink">3D PyroBot Digital Twin</h2>
+                <div className="inline-flex rounded-full border border-white/[0.12] bg-[#02070a]/65 p-0.5 text-[11px] font-semibold backdrop-blur-md">
                   {CAMERA_PRESET_OPTIONS.map((opt) => (
                     <button
                       key={opt.id}
@@ -1086,33 +1224,33 @@ export function UnoQStudio() {
                   ))}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                <span className="rounded-full border border-line bg-fill px-2.5 py-0.5 text-ink-2">
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular">
+                <span className="obsidian-pill rounded-full px-2.5 py-0.5 text-ink-2">
                   L <strong className="text-ink">{lPct > 0 ? `+${lPct}%` : `${lPct}%`}</strong>
                 </span>
-                <span className="rounded-full border border-line bg-fill px-2.5 py-0.5 text-ink-2">
+                <span className="obsidian-pill rounded-full px-2.5 py-0.5 text-ink-2">
                   R <strong className="text-ink">{rPct > 0 ? `+${rPct}%` : `${rPct}%`}</strong>
                 </span>
-                <span className="rounded-full border border-line bg-fill px-2.5 py-0.5 text-ink-2">
-                  Arm <strong className="text-brand">{armDeg}°</strong>
+                <span className="rounded-full border border-ember/35 bg-ember-soft/60 px-2.5 py-0.5 text-ember backdrop-blur-md">
+                  AEGIS-DRAG <strong className="text-ink">Passive</strong>
                 </span>
               </div>
             </div>
             <PyroBotTwin3D status={status} cameraPreset={twinPreset} className="h-[420px]" />
           </div>
 
-          <div className="flex flex-col gap-3.5 rounded-2xl border border-line bg-surface p-4">
+          <div data-specular className="apple-glass-card flex flex-col gap-3.5 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-ink">Installed On-Chip Atharv Models</h2>
-                <span className="rounded-full border border-brand/35 bg-brand/10 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-brand">
+                <h2 className="text-[15px] font-semibold tracking-tight text-ink">Installed On-Chip Atharv Models</h2>
+                <span className="rounded-full border border-brand/35 bg-brand/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-brand">
                   On UNO Q
                 </span>
               </div>
               <button
                 type="button"
                 onClick={fetchStatus}
-                className="inline-flex items-center gap-1 rounded-lg border border-line bg-fill px-2.5 py-1 text-[11.5px] text-ink-2 hover:text-ink"
+                className="press obsidian-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] text-ink-2 hover:text-ink"
               >
                 <RefreshCw className="size-3" /> Refresh
               </button>
@@ -1125,13 +1263,15 @@ export function UnoQStudio() {
                   <div
                     key={m.name}
                     className={cn(
-                      "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-[12.5px] transition-colors",
-                      isActive ? "border-brand/40 bg-fill" : "border-line bg-fill/60",
+                      "apple-metric-tile flex items-center justify-between gap-3 px-3.5 py-3 text-[12.5px]",
+                      isActive
+                        ? "!border-brand/45 shadow-[inset_0_1px_0_rgba(2,151,222,0.22)]"
+                        : "opacity-90",
                     )}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="rounded border border-line bg-app px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-2">
+                        <span className="rounded-md border border-white/[0.10] bg-[#02070a]/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-2">
                           {m.roleLabel}
                         </span>
                         {m.imgsz != null && (
@@ -1154,7 +1294,7 @@ export function UnoQStudio() {
 
                     {isActive ? (
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-on-brand">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-on-brand shadow-[0_4px_14px_-4px_rgba(2,151,222,0.65)]">
                           <CheckCircle2 className="size-3" /> {online ? "Active" : "Installed"}
                         </span>
                         {online && !isGuest && (m.activeFire || m.activeObstacle) && (
@@ -1165,14 +1305,14 @@ export function UnoQStudio() {
                               postApi("/api/model", m.activeFire ? { fire_model: "" } : { obstacle_model: "" })
                             }
                             aria-label={`Unload ${m.name}`}
-                            className="rounded-lg border border-line bg-surface p-1.5 text-ink-2 hover:text-ink disabled:opacity-40"
+                            className="press obsidian-pill rounded-full p-1.5 text-ink-2 hover:text-ink disabled:opacity-40"
                           >
                             <Trash2 className="size-3.5" />
                           </button>
                         )}
                       </div>
                     ) : m.role === "verifier" ? (
-                      <span className="shrink-0 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-2">
+                      <span className="obsidian-pill shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium text-ink-2">
                         Standby
                       </span>
                     ) : (
@@ -1186,7 +1326,7 @@ export function UnoQStudio() {
                             m.role === "obstacle" ? { obstacle_model: m.name } : { fire_model: m.name },
                           )
                         }
-                        className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-[11.5px] font-semibold text-on-brand hover:opacity-90 disabled:opacity-40"
+                        className="press shrink-0 rounded-full bg-brand px-3 py-1.5 text-[11.5px] font-semibold text-on-brand shadow-[0_4px_14px_-4px_rgba(2,151,222,0.55)] hover:opacity-90 disabled:opacity-40"
                       >
                         Activate
                       </button>
@@ -1196,7 +1336,7 @@ export function UnoQStudio() {
               })}
             </div>
 
-            <div className="mt-auto rounded-xl border border-line bg-fill/60 px-3.5 py-2.5 font-mono text-[11px] text-ink-2">
+            <div className="apple-metric-tile mt-auto px-3.5 py-2.5 font-mono text-[11px] text-ink-2">
               {isGuest ? (
                 <>
                   Guest mode: live telemetry, joystick, E-STOP, Check Battery, and Zero Pose are active. Switch to{" "}

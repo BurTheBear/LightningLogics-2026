@@ -29,11 +29,16 @@ interface TelemetryState {
   fireActive?: boolean | null;
   fireExtinguished?: boolean | null;
   blanketLoaded?: boolean | null;
+  passiveDragReady?: boolean | null;
   deploying?: boolean | null;
   confidence?: number | null;
   peakTempC?: number | null;
+  standoffCm?: number | null;
+  xOffsetCm?: number | null;
+  throttle?: number | null;
+  steer?: number | null;
+  ledBarOn?: boolean | null;
   deployProgress?: number | null;
-  armAngleDeg?: number | null;
   autoDeployThresholdPct?: number | null;
   detections?: DetectionBox[] | null;
   updatedAt?: string | null;
@@ -82,7 +87,8 @@ interface PublicState {
   simulatorRunning?: boolean;
   manualStop?: boolean;
   manualStopReason?: string | null;
-  actuators?: { armAngleDeg?: number | null; ledBarOn?: boolean | null };
+  drive?: { throttle?: number | null; steer?: number | null; speedLimit?: number | null };
+  actuators?: { passiveDragReady?: boolean | null; ledBarOn?: boolean | null };
   vision?: { mode?: string; palette?: string };
   telemetry?: TelemetryState;
   camera?: { connected?: boolean; fps?: number | null; width?: number; height?: number };
@@ -102,9 +108,9 @@ const MAX_ALERTS = 25;
 const ESTOP_UNDELIVERED_TITLE = "Stop not delivered";
 const ESTOP_UNDELIVERED_REASON =
   "Connect to backend or USB-C serial to send E-stop, or use the physical switch on Pyro.";
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
 const AUTO_THRESHOLD_NOTE =
-  `>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence \u2014 swinging straight blanket arm automatically`;
+  `>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence \u2014 AEGIS-DRAG passive floor-dragging fire blanket armed (1.0 ft stop, 0 arm motors)`;
 
 const TEXT_ENTRY_INPUT_TYPES = new Set([
   "text",
@@ -131,6 +137,12 @@ export function isTextEntryElement(el: HTMLElement | null): boolean {
     return TEXT_ENTRY_INPUT_TYPES.has(inputType);
   }
   return false;
+}
+
+export function isInteractiveSpaceTarget(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  if (isTextEntryElement(el)) return true;
+  return Boolean(el.closest('button, a, summary, select, [role="button"]'));
 }
 
 function getEl<T extends Element>(id: string): T | null {
@@ -170,20 +182,20 @@ const STATIC_ALERT_COPY: Record<AlertState, readonly [string, string, string, st
   ],
   fire: ["Pan fire detected", AUTO_THRESHOLD_NOTE, "Pan fire detected", "Pan fire detected"],
   deploying: [
-    "Autonomous deploy active \u2014 straight 180\u00b0 arm swinging down",
-    `Pre-spread fire blanket swinging down onto the pan automatically (>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence).`,
-    "Autonomous deploy 180\u00b0",
-    "Deploying 180\u00b0",
+    "AEGIS-DRAG active \u2014 4WD floor-drag smother pass",
+    `100% passive floor-dragging fiberglass fire blanket gliding over the flame (>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence, zero arm motors).`,
+    "AEGIS-DRAG active",
+    "Smothering",
   ],
   smothered: [
-    "Fire smothered \u2014 blanket deployed",
-    "Pre-spread fiberglass blanket sealed over skillet. Inspect feed before resetting.",
+    "Fire smothered \u2014 AEGIS-DRAG sealed",
+    "Passive floor-dragging fiberglass blanket sealed across fire at 1.0 ft (30.5 cm) stop. Inspect feed before resetting.",
     "Fire smothered",
     "Fire smothered",
   ],
   estop: [
     "Emergency stop engaged",
-    "Servo power cut and autonomous deployment locked until E-stop is cleared.",
+    "All 4WD drive motors halted and autonomous AEGIS-DRAG smothering locked until E-stop is cleared.",
     "Emergency stop",
     "E-stop engaged",
   ],
@@ -407,7 +419,7 @@ function normalizeAlert(raw: BackendAlert): NormalizedAlert | null {
   if (!message) {
     const fallbackByBadge: Record<AlertBadgeKind, string> = {
       FIRE: "Pan fire detected",
-      "AUTO DEPLOY": "Autonomous 180\u00b0 straight blanket arm deploy started",
+      "AUTO DEPLOY": "Autonomous AEGIS-DRAG passive floor-dragging blanket pass started",
       CLEAR: "All clear \u2014 no fire detected",
       "E-STOP": "Emergency stop engaged",
     };
@@ -459,6 +471,14 @@ function initConnectConsole(): void {
   const roverCliCmd = getEl<HTMLElement>("rover-cli-cmd");
 
   // Camera viewport & controls
+  const connectToast = getEl<HTMLElement>("connect-toast");
+  const connectToastText = getEl<HTMLElement>("connect-toast-text");
+  const fireAlertBanner = getEl<HTMLElement>("fire-alert-banner");
+  const fireAlertTag =
+    getEl<HTMLElement>("fire-alert-tag") ??
+    fireAlertBanner?.querySelector<HTMLElement>(".fire-alert-banner-tag") ??
+    null;
+  const fireAlertSummary = getEl<HTMLElement>("fire-alert-summary");
   const cameraFirePill = getEl<HTMLElement>("camera-fire-pill");
   const paletteGroup = getEl<HTMLElement>("palette-group");
   const btnIgniteTest = getEl<HTMLButtonElement>("btn-ignite-test");
@@ -474,6 +494,8 @@ function initConnectConsole(): void {
   const freshnessLabel = getEl<HTMLElement>("freshness-label");
   const fireStatusHeadline = getEl<HTMLElement>("fire-status-headline");
   const fireStatusCopy = getEl<HTMLElement>("fire-status-copy");
+  const aegisDragBadge = getEl<HTMLElement>("aegis-drag-badge");
+  const aegisDragLabel = getEl<HTMLElement>("aegis-drag-label");
   const alertsCount = getEl<HTMLElement>("alerts-count");
   const alertsList = getEl<HTMLElement>("alerts-list");
   const alertsEmpty = getEl<HTMLElement>("alerts-empty");
@@ -542,9 +564,36 @@ function initConnectConsole(): void {
   let lastTelemetry: TelemetryState | null = null;
   let lastPublicStateJson: string | null = null;
   let lastPublicStateAt = 0;
-  let currentArmAngleDeg = 0;
+  let currentLedBarOn = true;
+  let currentThrottle = 0;
+  let currentSteer = 0;
   let lastSeenAt: number | null = null;
   let cameraStreaming = false;
+  let toastHideTimer: number | null = null;
+
+  function showConnectToast(message: string): void {
+    if (toastHideTimer !== null) {
+      window.clearTimeout(toastHideTimer);
+      toastHideTimer = null;
+    }
+    if (!connectToast) return;
+    setText(connectToastText ?? connectToast, message);
+    connectToast.hidden = false;
+    toastHideTimer = window.setTimeout(() => {
+      toastHideTimer = null;
+      if (connectToast) connectToast.hidden = true;
+    }, 6500);
+  }
+
+  function hideConnectToast(): void {
+    if (toastHideTimer !== null) {
+      window.clearTimeout(toastHideTimer);
+      toastHideTimer = null;
+    }
+    if (connectToast) {
+      connectToast.hidden = true;
+    }
+  }
 
   let simCamera: SimKitchenCameraController | null = null;
   let simCameraLoadPromise: Promise<void> | null = null;
@@ -702,7 +751,7 @@ function initConnectConsole(): void {
   }
 
   // -------------------------------------------------------------------------
-  // Fire / No-Fire & Autonomous >80% Status UI (DOM-diffed, zero flicker)
+  // Fire / No-Fire & Autonomous >50% AEGIS-DRAG Status UI (DOM-diffed, zero flicker)
   // -------------------------------------------------------------------------
   function computeAlertState(): AlertState {
     if (manualStop) return "estop";
@@ -712,25 +761,24 @@ function initConnectConsole(): void {
     if (status === "estop_latched" || status === "manual_stop") return "estop";
     const fireActive = Boolean(lastTelemetry?.fireActive);
     const blanketLoaded = lastTelemetry?.blanketLoaded;
-    const deployProgress = finiteOrNull(lastTelemetry?.deployProgress) ?? 0;
+    const passiveReady = lastTelemetry?.passiveDragReady;
 
-    if (
-      Boolean(lastTelemetry?.deploying) ||
-      status === "deploying" ||
-      status === "auto_deploying" ||
-      (deployProgress > 0.02 && deployProgress < 0.98 && blanketLoaded !== false)
-    ) {
-      return "deploying";
-    }
     if (
       status === "fire_smothered" ||
       status === "smothered" ||
       status === "extinguished" ||
       status === "deployed" ||
       status === "deployed_awaiting_confirm" ||
-      (blanketLoaded === false && !fireActive)
+      ((blanketLoaded === false || passiveReady === false) && !fireActive && lastTelemetry?.deploying !== true)
     ) {
       return "smothered";
+    }
+    if (
+      lastTelemetry?.deploying === true ||
+      status === "deploying" ||
+      status === "auto_deploying"
+    ) {
+      return "deploying";
     }
     if (fireActive || status === "fire_detected") {
       return "fire";
@@ -758,6 +806,7 @@ function initConnectConsole(): void {
   function renderFireStatusUI(alertState: AlertState = computeAlertState()): void {
     const isFireOrDeploying = alertState === "fire" || alertState === "deploying";
     const conf = finiteOrNull(lastTelemetry?.confidence);
+    const peakTemp = finiteOrNull(lastTelemetry?.peakTempC);
     const [headline, baseCopy, baseCamPill, mobileLabel] = STATIC_ALERT_COPY[alertState];
     const copyText =
       alertState === "fire" && conf !== null
@@ -773,6 +822,53 @@ function initConnectConsole(): void {
     setData(fireStatusCard, "state", alertState);
     setText(fireStatusHeadline, headline);
     setText(fireStatusCopy, copyText);
+
+    if (aegisDragBadge && aegisDragLabel) {
+      const badgeMap: Record<AlertState, readonly [string, string]> = {
+        offline: ["offline", "AEGIS-DRAG \u00b7 Passive blanket standby (0 arm motors)"],
+        clear: ["ready", "AEGIS-DRAG \u00b7 Passive drag ready (0 servos)"],
+        fire: ["fire", "AEGIS-DRAG \u00b7 Passive drag armed (>50% trigger)"],
+        deploying: ["deploying", "AEGIS-DRAG \u00b7 4WD floor-drag pass active"],
+        smothered: ["smothered", "AEGIS-DRAG \u00b7 Blanket sealed \u00b7 Fire smothered"],
+        estop: ["estop", "AEGIS-DRAG \u00b7 4WD motors locked (E-stop)"],
+      };
+      const [dragState, dragCopy] = badgeMap[alertState];
+      setData(aegisDragBadge, "state", dragState);
+      setText(aegisDragLabel, dragCopy);
+    }
+
+    if (fireAlertBanner) {
+      const showBanner =
+        alertState === "fire" || alertState === "deploying" || alertState === "estop";
+      fireAlertBanner.hidden = !showBanner;
+      if (showBanner) {
+        setData(fireAlertBanner, "state", alertState);
+        const tagText =
+          alertState === "estop"
+            ? "E-stop engaged"
+            : alertState === "deploying"
+              ? "AEGIS-DRAG active"
+              : "Fire alert";
+        setText(fireAlertTag, tagText);
+        let summaryText = copyText;
+        if (alertState === "fire") {
+          const parts: string[] = [];
+          if (conf !== null) parts.push(`${conf.toFixed(1)}% confidence`);
+          if (peakTemp !== null) parts.push(`${Math.round(peakTemp)}\u00b0C peak`);
+          summaryText = parts.length
+            ? `Pan fire detected (${parts.join(" \u00b7 ")}) \u2014 AEGIS-DRAG passive floor-dragging blanket armed above ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}%.`
+            : `Pan fire detected \u2014 AEGIS-DRAG passive floor-dragging blanket armed above ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}%.`;
+        } else if (alertState === "deploying") {
+          const pct = Math.round(clampNum((finiteOrNull(lastTelemetry?.deployProgress) ?? 0) * 100, 0, 100));
+          summaryText = `4WD chassis dragging passive fiberglass fire blanket across the flame (${pct}% pass, zero arm motors).`;
+        } else if (alertState === "estop") {
+          summaryText = manualStopReason
+            ? `${manualStopReason} \u2014 all 4WD drive motors halted until E-stop is cleared.`
+            : "Emergency stop engaged \u2014 all 4WD drive motors halted until E-stop is cleared.";
+        }
+        setText(fireAlertSummary, summaryText);
+      }
+    }
 
     if (cameraViewport) {
       setData(cameraViewport, "state", alertState);
@@ -960,8 +1056,19 @@ function initConnectConsole(): void {
     const fireActive = Boolean(lastTelemetry?.fireActive);
     const blanketLoaded = lastTelemetry?.blanketLoaded !== false;
     const rawProgress = finiteOrNull(lastTelemetry?.deployProgress);
-    const rawArm = finiteOrNull(lastTelemetry?.armAngleDeg);
+    const rawStandoff = finiteOrNull(lastTelemetry?.standoffCm);
+    const rawXOffset = finiteOrNull(lastTelemetry?.xOffsetCm);
+    const rawThrottle = finiteOrNull(lastTelemetry?.throttle);
+    const rawSteer = finiteOrNull(lastTelemetry?.steer);
+    const ledBarOn =
+      typeof lastTelemetry?.ledBarOn === "boolean"
+        ? lastTelemetry.ledBarOn
+        : currentLedBarOn;
     return {
+      standoffCm: clampNum(rawStandoff ?? 42, 18, 130),
+      xOffsetCm: clampNum(rawXOffset ?? 0, -40, 40),
+      throttle: clampNum(rawThrottle ?? currentThrottle, -1, 1),
+      steer: clampNum(rawSteer ?? currentSteer, -1, 1),
       fireActive,
       blanketLoaded,
       deployProgress: clampNum(
@@ -970,7 +1077,8 @@ function initConnectConsole(): void {
         1,
       ),
       peakTempC: finiteOrNull(lastTelemetry?.peakTempC) ?? (fireActive ? 482 : 27),
-      armAngleDeg: clampNum(rawArm !== null ? rawArm : currentArmAngleDeg, 0, 180),
+      armAngleDeg: 0,
+      ledBarOn,
       visionMode: currentVisionMode,
       palette: currentThermalPalette,
       manualStop,
@@ -1308,7 +1416,32 @@ function initConnectConsole(): void {
     clearEstopAckTimer();
 
     if (!wsConnected && !serialConnected) {
-      failEstopDelivery();
+      hideEstopWarning();
+      estopAwaitingAck = true;
+      void (async () => {
+        try {
+          const res = await authedFetch("/api/command", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ cmd: "estop", engaged: true, reason }),
+          });
+          if (res.ok) {
+            const data = (await res.json().catch(() => ({}))) as {
+              ok?: boolean;
+              reason?: string;
+            };
+            if (data.ok !== false) {
+              clearPendingEstop();
+              hideConnectToast();
+              applyManualStopUI(true, data.reason || reason);
+              return;
+            }
+          }
+          failEstopDelivery();
+        } catch {
+          failEstopDelivery();
+        }
+      })();
       return;
     }
 
@@ -1319,7 +1452,23 @@ function initConnectConsole(): void {
     if (wsConnected) {
       wsSent = sendWs({ type: "command", cmd: "estop", reason });
       if (!wsSent && !serialConnected) {
-        failEstopDelivery();
+        void (async () => {
+          try {
+            const res = await authedFetch("/api/command", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ cmd: "estop", engaged: true, reason }),
+            });
+            if (res.ok) {
+              clearPendingEstop();
+              applyManualStopUI(true, reason);
+              return;
+            }
+            failEstopDelivery();
+          } catch {
+            failEstopDelivery();
+          }
+        })();
         return;
       }
       if (wsSent) {
@@ -1360,15 +1509,29 @@ function initConnectConsole(): void {
     clearPendingEstop();
     syncEstopControlsUI();
 
-    if (wsConnected) {
-      void sendCommand("clear_estop");
-    }
     if (serialConnected && serialBridge) {
       serialBridge.clearEstop();
     }
-    if (!wsConnected) {
-      applyManualStopUI(false, null);
+
+    if (wsConnected) {
+      void sendCommand("clear_estop");
+      return;
     }
+
+    void (async () => {
+      const ok = await sendCommand("clear_estop");
+      if (ok) {
+        hideConnectToast();
+        applyManualStopUI(false, null);
+        await fetchInitialState();
+      } else if (serialConnected) {
+        applyManualStopUI(false, null);
+      } else {
+        showConnectToast(
+          "Could not clear E-stop on backend (offline). Reconnect or start the Pyro backend.",
+        );
+      }
+    })();
   }
 
   // -------------------------------------------------------------------------
@@ -1468,7 +1631,8 @@ function initConnectConsole(): void {
     }
     cameraStreaming = false;
     lastTelemetry = null;
-    currentArmAngleDeg = 0;
+    currentThrottle = 0;
+    currentSteer = 0;
 
     deactivateSimCamera(true);
     hideDetectionBox();
@@ -1480,10 +1644,13 @@ function initConnectConsole(): void {
     lastSeenAt = Date.now();
     lastTelemetry = { ...(lastTelemetry ?? {}), ...raw };
 
-    const arm = finiteOrNull(raw.armAngleDeg);
-    if (arm !== null) {
-      currentArmAngleDeg = clampNum(arm, 0, 180);
+    if (typeof raw.ledBarOn === "boolean") {
+      currentLedBarOn = raw.ledBarOn;
     }
+    const thr = finiteOrNull(raw.throttle);
+    if (thr !== null) currentThrottle = clampNum(thr, -1, 1);
+    const st = finiteOrNull(raw.steer);
+    if (st !== null) currentSteer = clampNum(st, -1, 1);
     return true;
   }
 
@@ -1520,8 +1687,14 @@ function initConnectConsole(): void {
       syncVisionTabsUI();
     }
 
-    if (typeof st.actuators?.armAngleDeg === "number") {
-      currentArmAngleDeg = clampNum(st.actuators.armAngleDeg, 0, 180);
+    if (typeof st.actuators?.ledBarOn === "boolean") {
+      currentLedBarOn = st.actuators.ledBarOn;
+    }
+    if (st.drive) {
+      const thr = finiteOrNull(st.drive.throttle);
+      const str = finiteOrNull(st.drive.steer);
+      if (thr !== null) currentThrottle = clampNum(thr, -1, 1);
+      if (str !== null) currentSteer = clampNum(str, -1, 1);
     }
 
     if (typeof st.manualStop === "boolean") {
@@ -1801,10 +1974,14 @@ function initConnectConsole(): void {
       }
 
       if (type === "actuators_update") {
-        const act = msg.actuators as { armAngleDeg?: number } | undefined;
-        if (typeof act?.armAngleDeg === "number") {
-          currentArmAngleDeg = clampNum(act.armAngleDeg, 0, 180);
+        const act = msg.actuators as { ledBarOn?: boolean; passiveDragReady?: boolean } | undefined;
+        if (typeof act?.ledBarOn === "boolean") {
+          currentLedBarOn = act.ledBarOn;
           pushSimCameraState();
+        }
+        if (typeof act?.passiveDragReady === "boolean" && lastTelemetry) {
+          lastTelemetry = { ...lastTelemetry, passiveDragReady: act.passiveDragReady };
+          commitUI();
         }
         return;
       }
@@ -1856,7 +2033,12 @@ function initConnectConsole(): void {
     if (btnSimToggle) btnSimToggle.disabled = true;
     try {
       const prefill = await tryPrefillPairingCode();
-      if (prefill === "auth_required") return;
+      if (prefill === "auth_required") {
+        showConnectToast(
+          "Pairing code required. Open Advanced and enter the 6-character code from the Pyro backend.",
+        );
+        return;
+      }
 
       if (!wsConnected && !wsConnecting) {
         void connectWebSocket();
@@ -1866,6 +2048,7 @@ function initConnectConsole(): void {
       const fallback = simRunning ? "/api/sim/stop" : "/api/sim/start";
       const res = await authedFetchWithFallback(primary, fallback, { method: "POST" });
       if (res.ok) {
+        hideConnectToast();
         const data = (await res.json().catch(() => ({}))) as { running?: boolean };
         if (typeof data.running === "boolean") {
           simRunning = data.running;
@@ -1873,9 +2056,16 @@ function initConnectConsole(): void {
           simRunning = !simRunning;
         }
         await fetchInitialState();
+      } else {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        const detail = errData.error || `HTTP ${res.status}`;
+        showConnectToast(`Simulator action failed: ${detail}`);
       }
     } catch {
-      // backend unreachable
+      const base = deriveHttpBase(wsInput?.value || getDefaultWsUrl());
+      showConnectToast(
+        `Pyro backend unreachable at ${base}. Start it with "npm run server" or check Advanced WebSocket URL.`,
+      );
     } finally {
       if (btnSimToggle) btnSimToggle.disabled = false;
       syncConnectionUI();
@@ -1964,7 +2154,7 @@ function initConnectConsole(): void {
     clearEstop();
   });
 
-  // Immediate Emergency Stop on Spacebar everywhere EXCEPT text inputs
+  // Immediate Emergency Stop on Spacebar everywhere EXCEPT text inputs and interactive controls
   window.addEventListener(
     "keydown",
     (e: KeyboardEvent) => {
@@ -1976,7 +2166,7 @@ function initConnectConsole(): void {
           : document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
-      if (isTextEntryElement(target)) return;
+      if (isInteractiveSpaceTarget(target)) return;
       e.preventDefault();
       triggerEstop("Spacebar emergency stop");
     },

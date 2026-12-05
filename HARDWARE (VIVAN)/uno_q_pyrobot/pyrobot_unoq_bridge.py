@@ -25,6 +25,7 @@ import glob
 import http.client
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -176,7 +177,7 @@ def http_json(url: str, *, method: str = "GET", body: bytes | None = None, heade
 def push_file(adb: str, local_path: Path, remote_path: str, *, skip_if_same_size: bool = False) -> None:
     local_size = local_path.stat().st_size
     if skip_if_same_size:
-        chk = run_adb(adb, ["shell", f"stat -c %s '{remote_path}' 2>/dev/null || echo -1"], check=False)
+        chk = run_adb(adb, ["shell", f"stat -c %s {shlex.quote(remote_path)} 2>/dev/null || echo -1"], check=False)
         if chk.stdout.strip() == str(local_size):
             print(f"  -> Skipping {local_path.name} (already on UNO Q, {local_size / (1024 * 1024):.2f} MB)")
             return
@@ -292,13 +293,23 @@ def deploy_to_uno_q(
         print("[deploy] Arduino UNO Q app is LIVE!")
 
 
+def _infer_export_imgsz(model_path: Path) -> int:
+    low_name = model_path.name.lower()
+    if "yolo26" in low_name or "spotter" in low_name:
+        return 416
+    if "yolo11s_fire" in low_name:
+        return 512
+    return 640
+
+
 def load_single_model(adb: str, model_path: Path, *, port: int = 7000, role: str | None = None) -> None:
     if not model_path.is_file():
         raise FileNotFoundError(f"Model file not found: {model_path}")
 
     # Auto-export PyTorch YOLO .pt models to .onnx on D: drive before pushing to UNO Q
     if model_path.suffix.lower() == ".pt":
-        print(f"[load-model] Exporting PyTorch model {model_path.name} -> .onnx for Arduino UNO Q...")
+        export_imgsz = _infer_export_imgsz(model_path)
+        print(f"[load-model] Exporting PyTorch model {model_path.name} (imgsz={export_imgsz}) -> .onnx for Arduino UNO Q...")
         try:
             from ultralytics import YOLO  # type: ignore
         except Exception as exc:
@@ -306,7 +317,7 @@ def load_single_model(adb: str, model_path: Path, *, port: int = 7000, role: str
                 "ultralytics is required to auto-export .pt -> .onnx. "
                 "Export to .onnx first or run with the FireLLM venv Python."
             ) from exc
-        exported = Path(YOLO(str(model_path)).export(format="onnx", imgsz=512, simplify=False))
+        exported = Path(YOLO(str(model_path)).export(format="onnx", imgsz=export_imgsz, simplify=False))
         model_path = exported
         print(f"[load-model] Exported ONNX model: {model_path}")
 
@@ -377,7 +388,11 @@ class _LiveHdFrameHub:
             self._cond.notify_all()
 
 
-def _start_local_hd_stream_server(hub: _LiveHdFrameHub, port: int) -> ThreadingHTTPServer:
+def _start_local_hd_stream_server(
+    hub: _LiveHdFrameHub,
+    port: int,
+    stop_evt: threading.Event | None = None,
+) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -434,8 +449,10 @@ def _start_local_hd_stream_server(hub: _LiveHdFrameHub, port: int) -> ThreadingH
                 self.end_headers()
                 last_seq = -1
                 try:
-                    while True:
+                    while stop_evt is None or not stop_evt.is_set():
                         seq, jpg = hub.wait_next(last_seq, timeout=1.0)
+                        if stop_evt is not None and stop_evt.is_set():
+                            break
                         if jpg and seq != last_seq:
                             last_seq = seq
                             chunk = (
@@ -501,17 +518,17 @@ def run_webcam_bridge(
     actual_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or width)
     actual_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or height)
 
+    stop_evt = threading.Event()
     hub = _LiveHdFrameHub()
     hub.camera_name = cam_name
     hub.width = actual_w
     hub.height = actual_h
-    hd_server = _start_local_hd_stream_server(hub, hd_stream_port)
+    hd_server = _start_local_hd_stream_server(hub, hd_stream_port, stop_evt=stop_evt)
 
     print(f"[bridge] HD Live Stream: http://127.0.0.1:{hd_stream_port}/stream.mjpg ({actual_w}x{actual_h} @ ~{fps:.0f} FPS)")
     print(f"[bridge] UNO Q Studio:   http://127.0.0.1:{port}/  (on-device AI push @ {ai_fps:.1f} FPS)")
     print("[bridge] Press Ctrl+C to stop.\n")
 
-    stop_evt = threading.Event()
     sent_counter = [0]
 
     def _unoq_ai_pusher() -> None:

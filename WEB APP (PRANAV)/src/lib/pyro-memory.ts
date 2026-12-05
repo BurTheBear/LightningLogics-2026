@@ -43,25 +43,23 @@ function setNotes(next: KitchenNote[]) {
   write(NOTES_KEY, next);
   noteListeners.forEach((l) => l());
 }
+function subscribeKitchenNotes(l: () => void) {
+  noteListeners.add(l);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === NOTES_KEY) {
+      notesCache = null;
+      l();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    noteListeners.delete(l);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 export function useKitchenNotes() {
-  return useSyncExternalStore(
-    (l) => {
-      noteListeners.add(l);
-      const onStorage = (e: StorageEvent) => {
-        if (e.key === null || e.key === NOTES_KEY) {
-          notesCache = null;
-          l();
-        }
-      };
-      window.addEventListener("storage", onStorage);
-      return () => {
-        noteListeners.delete(l);
-        window.removeEventListener("storage", onStorage);
-      };
-    },
-    notes,
-    () => EMPTY_NOTES,
-  );
+  return useSyncExternalStore(subscribeKitchenNotes, notes, () => EMPTY_NOTES);
 }
 export function getKitchenNotes() {
   return typeof window === "undefined" ? EMPTY_NOTES : notes();

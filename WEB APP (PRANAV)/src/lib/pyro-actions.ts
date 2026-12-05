@@ -17,7 +17,7 @@ const DOC_SOURCE: Record<string, Record<L, string>> = {
   scope: { en: "README.md", es: "README.md" },
   how: { en: "Parts list & story", es: "Lista de piezas e historia" },
   blanket: { en: "Parts list", es: "Lista de piezas" },
-  arm: { en: "Parts list", es: "Lista de piezas" },
+  "aegis-drag": { en: "Parts list", es: "Lista de piezas" },
   brain: { en: "Parts list", es: "Lista de piezas" },
   sensors: { en: "Parts list", es: "Lista de piezas" },
   body: { en: "Parts list", es: "Lista de piezas" },
@@ -64,7 +64,7 @@ export function answerActions(lang: L, question: string, answer: string): Answer
   };
   if (/arduino|uno ?q|onnx|model|where.*move|movement|navigation|camera|webcam|modelo|c[aá]mara/i.test(both))
     add({ id: "unoq", kind: "link", label: t.unoq, href: "/dashboard/uno-q" });
-  if (/e-?stop|stop (pyro|the robot)|camera|live|connect|robot control|deploy now|reload|paro|c[aá]mara|en vivo/i.test(question))
+  if (/e-?stop|stop (pyro|the robot)|camera|live|connect|robot control|aegis|drag|paro|c[aá]mara|en vivo/i.test(question))
     add({ id: "robot", kind: "link", label: t.robot, href: "/dashboard/robot" });
   if (/incident|log|happened|fire at|tonight|confirmed|registro|pas[oó]|esta noche/i.test(both))
     add({ id: "log", kind: "link", label: t.log, href: "/dashboard/incidents" });
@@ -72,7 +72,7 @@ export function answerActions(lang: L, question: string, answer: string): Answer
     add({ id: "map", kind: "link", label: t.map, href: "/dashboard/overview" });
   if (/sensitiv|setting|alert level|zone|sensibilidad|ajuste/i.test(both))
     add({ id: "settings", kind: "link", label: t.settings, href: "/dashboard/settings" });
-  if (/how (does|do) (it|pyro|pyrobot)|sees a fire|what happens|demo|blanket|80|c[oó]mo funciona|qu[eé] hace|manta/i.test(question))
+  if (/how (does|do) (it|pyro|pyrobot)|sees a fire|what happens|demo|blanket|aegis|drag|50|c[oó]mo funciona|qu[eé] hace|manta/i.test(question))
     add({ id: "demo", kind: "fire-demo", label: t.demo });
   if (/shift|close|closing|handoff|next crew|turno|cierre/i.test(both)) add({ id: "handoff", kind: "handoff", label: t.handoff });
   if (/owner|week|report|insurance|cost|money|dueño|semana|reporte|seguro|dinero/i.test(question)) add({ id: "report", kind: "report", label: t.report });

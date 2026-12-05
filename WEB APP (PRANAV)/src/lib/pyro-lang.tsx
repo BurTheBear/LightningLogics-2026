@@ -9,6 +9,7 @@ export type Lang = "en" | "es";
 
 const KEY = "pyro-lang";
 const EVENT = "pyro-lang-change";
+let memoryLang: Lang = "en";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -20,19 +21,25 @@ function subscribe(onChange: () => void) {
 }
 function read(): Lang {
   try {
-    return window.localStorage.getItem(KEY) === "es" ? "es" : "en";
+    const stored = window.localStorage.getItem(KEY);
+    if (stored === "es" || stored === "en") {
+      memoryLang = stored;
+      return stored;
+    }
+    return memoryLang;
   } catch {
-    return "en";
+    return memoryLang;
   }
 }
 
 export function useLang() {
   const lang = useSyncExternalStore(subscribe, read, () => "en" as Lang);
   const setLang = useCallback((next: Lang) => {
+    memoryLang = next;
     try {
       window.localStorage.setItem(KEY, next);
     } catch {
-      // private mode: the choice just won't be remembered
+      // private mode: keep selection in memory for this session
     }
     window.dispatchEvent(new Event(EVENT));
   }, []);

@@ -32,9 +32,9 @@ export function clockTime(d = new Date()) {
 
 export function logLiveFire(zone: ZoneId, outcome: "out" | "dismissed" | "stopped", by: string, confidence: number) {
   const action = {
-    out: "Fire blanket laid over pan",
+    out: "Fire blanket dragged across flames (AEGIS-DRAG)",
     dismissed: "Dismissed by staff",
-    stopped: "Arm stopped with manual stop",
+    stopped: "4WD motors halted with E-STOP",
   }[outcome];
   const incident: Incident = {
     id: `INC-${nextNumber++}`,

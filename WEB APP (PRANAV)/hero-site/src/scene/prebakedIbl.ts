@@ -825,8 +825,9 @@ export function prefetchPrebakedIbl(
 export function disposePrebakedIblCache(): void {
   cacheGeneration += 1;
   inFlightRequests.clear();
-  for (const texture of cachedTextures.values()) {
+  const toDispose = Array.from(new Set(cachedTextures.values()));
+  cachedTextures.clear();
+  for (const texture of toDispose) {
     texture.dispose();
   }
-  cachedTextures.clear();
 }

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
 import { ThinkingOrb } from "thinking-orbs";
 import { BorderBeam } from "border-beam";
 import { VoiceBeam, useMicrophone } from "voice-glow";
@@ -195,8 +196,8 @@ function buildLiveBriefing(lang: Lang, user: DemoUser, snap: UnoQLiveSnapshot | 
     : "";
   if (snap.safety.manual_stop) {
     return lang === "es"
-      ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS) — PARO DE EMERGENCIA ACTIVO. Motores y brazo detenidos.${notesTail}`
-      : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS) — E-STOP is latched. Motors and blanket arm are halted.${notesTail}`;
+      ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS) — PARO DE EMERGENCIA ACTIVO. Todos los motores 4WD están detenidos.${notesTail}`
+      : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS) — E-STOP is latched. All 4WD drive motors are halted.${notesTail}`;
   }
   if (snap.navigation.is_dangerous_fire) {
     return lang === "es"
@@ -316,7 +317,7 @@ const sampleScript: Record<ScriptId, { prompt: string; title: string; reply: Rep
         { title: "Walk the hot line", done: true, sub: ["Grill: flat-top off, no smoke", "Fryers: oil cooled, burners off"] },
         { title: "Check the rest of the kitchen", done: false, sub: ["Prep: nothing left on a burner", "Pass: heat lamps off"] },
         { title: "Check the cold side", done: false, sub: ["Walk-in door closed", "Dish: no open flame"] },
-        { title: "Dock and report", done: false, sub: ["Reload the fire blanket", "Send the shift report to Dana"] },
+        { title: "Dock and report", done: false, sub: ["Inspect the AEGIS-DRAG passive fire blanket sled", "Send the shift report to Dana"] },
       ],
       heading: "Let's close up",
       followUps: [
@@ -330,8 +331,8 @@ const sampleScript: Record<ScriptId, { prompt: string; title: string; reply: Rep
     title: "Send Pyro to fryers",
     reply: {
       paragraphs: [
-        "On my way. Pyro is in the center aisle, so the fryers are about 15 seconds away. I'll watch the fryer station with the camera for flame and smoke.",
-        "If I'm more than 50% sure it's a fire, I'll approach to 1.0 ft (30.5 cm), lay the fire blanket on my own, and alert the fryer station. Hit Stop Pyro any time to halt the arm.",
+        "On my way. Pyro is in the center aisle, so the fryers are about 15 seconds away. I'll watch the fryer station with the Logitech C925e camera for flame and smoke.",
+        "If I'm more than 50% sure it's a fire, I'll drive up to a 1.0 ft (30.5 cm) standoff, drag the AEGIS-DRAG passive fire blanket smoothly across the flames on operator command (zero arm motors), and alert the fryer station. Hit Stop Pyro any time to halt all 4WD motors immediately.",
       ],
       status: [{ icon: "ok", text: "Fryers: no events tonight" }],
       link: { href: "/dashboard/overview", label: "Watch Pyro on the kitchen map" },
@@ -373,10 +374,14 @@ function readProactive() {
   }
 }
 
-/** Chats are saved without live cards that can't resume (a running fire alert). */
+/** Chats are saved without live cards that can't resume (a running fire alert) or auto-speaking quizzes. */
 function forSaving(m: Message): Message {
   if (m.role === "alert") return { id: m.id, role: "assistant", reply: { paragraphs: [m.lang === "es" ? "Demo de fuego en vivo (terminada)." : "Live fire demo (finished)."] }, demo: false };
+  if (m.role === "quiz") return { ...m, spoken: false };
   return m;
+}
+function sanitizeRestoredMessages(list: Message[]): Message[] {
+  return list.map((m) => (m.role === "quiz" && m.spoken ? { ...m, spoken: false } : m));
 }
 const RESUME_WITHIN_MS = 12 * 60 * 60 * 1000;
 
@@ -392,6 +397,7 @@ export function AssistantChat() {
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const welcomeRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const [loadStatus, setLoadStatus] = useState<string | null>(null);
   const aiHistory = useRef<ChatTurn[]>([]); // what the free AI remembers of this chat
@@ -456,11 +462,12 @@ export function AssistantChat() {
       const last = chats[0];
       chatGen.current += 1;
       if (last && Date.now() - last.updated < RESUME_WITHIN_MS) {
+        const restored = sanitizeRestoredMessages(last.messages);
         chatId.current = last.id;
         setCurrentChatId(last.id);
-        setMessages(last.messages);
+        setMessages(restored);
         setTitle(last.title);
-        aiHistory.current = last.messages.flatMap((m): ChatTurn[] =>
+        aiHistory.current = restored.flatMap((m): ChatTurn[] =>
           m.role === "user" ? [{ role: "user", content: m.text }] : m.role === "assistant" && (m.ai || m.safety) ? [{ role: "assistant", content: m.reply.paragraphs.join("\n\n") }] : [],
         );
       } else {
@@ -500,21 +507,29 @@ export function AssistantChat() {
     }, 4200);
     return () => window.clearTimeout(id);
   }, [live]);
-  const seenAlerts = useRef<Set<string> | null>(null);
+  const alertsHydratedRef = useRef(false);
+  const seenAlerts = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (seenAlerts.current === null) {
-      seenAlerts.current = new Set(robot.alerts.map((a) => a.id)); // only react to new ones
+    if (!alertsHydratedRef.current) {
+      if (robot.alerts.length > 0 || robot.roverConnected) {
+        robot.alerts.forEach((a) => seenAlerts.current.add(a.id));
+        alertsHydratedRef.current = true;
+      }
       return;
     }
-    const fresh = robot.alerts.filter((a) => !seenAlerts.current!.has(a.id));
-    fresh.forEach((a) => seenAlerts.current!.add(a.id));
-    if (!proactiveRef.current || !fresh.length) return;
+    const fresh = robot.alerts.filter((a) => !seenAlerts.current.has(a.id));
+    fresh.forEach((a) => seenAlerts.current.add(a.id));
+    if (isSample || !proactiveRef.current || !fresh.length) return;
     const newest = fresh[0];
     const text = robotEvent(langRef.current, newest.level, newest.message);
     if (text) post(text);
-  }, [robot.alerts]);
+  }, [isSample, robot.alerts, robot.roverConnected]);
   const seenUnoQFire = useRef(false);
   useEffect(() => {
+    if (isSample) {
+      seenUnoQFire.current = false;
+      return;
+    }
     let active = true;
     let inFlight = false;
     const poll = async () => {
@@ -564,7 +579,7 @@ export function AssistantChat() {
       active = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [isSample]);
 
   const tips = useRef(0);
   useEffect(() => {
@@ -631,7 +646,6 @@ export function AssistantChat() {
               handoff: buildHandoff(lang, getLiveIncidents(), user.firstName, {
                 isSample,
                 batteryPct: isSample ? demoRobot.battery : liveBatteryPct,
-                blanketLoaded: isSample ? null : (unoqLive?.safety.blanket_loaded ?? robot.telemetry.blanketLoaded),
               }),
               lang,
             }
@@ -698,7 +712,7 @@ export function AssistantChat() {
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
     setInput("");
     setThinking(true);
-    if (isSample && scriptId && scriptId !== "kitchen-clear") {
+    if (isSample && scriptId) {
       // Sample mode scripted reply (only enabled when user switches to Sample mode)
       const gen = chatGen.current;
       timer.current = window.setTimeout(() => {
@@ -736,50 +750,118 @@ export function AssistantChat() {
       safety = hit !== null;
 
       if (!safety) {
-        const unoq = await fetchUnoQSnapshot(3500);
-        if (current()) setUnoqLive(unoq);
+        let unoq: UnoQLiveSnapshot | null = null;
 
-        // Direct hardware robot commands from Abhi's chatbot (drive, turn, reverse, pause, deploy/reload blanket, E-STOP)
-        if (!fallbackScriptId && isUnoQChatCommand(text)) {
-          const cmdRes = await executeUnoQChatCommand(text, lang, user.role === "Supervisor", Boolean(unoq));
-          if (cmdRes?.handled && current()) {
-            show(cmdRes.reply, {
-              sources: [{ id: "unoq", label: unoq ? "Arduino UNO Q (live control)" : "Arduino UNO Q (offline)" }],
-              actions: [{ id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" }],
+        if (isSample) {
+          // Sample mode MUST NEVER send live hardware commands or fetch/leak live UNO Q hardware telemetry
+          if (!fallbackScriptId && isUnoQChatCommand(text)) {
+            const sampleMsg =
+              lang === "es"
+                ? "Estás en modo Muestra — no se envían comandos físicos al robot. Cambia a Live UNO Q en la barra superior para controlar el PyroBot real."
+                : "You're in Sample preview mode — hardware drive and E-STOP commands are disabled. Switch to Live UNO Q in the top bar to control the real robot.";
+            show(sampleMsg, {
+              sources: [{ id: "sample", label: lang === "es" ? "Modo muestra" : "Sample preview mode" }],
+              actions: [{ id: "robot", kind: "link", label: lang === "es" ? "Abrir control del robot" : "Open robot control", href: "/dashboard/robot" }],
             });
-            aiHistory.current = [...turns, { role: "assistant", content: cmdRes.reply }];
-            if (spoken || speakAllEnabled()) say(cmdRes.reply);
+            aiHistory.current = [...turns, { role: "assistant", content: sampleMsg }];
+            if (spoken || speakAllEnabled()) say(sampleMsg);
             return;
           }
-        }
-
-        // Live Arduino UNO Q camera & Atharv model fire/obstacle/verifier/model/movement check
-        const asksLive = fallbackScriptId === "kitchen-clear" || isUnoQLiveStatusQuery(text);
-        if (asksLive && current()) {
-          if (unoq) {
-            const liveReply = buildLiveFireReply(unoq, lang, text);
+          if (fallbackScriptId) {
             setThinking(false);
             setLoadStatus(null);
-            setMessages((m) => [
-              ...m,
-              {
-                id: replyId,
-                role: "assistant",
-                reply: liveReply,
-                demo: false,
-                sources: [{ id: "unoq", label: "Arduino UNO Q (live Atharv models)" }],
-                actions: [
-                  { id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" },
-                  { id: "robot", kind: "link", label: lang === "es" ? "Abrir control del robot" : "Open robot control", href: "/dashboard/robot" },
-                ],
-              },
-            ]);
-            aiHistory.current = [...turns, { role: "assistant", content: liveReply.paragraphs.join("\n\n") }];
-            if (spoken || speakAllEnabled()) say(liveReply.paragraphs.join(" "));
+            setMessages((m) => [...m, { id: replyId, role: "assistant", reply: sampleScript[fallbackScriptId].reply, demo: true }]);
+            if (spoken || speakAllEnabled()) say(sampleScript[fallbackScriptId].reply.paragraphs[0], "en-US");
             return;
           }
+        } else {
+          // Live mode: route commands via Pyro Connect relay when connected, otherwise direct Arduino UNO Q
+          const useRelayControl = robot.relayConnected;
 
-          if (!isSample) {
+          // Direct hardware robot commands from Abhi's chatbot (drive, turn, reverse, pause, E-STOP, clear E-STOP)
+          if (!fallbackScriptId && isUnoQChatCommand(text)) {
+            if (!useRelayControl) {
+              unoq = await fetchUnoQSnapshot(3500);
+              if (current()) setUnoqLive(unoq);
+            }
+            const relayTransport = useRelayControl
+              ? {
+                  estop: () => robot.estop(),
+                  clearEstop: () => robot.clearEstop(),
+                  drive: (throttle: number, steer: number) => robot.drive(throttle, steer),
+                  stop: () => robot.stopMotors(),
+                }
+              : undefined;
+            const hardwareOnline = useRelayControl ? robot.roverConnected || robot.relayConnected : Boolean(unoq);
+            const cmdRes = await executeUnoQChatCommand(
+              text,
+              lang,
+              user.role === "Supervisor",
+              hardwareOnline,
+              relayTransport,
+            );
+            if (cmdRes?.handled && current()) {
+              show(cmdRes.reply, {
+                sources: [
+                  {
+                    id: "unoq",
+                    label: useRelayControl
+                      ? "Pyro Connect relay (live control)"
+                      : unoq
+                        ? "Arduino UNO Q (live control)"
+                        : "Arduino UNO Q (offline)",
+                  },
+                ],
+                actions: [
+                  {
+                    id: useRelayControl ? "robot" : "unoq",
+                    kind: "link",
+                    label: useRelayControl
+                      ? lang === "es"
+                        ? "Abrir control del robot"
+                        : "Open robot control"
+                      : lang === "es"
+                        ? "Abrir UNO Q AI Studio"
+                        : "Open UNO Q AI Studio",
+                    href: useRelayControl ? "/dashboard/robot" : "/dashboard/uno-q",
+                  },
+                ],
+              });
+              aiHistory.current = [...turns, { role: "assistant", content: cmdRes.reply }];
+              if (spoken || speakAllEnabled()) say(cmdRes.reply);
+              return;
+            }
+          }
+
+          unoq = await fetchUnoQSnapshot(3500);
+          if (current()) setUnoqLive(unoq);
+
+          // Live Arduino UNO Q camera & Atharv model fire/obstacle/verifier/model/movement check
+          const asksLive = fallbackScriptId === "kitchen-clear" || isUnoQLiveStatusQuery(text);
+          if (asksLive && current()) {
+            if (unoq) {
+              const liveReply = buildLiveFireReply(unoq, lang, text);
+              setThinking(false);
+              setLoadStatus(null);
+              setMessages((m) => [
+                ...m,
+                {
+                  id: replyId,
+                  role: "assistant",
+                  reply: liveReply,
+                  demo: false,
+                  sources: [{ id: "unoq", label: "Arduino UNO Q (live Atharv models)" }],
+                  actions: [
+                    { id: "unoq", kind: "link", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio", href: "/dashboard/uno-q" },
+                    { id: "robot", kind: "link", label: lang === "es" ? "Abrir control del robot" : "Open robot control", href: "/dashboard/robot" },
+                  ],
+                },
+              ]);
+              aiHistory.current = [...turns, { role: "assistant", content: liveReply.paragraphs.join("\n\n") }];
+              if (spoken || speakAllEnabled()) say(liveReply.paragraphs.join(" "));
+              return;
+            }
+
             // Live mode (default): never simulate when UNO Q is offline — report plainly
             const offlineReply = buildUnoQOfflineReply(lang);
             setThinking(false);
@@ -801,21 +883,13 @@ export function AssistantChat() {
             if (spoken || speakAllEnabled()) say(offlineReply.paragraphs.join(" "));
             return;
           }
-
-          if (fallbackScriptId) {
-            setThinking(false);
-            setLoadStatus(null);
-            setMessages((m) => [...m, { id: replyId, role: "assistant", reply: sampleScript[fallbackScriptId].reply, demo: true }]);
-            if (spoken || speakAllEnabled()) say(sampleScript[fallbackScriptId].reply.paragraphs[0], "en-US");
-            return;
-          }
         }
 
         const { answerPyro, isLoaded } = await import("@/lib/pyro-llm");
         if (!isLoaded()) setLoadStatus(t.starting);
         const notes = getKitchenNotes();
         const promptContext = isSample
-          ? [unoq ? formatUnoQContext(unoq) : "", kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n")
+          ? [kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n")
           : [formatUnoQContext(unoq), buildLiveOperatorContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n");
         const { text: answer, docIds } = await answerPyro(
           turns,
@@ -829,7 +903,7 @@ export function AssistantChat() {
         if (!current()) return;
         const final = answer || t.noAnswer;
         const baseSources = answerSources(lang, { question: text, docIds, safety: false, usedNotes: notes.length > 0 });
-        const sources = unoq ? [{ id: "unoq", label: "Arduino UNO Q (live)" }, ...baseSources].slice(0, 4) : baseSources;
+        const sources = !isSample && unoq ? [{ id: "unoq", label: "Arduino UNO Q (live)" }, ...baseSources].slice(0, 4) : baseSources;
         show(final, {
           sources,
           actions: answerActions(lang, text, final),
@@ -886,11 +960,12 @@ export function AssistantChat() {
 
   function openChat(c: SavedChat<Message>) {
     newChat();
+    const restored = sanitizeRestoredMessages(c.messages);
     chatId.current = c.id;
     setCurrentChatId(c.id);
-    setMessages(c.messages);
+    setMessages(restored);
     setTitle(c.title);
-    aiHistory.current = c.messages.flatMap((m): ChatTurn[] =>
+    aiHistory.current = restored.flatMap((m): ChatTurn[] =>
       m.role === "user" ? [{ role: "user", content: m.text }] : m.role === "assistant" && (m.ai || m.safety) ? [{ role: "assistant", content: m.reply.paragraphs.join("\n\n") }] : [],
     );
     setHistoryOpen(false);
@@ -904,6 +979,76 @@ export function AssistantChat() {
   }
 
   const empty = messages.length === 0;
+
+  // Apple exponential power4.out staggered entrance on the welcome stage
+  useEffect(() => {
+    if (!empty) return;
+    const container = welcomeRef.current;
+    if (!container) return;
+    const targets = container.querySelectorAll<HTMLElement>("[data-pyro-welcome]");
+    if (targets.length === 0) return;
+
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    if (reduced) {
+      gsap.set(targets, { clearProps: "all" });
+      return;
+    }
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        targets,
+        { opacity: 0, y: 18, scale: 0.985 },
+        {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.76,
+          stagger: 0.042,
+          ease: "power4.out",
+          clearProps: "transform,opacity",
+        },
+      );
+    }, container);
+
+    return () => ctx.revert();
+  }, [empty]);
+
+  // Pointer-tracked Apple Liquid Glass specular sheen on [data-specular] suggestion cards
+  useEffect(() => {
+    if (!empty) return;
+    const container = welcomeRef.current;
+    if (!container) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    if (reduced) return;
+
+    let raf = 0;
+    let lastEvent: PointerEvent | null = null;
+
+    const updateSpecular = () => {
+      raf = 0;
+      const e = lastEvent;
+      if (!e) return;
+      const card = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-specular]");
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+      const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+      card.style.setProperty("--mx", `${x.toFixed(1)}%`);
+      card.style.setProperty("--my", `${y.toFixed(1)}%`);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      lastEvent = e;
+      if (!raf) raf = window.requestAnimationFrame(updateSpecular);
+    };
+
+    container.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      container.removeEventListener("pointermove", onMove);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [empty]);
+
   const brief = isSample
     ? briefing(lang, user, zones, [...live, ...demoIncidents], demoRobot.battery, kitchenNotes.length)
     : buildLiveBriefing(lang, user, unoqLive, kitchenNotes.length);
@@ -1078,21 +1223,41 @@ export function AssistantChat() {
 
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           {empty ? (
-            <div className="ios-flame-hero mx-auto flex min-h-full max-w-[820px] flex-col justify-center rounded-[22px] px-6 py-12">
-              <div className="flex flex-col items-center">
-                <div className="mb-4 rounded-[32px] border border-ember/30 bg-ember/15 p-3 shadow-[0_14px_40px_-8px_rgba(232,69,44,0.65)] backdrop-blur-xl">
+            <div
+              ref={welcomeRef}
+              className="ios-flame-hero relative mx-auto flex min-h-full max-w-[820px] flex-col justify-center overflow-hidden rounded-[22px] px-6 py-12"
+            >
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/renders/pyro-studio-hero.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 h-full w-full object-cover object-top opacity-[0.22] [mask-image:radial-gradient(68%_62%_at_50%_28%,#000_0%,rgba(0,0,0,0.52)_48%,transparent_84%)] [-webkit-mask-image:radial-gradient(68%_62%_at_50%_28%,#000_0%,rgba(0,0,0,0.52)_48%,transparent_84%)]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-app/20 via-surface/35 to-surface/90" />
+              </div>
+
+              <div className="relative z-10 flex flex-col items-center">
+                <div
+                  data-pyro-welcome
+                  className="mb-4 rounded-[32px] border border-ember/30 bg-ember/15 p-3 shadow-[0_14px_40px_-8px_rgba(232,69,44,0.65)] backdrop-blur-xl"
+                >
                   <PyroPresence mood={mood} stream={mic.stream} lang={lang} />
                 </div>
-                <span className="ios-hero-badge mb-3">
+                <span data-pyro-welcome className="ios-hero-badge mb-3">
                   <span className={cn("size-2 rounded-full", unoqLive ? "bg-ok" : isSample ? "bg-ember" : "bg-ink-3")} />
                   {unoqLive ? "Live · Arduino UNO Q" : isSample ? "Sample preview" : "Ready"}
                 </span>
-                <h2 className="ios-hero-title text-balance text-center text-[clamp(2.1rem,4vw,3.15rem)]">
+                <h2 data-pyro-welcome className="ios-hero-title text-balance text-center text-[clamp(2.1rem,4vw,3.15rem)]">
                   {t.greet(user.firstName)}
                 </h2>
               </div>
               {proactive && (
-                <div className="mx-auto mt-4 flex max-w-[600px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-fill/45 px-4 py-2.5 text-[13.5px] leading-relaxed text-ink-2 shadow-[inset_0_1px_0_rgba(238,243,246,0.04)]">
+                <div
+                  data-pyro-welcome
+                  className="relative z-10 mx-auto mt-4 flex max-w-[620px] items-center gap-3 rounded-2xl border border-white/[0.13] bg-surface/60 px-4 py-2.5 text-[13.5px] leading-relaxed text-ink-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_38px_-22px_rgba(0,0,0,0.88)] backdrop-blur-2xl"
+                >
                   <p className="min-w-0 flex-1">{brief}</p>
                   <button
                     onClick={() => say(brief)}
@@ -1103,41 +1268,41 @@ export function AssistantChat() {
                   </button>
                 </div>
               )}
-              <div className="mt-8">
+              <div data-pyro-welcome className="relative z-10 mt-8">
                 <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} big />
               </div>
-              <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
+              <ul className="relative z-10 mt-6 grid gap-2.5 sm:grid-cols-2">
                 {actions[lang].map((a) => (
-                  <li key={a.id}>
-                    <SuggestionButton icon={a.icon} title={a.title} sub={a.sub} onClick={() => runAction(a.id, a.title, false)} />
+                  <li key={a.id} data-pyro-welcome>
+                    <SuggestionButton icon={a.icon} title={a.title} sub={a.sub} accent="ember" onClick={() => runAction(a.id, a.title, false)} />
                   </li>
                 ))}
               </ul>
               {isSample ? (
-                <ul className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+                <ul className="relative z-10 mt-2.5 grid gap-2.5 sm:grid-cols-2">
                   {lang === "es" &&
                     spanishSampleQuestions.map((q) => (
-                      <li key={q.title}>
-                        <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} onClick={() => send(q.title)} />
+                      <li key={q.title} data-pyro-welcome>
+                        <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} accent="brand" onClick={() => send(q.title)} />
                       </li>
                     ))}
                   {lang === "en" &&
                     sampleSuggestions.map((s) => (
-                      <li key={s.id}>
-                        <SuggestionButton icon={s.icon} title={s.title} sub={s.sub} onClick={() => send(s.title, s.id)} />
+                      <li key={s.id} data-pyro-welcome>
+                        <SuggestionButton icon={s.icon} title={s.title} sub={s.sub} accent="brand" onClick={() => send(s.title, s.id)} />
                       </li>
                     ))}
                 </ul>
               ) : (
-                <ul className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+                <ul className="relative z-10 mt-2.5 grid gap-2.5 sm:grid-cols-2">
                   {liveQuestions[lang].map((q) => (
-                    <li key={q.title}>
-                      <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} onClick={() => send(q.title)} />
+                    <li key={q.title} data-pyro-welcome>
+                      <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} accent="brand" onClick={() => send(q.title)} />
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="mt-7 text-center text-[12px] tracking-[0.005em] text-ink-3">{t.note}</p>
+              <p data-pyro-welcome className="relative z-10 mt-7 text-center text-[12px] tracking-[0.005em] text-ink-3">{t.note}</p>
             </div>
           ) : (
             <div className="mx-auto max-w-[820px] space-y-8 px-6 py-9">
@@ -1202,17 +1367,38 @@ export function AssistantChat() {
   );
 }
 
-function SuggestionButton({ icon: Icon, title, sub, onClick }: { icon: React.ElementType; title: string; sub: string; onClick: () => void }) {
+function SuggestionButton({
+  icon: Icon,
+  title,
+  sub,
+  accent = "brand",
+  onClick,
+}: {
+  icon: React.ElementType;
+  title: string;
+  sub: string;
+  accent?: "brand" | "ember";
+  onClick: () => void;
+}) {
   return (
     <button
+      type="button"
+      data-specular
       onClick={onClick}
-      className="press obsidian-card group flex w-full items-start gap-3.5 rounded-2xl px-4 py-3.5 text-left hover:-translate-y-px"
+      className="apple-glass-card press group flex w-full items-start gap-3.5 px-4 py-3.5 text-left hover:-translate-y-0.5"
     >
-      <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl border border-white/[0.08] bg-fill/65 text-ink-2 transition-[border-color,color,background-color] duration-200 group-hover:border-brand/35 group-hover:bg-brand/[0.09] group-hover:text-brand">
-        <Icon className="size-4" strokeWidth={1.8} />
+      <span
+        className={cn(
+          "mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] transition-[border-color,color,background-color,box-shadow,transform] duration-200 group-hover:scale-[1.04]",
+          accent === "ember"
+            ? "border-ember/25 bg-ember/[0.12] text-ember group-hover:border-ember/55 group-hover:bg-ember/[0.2] group-hover:shadow-[0_0_22px_-4px_rgba(252,115,77,0.55)]"
+            : "border-brand/25 bg-brand/[0.11] text-brand group-hover:border-brand/55 group-hover:bg-brand/[0.18] group-hover:shadow-[0_0_22px_-4px_rgba(2,151,222,0.55)]",
+        )}
+      >
+        <Icon className="size-[17px]" strokeWidth={1.85} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] font-medium tracking-[-0.01em] text-ink">{title}</span>
+        <span className="block text-[14px] font-medium tracking-[-0.01em] text-ink transition-colors group-hover:text-white">{title}</span>
         <span className="mt-0.5 block text-[12.5px] leading-snug text-ink-2">{sub}</span>
       </span>
     </button>

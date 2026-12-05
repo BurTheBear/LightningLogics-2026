@@ -5,7 +5,7 @@
  * feed (`#live-stream`), with ACK-paced zero-bufferbloat binary WebSocket
  * (`/ws/camera`) primary transport, automatic MJPEG (`/api/stream.mjpg`) and
  * `/api/snapshot.jpg` fallback, smoothly interpolated targeting reticles,
- * center ±14% deadband alignment corridor, top bearing compass tick tape,
+ * center ±32% deadband alignment corridor, top bearing compass tick tape,
  * and selectable `optical` / `thermal` / `raw` HUD modes.
  *
  * Export contract:
@@ -755,7 +755,7 @@ export function initVisionHud({
     const rect = canvasEl.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
-    const nextDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     if (
       w !== canvasCssW ||
@@ -1308,7 +1308,7 @@ export function initVisionHud({
   function drawDeadbandCorridor(c, hud, vp, nav) {
     const cx = vp.vx + vp.vw * 0.5;
     const cy = vp.vy + vp.vh * 0.5;
-    const halfBand = vp.vw * (CENTER_DEADBAND_NORM * 0.5); // ±7% width => ±14% dx_norm
+    const halfBand = vp.vw * (CENTER_DEADBAND_NORM * 0.5); // ±16% width => ±32% dx_norm
 
     const topY = hud.y + 56;
     const botY = hud.y + hud.h - 28;
@@ -1330,7 +1330,7 @@ export function initVisionHud({
 
     c.save();
 
-    // Subtle corridor fill when fire is aligned inside ±14% deadband
+    // Subtle corridor fill when fire is aligned inside ±32% deadband
     if (inCorridor) {
       const bandGrad = c.createLinearGradient(0, topY, 0, botY);
       bandGrad.addColorStop(0, "rgba(252, 115, 77, 0.01)");
@@ -1340,7 +1340,7 @@ export function initVisionHud({
       c.fillRect(leftX, topY, halfBand * 2, botY - topY);
     }
 
-    // Left & right ±14% alignment rails (segmented vertical precision lines)
+    // Left & right ±32% alignment rails (segmented vertical precision lines)
     c.strokeStyle = `rgba(${railRgb}, ${railAlpha})`;
     c.lineWidth = inCorridor ? 1.25 : 1;
     c.setLineDash([6, 6]);
@@ -1402,13 +1402,13 @@ export function initVisionHud({
     c.arc(cx, cy, 1.8, 0, Math.PI * 2);
     c.fill();
 
-    // ±14% micro label at bottom of corridor
+    // ±32% micro label at bottom of corridor
     if (hud.w > 240) {
       c.font = `600 8.5px ${FONT_MONO}`;
       c.textAlign = "center";
       c.textBaseline = "top";
       c.fillStyle = `rgba(${railRgb}, ${inCorridor ? 0.92 : 0.58})`;
-      c.fillText("±14%", cx, botY + 3);
+      c.fillText("±32%", cx, botY + 3);
     }
 
     c.restore();
@@ -1887,6 +1887,8 @@ export function initVisionHud({
   // Animation Loop Lifecycle
   // -------------------------------------------------------------------------
 
+  const MIN_HUD_FRAME_MS = 22;
+
   function tick(nowMs) {
     if (disposed) return;
     rafId = null;
@@ -1895,7 +1897,12 @@ export function initVisionHud({
       return;
     }
 
-    const dtSec = lastRafTs > 0 ? Math.min(0.1, (nowMs - lastRafTs) / 1000) : 0.016;
+    if (lastRafTs > 0 && nowMs - lastRafTs < MIN_HUD_FRAME_MS) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
+
+    const dtSec = lastRafTs > 0 ? Math.min(0.1, (nowMs - lastRafTs) / 1000) : 0.022;
     lastRafTs = nowMs;
 
     stepInterpolation(dtSec);

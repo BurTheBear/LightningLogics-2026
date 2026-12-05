@@ -83,16 +83,14 @@ export type UnoQLiveSnapshot = {
     deploy_threshold: number;
     zone: string;
     motors_armed: boolean;
-    auto_deploy_enabled: boolean;
     speed_limit?: number;
+    auto_patrol?: boolean;
   };
   safety: {
     manual_stop: boolean;
-    blanket_loaded: boolean;
-    deploying: boolean;
-    arm_angle_deg: number;
     stm32_bridge_connected: boolean;
     stm32_last_error: string | null;
+    blanket_mode?: string;
   };
   fire_detections: UnoQLiveDetection[];
   obstacle_detections: UnoQLiveDetection[];
@@ -124,12 +122,21 @@ export type UnoQCommandResult = {
   data?: Record<string, unknown>;
 };
 
+export type ChatCommandTransport = {
+  estop: () => Promise<UnoQCommandResult>;
+  clearEstop: () => Promise<UnoQCommandResult>;
+  drive: (throttle: number, steer: number, durationMs: number) => Promise<UnoQCommandResult>;
+  stop: () => Promise<UnoQCommandResult>;
+};
+
 export const PUBLIC_UNOQ_TUNNEL_URL = "https://irrigation-cingular-bedrooms-alot.trycloudflare.com";
 export const UNOQ_DEFAULT_TUNNEL_KEY = "pyro.unoq.default_tunnel";
 export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
 export const UNOQ_URL_CHANGE_EVENT = "pyro-unoq-url-change";
 
 let defaultTunnelSynced = false;
+let queryParamApplied = false;
+let memorySavedUnoQUrl: string | null = null;
 
 export function subscribeUnoQUrl(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
@@ -141,7 +148,15 @@ export function subscribeUnoQUrl(onChange: () => void): () => void {
   };
 }
 
+/** Deterministic SSR-safe default URL (never inspects window.location.protocol). */
 export function getDefaultUnoQUrl(): string {
+  if (typeof process !== "undefined" && process.env.NEXT_PUBLIC_UNO_Q_URL) {
+    return process.env.NEXT_PUBLIC_UNO_Q_URL.replace(/\/+$/, "");
+  }
+  return LAN_UNOQ_URL;
+}
+
+function getClientDefaultUnoQUrl(): string {
   if (typeof process !== "undefined" && process.env.NEXT_PUBLIC_UNO_Q_URL) {
     return process.env.NEXT_PUBLIC_UNO_Q_URL.replace(/\/+$/, "");
   }
@@ -151,56 +166,88 @@ export function getDefaultUnoQUrl(): string {
   return LAN_UNOQ_URL;
 }
 
-export function saveUnoQUrl(url: string): string {
-  const clean = url.trim().replace(/\/+$/, "") || getDefaultUnoQUrl();
+function stripUnoQQueryParam(): void {
+  if (typeof window === "undefined") return;
   try {
-    const prev = window.localStorage.getItem(UNOQ_STORAGE_KEY);
-    window.localStorage.setItem(UNOQ_STORAGE_KEY, clean);
-    // Record the built-in default separately so explicit user-entered tunnel URLs are never overwritten
-    if (!window.localStorage.getItem(UNOQ_DEFAULT_TUNNEL_KEY) || clean === PUBLIC_UNOQ_TUNNEL_URL) {
-      window.localStorage.setItem(UNOQ_DEFAULT_TUNNEL_KEY, PUBLIC_UNOQ_TUNNEL_URL);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("unoq")) return;
+    url.searchParams.delete("unoq");
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(window.history.state, "", next);
+  } catch {
+    // ignore history errors in restricted frames
+  }
+}
+
+export function saveUnoQUrl(url: string): string {
+  const clean = url.trim().replace(/\/+$/, "") || getClientDefaultUnoQUrl();
+  let prev: string | null = memorySavedUnoQUrl;
+  if (typeof window !== "undefined") {
+    try {
+      prev = window.localStorage.getItem(UNOQ_STORAGE_KEY) ?? prev;
+    } catch {
+      // use memory fallback
     }
+  }
+  memorySavedUnoQUrl = clean;
+  queryParamApplied = true;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(UNOQ_STORAGE_KEY, clean);
+      // Record the built-in default separately so explicit user-entered tunnel URLs are never overwritten
+      if (!window.localStorage.getItem(UNOQ_DEFAULT_TUNNEL_KEY) || clean === PUBLIC_UNOQ_TUNNEL_URL) {
+        window.localStorage.setItem(UNOQ_DEFAULT_TUNNEL_KEY, PUBLIC_UNOQ_TUNNEL_URL);
+      }
+    } catch {
+      // storage blocked/full: keep clean URL in memorySavedUnoQUrl
+    }
+    stripUnoQQueryParam();
     if (prev !== clean) {
       window.dispatchEvent(new Event(UNOQ_URL_CHANGE_EVENT));
     }
-  } catch {
-    // ignore storage errors
   }
   return clean;
 }
 
 /**
  * Pure read for useSyncExternalStore — NEVER mutates localStorage or dispatches events.
- * Always honors explicit ?unoq=... params and user-saved URLs.
+ * Honors ?unoq=... only before initial boot sync / manual save; user edits always win thereafter.
  */
 export function getSavedUnoQUrl(): string {
   if (typeof window === "undefined") return getDefaultUnoQUrl();
+  const isHttpsPage = window.location.protocol === "https:";
+  const sanitizeForPage = (candidate: string): string => {
+    const clean = candidate.trim().replace(/\/+$/, "");
+    if (isHttpsPage && clean.startsWith("http://") && !clean.includes("127.0.0.1") && !clean.includes("localhost")) {
+      return PUBLIC_UNOQ_TUNNEL_URL;
+    }
+    return clean;
+  };
   try {
-    // One-tap setup via ?unoq=https://... query parameter (pure read)
-    const params = new URLSearchParams(window.location.search);
-    const qp = params.get("unoq");
-    if (qp && qp.trim()) {
-      return qp.trim().replace(/\/+$/, "");
+    if (!queryParamApplied && memorySavedUnoQUrl === null) {
+      const params = new URLSearchParams(window.location.search);
+      const qp = params.get("unoq");
+      if (qp && qp.trim()) {
+        return qp.trim().replace(/\/+$/, "");
+      }
     }
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY);
     if (saved && saved.trim()) {
-      const clean = saved.trim().replace(/\/+$/, "");
-      // Avoid stale plain LAN http:// when loaded from an HTTPS website (read-only fallback)
-      const isHttpsPage = window.location.protocol === "https:";
-      if (isHttpsPage && clean.startsWith("http://") && !clean.includes("127.0.0.1") && !clean.includes("localhost")) {
-        return PUBLIC_UNOQ_TUNNEL_URL;
-      }
-      return clean;
+      return sanitizeForPage(saved);
     }
   } catch {
-    // ignore storage errors
+    // ignore storage errors; fall through to in-memory fallback
   }
-  return getDefaultUnoQUrl();
+  if (memorySavedUnoQUrl) {
+    return sanitizeForPage(memorySavedUnoQUrl);
+  }
+  return getClientDefaultUnoQUrl();
 }
 
 /**
- * Client-side one-time sync: persists explicit ?unoq=... query params and upgrades a previously
- * auto-saved built-in tunnel URL if PUBLIC_UNOQ_TUNNEL_URL changed, while preserving any explicit user URL.
+ * Client-side one-time sync: persists explicit ?unoq=... query params once (and strips them from the URL),
+ * and upgrades a previously auto-saved built-in tunnel URL if PUBLIC_UNOQ_TUNNEL_URL changed, while
+ * preserving any explicit user URL.
  */
 export function syncUnoQDefaultTunnelOnce(): void {
   if (typeof window === "undefined" || defaultTunnelSynced) return;
@@ -212,6 +259,7 @@ export function syncUnoQDefaultTunnelOnce(): void {
       saveUnoQUrl(qp);
       return;
     }
+    queryParamApplied = true;
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY)?.trim().replace(/\/+$/, "") || "";
     const lastBuiltIn = window.localStorage.getItem(UNOQ_DEFAULT_TUNNEL_KEY)?.trim().replace(/\/+$/, "") || "";
     if (saved && lastBuiltIn && lastBuiltIn !== PUBLIC_UNOQ_TUNNEL_URL && saved === lastBuiltIn) {
@@ -223,34 +271,51 @@ export function syncUnoQDefaultTunnelOnce(): void {
       window.localStorage.setItem(UNOQ_DEFAULT_TUNNEL_KEY, PUBLIC_UNOQ_TUNNEL_URL);
     }
   } catch {
-    // ignore storage errors
+    queryParamApplied = true;
   }
 }
 
-function isValidSnapshot(data: unknown): data is UnoQLiveSnapshot {
+export function isValidUnoQSnapshot(data: unknown): data is UnoQLiveSnapshot {
+  if (!data || typeof data !== "object") return false;
+  const d = data as Record<string, unknown>;
+  const nav = d.navigation as Record<string, unknown> | null | undefined;
+  const safety = d.safety as Record<string, unknown> | null | undefined;
   return Boolean(
-    data &&
-      typeof data === "object" &&
-      "navigation" in data &&
-      "safety" in data &&
-      (data as UnoQLiveSnapshot).navigation &&
-      (data as UnoQLiveSnapshot).safety,
+    nav &&
+      typeof nav === "object" &&
+      typeof nav.action === "string" &&
+      safety &&
+      typeof safety === "object" &&
+      typeof safety.manual_stop === "boolean",
   );
 }
 
-async function probeUnoQEndpoint(baseUrl: string, timeoutMs: number): Promise<UnoQLiveSnapshot | null> {
+async function probeUnoQEndpoint(
+  baseUrl: string,
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): Promise<UnoQLiveSnapshot | null> {
+  if (externalSignal?.aborted) return null;
   const ctrl = new AbortController();
+  const onExternalAbort = () => ctrl.abort();
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
   const tid = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${baseUrl}/api/status`, { cache: "no-store", signal: ctrl.signal });
-    window.clearTimeout(tid);
     if (!res.ok) return null;
     const data: unknown = await res.json().catch(() => null);
-    return isValidSnapshot(data) ? data : null;
+    return isValidUnoQSnapshot(data) ? data : null;
   } catch {
-    window.clearTimeout(tid);
     return null;
+  } finally {
+    window.clearTimeout(tid);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
+}
+
+function isLocalCandidateUrl(url: string): boolean {
+  if (url === PUBLIC_UNOQ_TUNNEL_URL || /\.trycloudflare\.com\b/i.test(url)) return false;
+  return /^http:\/\/(127\.0\.0\.1|localhost|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|q\.local)/i.test(url);
 }
 
 async function discoverUnoQWithSnapshot(
@@ -277,14 +342,47 @@ async function discoverUnoQWithSnapshot(
       }),
     ),
   );
-  const probes = candidates.map(async (url) => {
-    const snapshot = await probeUnoQEndpoint(url, timeoutMs);
-    if (!snapshot) throw new Error("unreachable");
-    return { url: saveUnoQUrl(url), snapshot };
+  if (candidates.length === 0) return null;
+
+  type ProbeResult = { index: number; url: string; snapshot: UnoQLiveSnapshot; local: boolean };
+  const controllers = candidates.map(() => new AbortController());
+  const settledFlags = candidates.map(() => false);
+
+  const probes: Promise<ProbeResult>[] = candidates.map((url, index) => {
+    const local = isLocalCandidateUrl(url);
+    return probeUnoQEndpoint(url, timeoutMs, controllers[index].signal).then((snapshot) => {
+      settledFlags[index] = true;
+      if (!snapshot) throw new Error("unreachable");
+      return { index, url, snapshot, local };
+    });
   });
+
   try {
-    return await Promise.any(probes);
+    let winner = await Promise.any(probes);
+
+    // If a tunnel beat LAN/USB on an HTTP page while local probes are still in flight, give local probes 200ms to win
+    if (!isHttpsPage && !winner.local) {
+      const pendingLocal = probes.filter((_, i) => isLocalCandidateUrl(candidates[i]) && !settledFlags[i]);
+      if (pendingLocal.length > 0) {
+        let graceTimer = 0;
+        const localWinner = await Promise.race<ProbeResult | null>([
+          Promise.any(pendingLocal).catch(() => null),
+          new Promise<null>((resolve) => {
+            graceTimer = window.setTimeout(() => resolve(null), 200);
+          }),
+        ]);
+        if (graceTimer) window.clearTimeout(graceTimer);
+        if (localWinner) winner = localWinner;
+      }
+    }
+
+    controllers.forEach((c, i) => {
+      if (i !== winner.index) c.abort();
+    });
+    const savedUrl = saveUnoQUrl(winner.url);
+    return { url: savedUrl, snapshot: winner.snapshot };
   } catch {
+    controllers.forEach((c) => c.abort());
     return null;
   }
 }
@@ -310,8 +408,6 @@ const INFORMATIONAL_QUESTION =
 const CMD_CLEAR_STOP =
   /\b(clear|reset|release|resume)\b.{0,18}\b(e-?stop|stop|pyro)\b|\b(start pyro|clear stop)\b|\b(quitar|desactivar)\b.{0,18}\b(paro|e-?stop)\b/i;
 const CMD_ESTOP = /\b(e-?stop|emergency stop|stop pyro|halt pyro|stop the robot|freeze|paro de emergencia)\b|det[eé]n a pyro/i;
-const CMD_DEPLOY_BLANKET = /\b(deploy|lay|launch|drop|swing)\b.{0,22}\b(blanket|arm|manta)\b|\bdesplegar\b.{0,18}\bmanta\b/i;
-const CMD_RELOAD_BLANKET = /\b(reload|stow|retract|reset)\b.{0,20}\b(blanket|arm|manta)\b|\brecargar\b.{0,18}\bmanta\b/i;
 const CMD_FORWARD = /\b(move|drive|go)\b.{0,12}\b(forward|ahead|straight)\b|\badelante\b/i;
 const CMD_REVERSE = /\b(back up|move back|drive back|reverse)\b|\batr[aá]s\b/i;
 const CMD_LEFT = /\b(turn|steer|rotate|move|go)\b.{0,10}\b(left)\b|\bizquierda\b/i;
@@ -324,8 +420,6 @@ export function isUnoQChatCommand(text: string): boolean {
   return (
     CMD_CLEAR_STOP.test(t) ||
     CMD_ESTOP.test(t) ||
-    CMD_DEPLOY_BLANKET.test(t) ||
-    CMD_RELOAD_BLANKET.test(t) ||
     CMD_FORWARD.test(t) ||
     CMD_REVERSE.test(t) ||
     CMD_LEFT.test(t) ||
@@ -348,14 +442,19 @@ export function isUnoQLiveStatusQuery(text: string): boolean {
   );
 }
 
-function formatMotorFeedback(data?: Record<string, unknown>): string {
+function formatMotorFeedback(data?: Record<string, unknown>, lang: "en" | "es" = "en"): string {
   const l = typeof data?.motor_left_pct === "number" ? data.motor_left_pct : null;
   const r = typeof data?.motor_right_pct === "number" ? data.motor_right_pct : null;
   const ms = typeof data?.duration_ms === "number" ? data.duration_ms : null;
   if (l === null || r === null) return "";
   const fmt = (v: number) => (v > 0 ? `+${v}%` : `${v}%`);
-  const dur = ms && ms > 0 ? `, auto-brake after ${(ms / 1000).toFixed(2).replace(/0$/, "")}s` : "";
-  return ` (L ${fmt(l)} / R ${fmt(r)}${dur})`;
+  const secs = ms && ms > 0 ? (ms / 1000).toFixed(2).replace(/0$/, "") : null;
+  const dur = secs
+    ? lang === "es"
+      ? `, freno automático tras ${secs}s`
+      : `, auto-brake after ${secs}s`
+    : "";
+  return lang === "es" ? ` (I ${fmt(l)} / D ${fmt(r)}${dur})` : ` (L ${fmt(l)} / R ${fmt(r)}${dur})`;
 }
 
 export async function executeUnoQChatCommand(
@@ -363,50 +462,66 @@ export async function executeUnoQChatCommand(
   lang: "en" | "es",
   isSupervisor: boolean,
   online = true,
+  transport?: ChatCommandTransport,
 ): Promise<{ handled: boolean; ok: boolean; reply: string } | null> {
   const t = text.trim();
   if (!isUnoQChatCommand(t)) return null;
+  const es = lang === "es";
+
+  const doEstop = () => (transport ? transport.estop() : postUnoQCommand("/api/estop"));
+  const doClearEstop = () => (transport ? transport.clearEstop() : postUnoQCommand("/api/clear_estop"));
+  const doDrive = (throttle: number, steer: number, durationMs: number) =>
+    transport
+      ? transport.drive(throttle, steer, durationMs)
+      : postUnoQCommand("/api/drive", { throttle, steer, duration_ms: durationMs });
+  const doStop = () =>
+    transport
+      ? transport.stop()
+      : postUnoQCommand("/api/drive", { throttle: 0.0, steer: 0.0, duration_ms: 0 });
 
   if (CMD_CLEAR_STOP.test(t)) {
     if (!isSupervisor) {
       return {
         handled: true,
         ok: false,
-        reply: lang === "es" ? "Solo un supervisor puede quitar el paro de emergencia." : "Only a supervisor can clear E-STOP.",
+        reply: es ? "Solo un supervisor puede quitar el paro de emergencia." : "Only a supervisor can clear E-STOP.",
       };
     }
     if (!online) {
       return {
         handled: true,
         ok: false,
-        reply:
-          lang === "es"
-            ? "No se pudo quitar el paro de emergencia: el Arduino UNO Q está desconectado."
-            : "Could not clear E-STOP — the Arduino UNO Q is offline. Check the connection in UNO Q AI Studio.",
+        reply: es
+          ? "No se pudo quitar el paro de emergencia: el Arduino UNO Q está desconectado."
+          : "Could not clear E-STOP — the Arduino UNO Q is offline. Check the connection in UNO Q AI Studio.",
       };
     }
-    const res = await postUnoQCommand("/api/clear_estop");
+    const res = await doClearEstop();
     return {
       handled: true,
       ok: res.ok,
       reply: res.ok
-        ? lang === "es"
+        ? es
           ? "Paro de emergencia desactivado en el Arduino UNO Q. PyroBot está listo."
           : "E-STOP cleared on the Arduino UNO Q. PyroBot is ready."
-        : `Could not clear E-STOP${res.error ? ` (${res.error})` : ""} — verify the physical red E-STOP button on the robot is released.`,
+        : es
+          ? `No se pudo quitar el paro de emergencia${res.error ? ` (${res.error})` : ""} — verifica que el botón físico rojo de E-STOP en el robot esté liberado.`
+          : `Could not clear E-STOP${res.error ? ` (${res.error})` : ""} — verify the physical red E-STOP button on the robot is released.`,
     };
   }
 
   if (CMD_ESTOP.test(t)) {
-    const res = await postUnoQCommand("/api/estop");
+    const res = await doEstop();
     return {
       handled: true,
       ok: res.ok,
       reply: res.ok
-        ? lang === "es"
-          ? "Paro de emergencia activado en el Arduino UNO Q. Motores y brazo detenidos."
-          : "Emergency stop latched on the Arduino UNO Q. Drive motors and 180° fire-blanket arm are halted."
-        : `Failed to reach Arduino UNO Q for E-STOP${res.error ? ` (${res.error})` : ""} — press the physical E-STOP switch on the robot immediately.`,
+        ? es
+          ? "Paro de emergencia activado en el Arduino UNO Q. Todos los motores 4WD están detenidos."
+          : "Emergency stop latched on the Arduino UNO Q. All 4WD drive motors are halted immediately."
+        : es
+          ? `No se pudo comunicar el E-STOP al Arduino UNO Q${res.error ? ` (${res.error})` : ""} — presiona el botón físico rojo de E-STOP en el robot de inmediato.`
+          : `Failed to reach Arduino UNO Q for E-STOP${res.error ? ` (${res.error})` : ""} — press the physical E-STOP switch on the robot immediately.`,
     };
   }
 
@@ -414,97 +529,84 @@ export async function executeUnoQChatCommand(
     return {
       handled: true,
       ok: false,
-      reply:
-        lang === "es"
-          ? "El Arduino UNO Q está desconectado. Conéctalo en UNO Q AI Studio antes de enviar comandos de movimiento o manta."
-          : "Arduino UNO Q is offline — command not sent. Connect the robot in UNO Q AI Studio first.",
-    };
-  }
-
-  if (CMD_DEPLOY_BLANKET.test(t)) {
-    const res = await postUnoQCommand("/api/deploy_blanket");
-    let reason = res.error;
-    if (!res.ok && !reason) {
-      if (res.data?.deploying === true) reason = "blanket deployment is already in progress";
-      else if (res.data?.blanket_loaded === false) reason = "fire blanket is already deployed — reload it to 0° first";
-      else reason = "verify E-STOP is clear and the blanket is loaded";
-    }
-    return {
-      handled: true,
-      ok: res.ok,
-      reply: res.ok
-        ? lang === "es"
-          ? "Desplegando el brazo de la manta ignífuga (0° → 180°) en el Arduino UNO Q."
-          : "Deploying the 180° fire-blanket arm on the Arduino UNO Q (0° → 180°). Say 'stop pyro' anytime to halt."
-        : `Could not deploy blanket — ${reason}.`,
-    };
-  }
-
-  if (CMD_RELOAD_BLANKET.test(t)) {
-    const res = await postUnoQCommand("/api/reload_blanket");
-    return {
-      handled: true,
-      ok: res.ok,
-      reply: res.ok
-        ? lang === "es"
-          ? "Brazo de la manta recogido a 0° y marcado como recargado."
-          : "Fire-blanket arm stowed back to 0° and marked reloaded on the Arduino UNO Q."
-        : `Could not reload blanket${res.error ? ` — ${res.error}` : " right now"}.`,
+      reply: es
+        ? "El Arduino UNO Q está desconectado. Conéctalo en UNO Q AI Studio antes de enviar comandos de movimiento."
+        : "Arduino UNO Q is offline — command not sent. Connect the robot in UNO Q AI Studio first.",
     };
   }
 
   if (CMD_FORWARD.test(t)) {
-    const res = await postUnoQCommand("/api/drive", { throttle: 0.48, steer: 0.0, duration_ms: 900 });
+    const res = await doDrive(0.48, 0.0, 900);
     return {
       handled: true,
       ok: res.ok,
       reply: res.ok
-        ? `Moving PyroBot forward on the Arduino UNO Q${formatMotorFeedback(res.data) || " (auto-brake after 0.9s)"}.`
-        : `Could not drive forward — ${res.error || "check that E-STOP is clear"}.`,
+        ? es
+          ? `Moviendo a PyroBot hacia adelante en el Arduino UNO Q${formatMotorFeedback(res.data, "es") || " (freno automático tras 0.9s)"}.`
+          : `Moving PyroBot forward on the Arduino UNO Q${formatMotorFeedback(res.data, "en") || " (auto-brake after 0.9s)"}.`
+        : es
+          ? `No se pudo avanzar — ${res.error || "verifica que el paro de emergencia esté desactivado"}.`
+          : `Could not drive forward — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
   if (CMD_REVERSE.test(t)) {
-    const res = await postUnoQCommand("/api/drive", { throttle: -0.38, steer: 0.0, duration_ms: 850 });
+    const res = await doDrive(-0.38, 0.0, 850);
     return {
       handled: true,
       ok: res.ok,
       reply: res.ok
-        ? `Backing PyroBot up on the Arduino UNO Q${formatMotorFeedback(res.data) || " (auto-brake after 0.85s)"}.`
-        : `Could not back up — ${res.error || "check that E-STOP is clear"}.`,
+        ? es
+          ? `Retrocediendo a PyroBot en el Arduino UNO Q${formatMotorFeedback(res.data, "es") || " (freno automático tras 0.85s)"}.`
+          : `Backing PyroBot up on the Arduino UNO Q${formatMotorFeedback(res.data, "en") || " (auto-brake after 0.85s)"}.`
+        : es
+          ? `No se pudo retroceder — ${res.error || "verifica que el paro de emergencia esté desactivado"}.`
+          : `Could not back up — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
   if (CMD_LEFT.test(t)) {
-    const res = await postUnoQCommand("/api/drive", { throttle: 0.0, steer: -0.58, duration_ms: 650 });
+    const res = await doDrive(0.0, -0.58, 650);
     return {
       handled: true,
       ok: res.ok,
       reply: res.ok
-        ? `Turning PyroBot left on the Arduino UNO Q${formatMotorFeedback(res.data)}.`
-        : `Could not turn left — ${res.error || "check that E-STOP is clear"}.`,
+        ? es
+          ? `Girando a PyroBot a la izquierda en el Arduino UNO Q${formatMotorFeedback(res.data, "es")}.`
+          : `Turning PyroBot left on the Arduino UNO Q${formatMotorFeedback(res.data, "en")}.`
+        : es
+          ? `No se pudo girar a la izquierda — ${res.error || "verifica que el paro de emergencia esté desactivado"}.`
+          : `Could not turn left — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
   if (CMD_RIGHT.test(t)) {
-    const res = await postUnoQCommand("/api/drive", { throttle: 0.0, steer: 0.58, duration_ms: 650 });
+    const res = await doDrive(0.0, 0.58, 650);
     return {
       handled: true,
       ok: res.ok,
       reply: res.ok
-        ? `Turning PyroBot right on the Arduino UNO Q${formatMotorFeedback(res.data)}.`
-        : `Could not turn right — ${res.error || "check that E-STOP is clear"}.`,
+        ? es
+          ? `Girando a PyroBot a la derecha en el Arduino UNO Q${formatMotorFeedback(res.data, "es")}.`
+          : `Turning PyroBot right on the Arduino UNO Q${formatMotorFeedback(res.data, "en")}.`
+        : es
+          ? `No se pudo girar a la derecha — ${res.error || "verifica que el paro de emergencia esté desactivado"}.`
+          : `Could not turn right — ${res.error || "check that E-STOP is clear"}.`,
     };
   }
 
   if (CMD_PAUSE.test(t)) {
-    const res = await postUnoQCommand("/api/drive", { throttle: 0.0, steer: 0.0, duration_ms: 0 });
+    const res = await doStop();
     return {
       handled: true,
       ok: res.ok,
       reply: res.ok
-        ? "Wheels stopped (L 0% / R 0%). PyroBot is holding position."
-        : `Could not pause wheels — ${res.error || "could not reach Arduino UNO Q"}.`,
+        ? es
+          ? "Ruedas detenidas (I 0% / D 0%). PyroBot mantiene su posición."
+          : "Wheels stopped (L 0% / R 0%). PyroBot is holding position."
+        : es
+          ? `No se pudieron detener las ruedas — ${res.error || "no se pudo conectar con el Arduino UNO Q"}.`
+          : `Could not pause wheels — ${res.error || "could not reach Arduino UNO Q"}.`,
     };
   }
 
@@ -559,10 +661,10 @@ export function getActiveUnoQModels(snap: UnoQLiveSnapshot): {
   summaryLine: string;
 } {
   const parts: string[] = [];
-  if (snap.fire_model) parts.push(`Fire: ${snap.fire_model.name} (${snap.inference_ms.fire} ms)`);
-  if (snap.obstacle_model) parts.push(`Obstacle: ${snap.obstacle_model.name} (${snap.inference_ms.obstacle} ms)`);
+  if (snap.fire_model) parts.push(`Fire: ${snap.fire_model.name} (${snap.inference_ms?.fire ?? 0} ms)`);
+  if (snap.obstacle_model) parts.push(`Obstacle: ${snap.obstacle_model.name} (${snap.inference_ms?.obstacle ?? 0} ms)`);
   const verifierName = snap.verifier_model?.name ?? snap.scene_verifier?.model ?? null;
-  const verifierMs = snap.inference_ms.verifier ?? snap.scene_verifier?.inference_ms;
+  const verifierMs = snap.inference_ms?.verifier ?? snap.scene_verifier?.inference_ms;
   if (verifierName) parts.push(`v5 Verifier: ${verifierName}${verifierMs != null ? ` (${verifierMs} ms)` : ""}`);
   const primaryName = snap.fire_model?.name ?? verifierName ?? snap.obstacle_model?.name ?? null;
   return {
@@ -619,8 +721,8 @@ export function buildLiveFireReply(
     {
       icon: safety.manual_stop ? "warn" : safety.stm32_bridge_connected ? "ok" : "warn",
       text: safety.manual_stop
-        ? `E-STOP ACTIVE — motors & arm locked · Camera ${(snap.fps ?? 0).toFixed(1)} FPS`
-        : `Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS) · STM32 ${safety.stm32_bridge_connected ? "connected" : "standby"} · Blanket ${safety.arm_angle_deg}° (${safety.blanket_loaded ? "loaded" : "deployed"})`,
+        ? `E-STOP ACTIVE — all 4WD motors locked · Camera ${(snap.fps ?? 0).toFixed(1)} FPS`
+        : `Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS) · STM32 4WD ${safety.stm32_bridge_connected ? "connected" : "standby"} · AEGIS-DRAG Passive Fire Blanket (0 arm motors)`,
     },
   ];
 
@@ -667,8 +769,8 @@ export function buildLiveFireReply(
       heading: lang === "es" ? "🛑 Paro de emergencia activo (Arduino UNO Q)" : "🛑 E-STOP Active (Arduino UNO Q)",
       paragraphs: [
         lang === "es"
-          ? `El paro de emergencia está activado en el Arduino UNO Q. Motores y brazo detenidos. Detecciones actuales — fuego: ${fireSummary}; personas/obstáculos: ${obstacleSummary}.`
-          : `E-STOP is latched on the Arduino UNO Q, so all drive motors and the 180° blanket arm are locked out. Live detections — fire: ${fireSummary}; humans/obstacles: ${obstacleSummary}.`,
+          ? `El paro de emergencia está activado en el Arduino UNO Q. Todos los motores 4WD están detenidos. Detecciones actuales — fuego: ${fireSummary}; personas/obstáculos: ${obstacleSummary}.`
+          : `E-STOP is latched on the Arduino UNO Q, so all 4WD drive motors are locked out. Live detections — fire: ${fireSummary}; humans/obstacles: ${obstacleSummary}.`,
         ...(verifierText ? [`${verifierText}.`] : []),
       ],
       status: baseStatus,
@@ -829,13 +931,13 @@ export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
   const nav = snap.navigation;
   const safety = snap.safety;
   const fireModelLine = snap.fire_model
-    ? `${snap.fire_model.name} (${snap.fire_model.backend}, ${snap.fire_model.imgsz}px, ${snap.inference_ms.fire} ms)`
+    ? `${snap.fire_model.name} (${snap.fire_model.backend}, ${snap.fire_model.imgsz}px, ${snap.inference_ms?.fire ?? 0} ms)`
     : "not loaded";
   const obstacleModelLine = snap.obstacle_model
-    ? `${snap.obstacle_model.name} (${snap.obstacle_model.backend}, ${snap.obstacle_model.imgsz}px, ${snap.inference_ms.obstacle} ms)`
+    ? `${snap.obstacle_model.name} (${snap.obstacle_model.backend}, ${snap.obstacle_model.imgsz}px, ${snap.inference_ms?.obstacle ?? 0} ms)`
     : "not loaded";
   const verifierModelLine = snap.verifier_model
-    ? `${snap.verifier_model.name} (${snap.verifier_model.backend}, ${snap.verifier_model.imgsz}px, ${snap.inference_ms.verifier ?? snap.scene_verifier?.inference_ms ?? 0} ms)`
+    ? `${snap.verifier_model.name} (${snap.verifier_model.backend}, ${snap.verifier_model.imgsz}px, ${snap.inference_ms?.verifier ?? snap.scene_verifier?.inference_ms ?? 0} ms)`
     : snap.scene_verifier
       ? `${snap.scene_verifier.model} (${snap.scene_verifier.inference_ms} ms)`
       : "not loaded";
@@ -860,7 +962,7 @@ export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
 
   return [
     "LIVE ARDUINO UNO Q HARDWARE TELEMETRY (authoritative real-time state from the robot right now — NEVER fabricate or cite simulated demo incidents or stations):",
-    `- Board: ${snap.board} | STM32 motor/servo bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}`,
+    `- Board: ${snap.board} | STM32 4WD motor bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}`,
     `- Battery/Power: ${batteryLine}`,
     `- Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS, ${snap.frame_count} frames)`,
     ...(triangulationLine ? [`- 3D Triangulation: ${triangulationLine}`] : []),
@@ -876,7 +978,7 @@ export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
     `- Humans/obstacles detected: ${obstacles} (person nearby: ${nav.person_clear ? "no" : "yes — logged for awareness; PyroBot continues moving/pursuing fire without halting for people"}, obstacle blocking: ${nav.obstacle_blocking ? "yes" : "no"})`,
     `- Robot movement guidance: ${nav.action} — ${nav.direction_text}`,
     `- Drive motors: left ${nav.motor_left_pct}%, right ${nav.motor_right_pct}% | bearing ${nav.bearing_deg} deg | standoff ${nav.standoff_cm != null ? `~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm)` : "n/a"} (target 1.0 ft / ${nav.target_standoff_cm ?? 30.5} cm)`,
-    `- Safety: E-STOP ${safety.manual_stop ? "ACTIVE (locked)" : "clear"} | 180-deg blanket arm ${safety.arm_angle_deg} deg (${safety.blanket_loaded ? "loaded" : "deployed"})`,
+    `- Safety: E-STOP ${safety.manual_stop ? "ACTIVE (4WD motors locked)" : "clear"} | Suppression: AEGIS-DRAG passive floor-dragging fire blanket (zero arm motors)`,
     "- Recent hardware events from Arduino UNO Q:",
     ...recentLogs,
   ].join("\n");

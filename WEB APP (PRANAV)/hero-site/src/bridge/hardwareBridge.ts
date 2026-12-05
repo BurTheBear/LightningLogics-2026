@@ -743,6 +743,14 @@ function matchesDeployToken(token: string): boolean {
   );
 }
 
+const LEGACY_SERVO_ARM_CMD_RE =
+  /^(?:arm|servo|set_servo|home_arm|actuate_arm|arm_deploy|arm_release|release_arm)$/;
+
+function isLegacyServoArmCommand(payload: Record<string, unknown>): boolean {
+  const tokens = collectCommandTokens(payload);
+  return tokens.some((token) => LEGACY_SERVO_ARM_CMD_RE.test(token));
+}
+
 function isDeployCommandPayload(payload: Record<string, unknown>): boolean {
   return walkPayloadRecords(payload, (record) => {
     const tokens = collectCommandTokens(record);
@@ -3409,6 +3417,11 @@ export function createHardwareBridge(options: HardwareBridgeOptions = {}): Hardw
       sanitized = cleaned;
       isEstop = isPureEstopCommandPayload(sanitized);
     } catch {
+      return false;
+    }
+
+    // Reject legacy servo-arm actuation commands (PyroBot uses 100% passive AEGIS-DRAG floor-dragging blanket, zero arm motors)
+    if (!isEstop && isLegacyServoArmCommand(sanitized)) {
       return false;
     }
 

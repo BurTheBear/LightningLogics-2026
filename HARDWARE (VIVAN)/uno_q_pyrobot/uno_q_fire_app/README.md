@@ -11,11 +11,12 @@ On-device local AI fire detection, obstacle/person avoidance, live webcam feed, 
   - Works with a USB webcam plugged into your laptop/PC via USB bridge (`pyrobot_unoq_bridge.py`, auto-selects Logitech C925e)
   - Also auto-detects a USB webcam plugged directly into the UNO Q (`/dev/video2+`)
 - **Robot Movement Guidance + STM32U585 Bridge**:
-  - Computes real-time bearing (`deg`), standoff distance (`cm`, targeting `32 cm`), obstacle detours, and differential-drive motor commands (`left_pct`, `right_pct`, `throttle`, `steer`)
-  - Sends live motor, 180° fire-blanket servo, LED, and E-STOP commands to the UNO Q STM32U585 MCU via `Arduino_RouterBridge`
+  - Computes real-time bearing (`deg`), standoff distance (`cm`, targeting `1.0 ft / 30.5 cm`), and dead-straight symmetric differential-drive motor commands (`left_pct`, `right_pct`, `throttle`, `steer`)
+  - Uses the **100% passive AEGIS-DRAG floor-dragging fire blanket** (zero arm motors) on the Freenove 4WD car with a 2"×3" power bank bay and Logitech C925e webcam
+  - Sends live motor, LED, and E-STOP commands to the UNO Q STM32U585 MCU via `Arduino_RouterBridge`
 
 ## Quick Start (from PC)
 ```bash
-python "AI VISION (ATHARV)/pyrobot_unoq_bridge.py" --deploy --bridge
+python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --deploy --bridge
 ```
 Then open `http://127.0.0.1:7000` (or preview in Arduino App Lab) to see the live webcam feed, fire bounding boxes, and robot movement guidance.

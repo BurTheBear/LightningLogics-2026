@@ -28,12 +28,8 @@ export type Telemetry = {
   status: string;
   fireActive: boolean;
   confidence: number | null;
-  blanketLoaded: boolean | null;
-  deploying: boolean;
-  deployProgress: number | null;
   batteryPct: number | null;
   ledBarOn: boolean | null;
-  armAngleDeg: number | null;
 };
 
 export type RobotAlert = { id: string; level: "fire" | "deploy" | "clear" | "estop" | "info"; message: string; timestamp: string };
@@ -68,8 +64,6 @@ type RobotApi = RobotState & {
   drive: (throttle: number, steer: number, speedLimit?: number) => Promise<Result>;
   stopMotors: () => Promise<Result>;
   setLedBar: (on: boolean) => Promise<Result>;
-  deployBlanket: () => Promise<Result>;
-  reloadBlanket: () => Promise<Result>;
   startSimulator: () => Promise<Result>;
   discoverPairingCode: (serverUrl: string) => Promise<string | null>;
 };
@@ -81,12 +75,8 @@ const offlineTelemetry: Telemetry = {
   status: "disconnected",
   fireActive: false,
   confidence: null,
-  blanketLoaded: null,
-  deploying: false,
-  deployProgress: null,
   batteryPct: null,
   ledBarOn: null,
-  armAngleDeg: null,
 };
 
 const initial: RobotState = {
@@ -127,15 +117,23 @@ const wsUrlFor = (serverUrl: string, code: string) => {
   return u.toString();
 };
 
+type PendingEntry = {
+  reqId: string;
+  resolve: (r: Result & Record<string, unknown>) => void;
+  cancel: () => void;
+};
+
 export function RobotProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<RobotState>(initial);
   const ws = useRef<WebSocket | null>(null);
   const unoqOnline = useRef(false);
-  const pending = useRef(new Map<string, (r: Result & Record<string, unknown>) => void>());
+  const reqSeq = useRef(0);
+  const pending = useRef(new Map<string, PendingEntry>());
 
   const flushPending = useCallback((reason: string) => {
-    for (const resolve of pending.current.values()) {
-      resolve({ ok: false, error: reason });
+    for (const entry of pending.current.values()) {
+      entry.cancel();
+      entry.resolve({ ok: false, error: reason });
     }
     pending.current.clear();
   }, []);
@@ -175,11 +173,9 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
         const streamUrl = `${base}/api/stream.mjpg`;
         const statusText = safety.manual_stop
           ? "estop_latched"
-          : safety.deploying
-            ? "deploying"
-            : nav.is_dangerous_fire
-              ? "fire_detected"
-              : nav.action.toLowerCase();
+          : nav.is_dangerous_fire
+            ? "fire_detected"
+            : nav.action.toLowerCase();
         const explicitLedBar = (safety as { led_bar_on?: unknown }).led_bar_on;
         const unoqAlerts = mapUnoQEventLog(snap.event_log);
         patch((s) => ({
@@ -195,15 +191,11 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             status: statusText,
             fireActive: nav.is_dangerous_fire,
             confidence: Math.round((nav.confidence || 0) * 100),
-            blanketLoaded: safety.blanket_loaded,
-            deploying: safety.deploying,
-            deployProgress: safety.deploying ? Math.round((safety.arm_angle_deg / 180) * 100) : safety.blanket_loaded ? 0 : 100,
             batteryPct: snap.battery?.measured && snap.battery.percent != null ? snap.battery.percent : null,
             ledBarOn: typeof explicitLedBar === "boolean" ? explicitLedBar : null,
-            armAngleDeg: safety.arm_angle_deg,
           },
-          fireDetections: snap.fire_detections ?? [],
-          obstacleDetections: snap.obstacle_detections ?? [],
+          fireDetections: Array.isArray(snap.fire_detections) ? snap.fire_detections : [],
+          obstacleDetections: Array.isArray(snap.obstacle_detections) ? snap.obstacle_detections : [],
           frameSize: snap.frame_size ?? null,
           standoffCm: nav.standoff_cm ?? null,
           alerts: mergeUnoQAlerts(s.alerts, unoqAlerts),
@@ -215,10 +207,13 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       } else {
         unoqOnline.current = false;
         setState((s) => {
+          const nextLink: LinkState = s.link === "error" ? "error" : "idle";
+          const nextError = s.link === "error" ? s.error : null;
           if (
             !s.roverConnected &&
             !s.relayConnected &&
-            s.link === "idle" &&
+            s.link === nextLink &&
+            s.error === nextError &&
             s.telemetry.status === "disconnected" &&
             !s.manualStop &&
             s.fireDetections.length === 0 &&
@@ -230,8 +225,8 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
           return {
             ...s,
             mode: "live",
-            link: "idle",
-            error: null,
+            link: nextLink,
+            error: nextError,
             roverConnected: false,
             relayConnected: false,
             simulationRunning: false,
@@ -275,7 +270,9 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   const connect = useCallback(
     (serverUrl: string, pairingCode: string) => {
       flushPending("Reconnecting to the robot server.");
-      ws.current?.close();
+      const prevSock = ws.current;
+      ws.current = null;
+      prevSock?.close();
       let url: string;
       try {
         url = wsUrlFor(serverUrl, pairingCode);
@@ -362,8 +359,14 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
           case "command_ack":
           case "confirm_token": {
             const key = msg.type === "confirm_token" ? "confirm_token" : `cmd:${msg.cmd}`;
-            pending.current.get(key)?.(msg as Result & Record<string, unknown>);
-            pending.current.delete(key);
+            const reqId = typeof msg.reqId === "string" ? msg.reqId : null;
+            const entry = (reqId && pending.current.get(reqId)) || pending.current.get(key);
+            if (entry) {
+              pending.current.delete(key);
+              if (reqId) pending.current.delete(reqId);
+              entry.cancel();
+              entry.resolve(msg as Result & Record<string, unknown>);
+            }
             break;
           }
         }
@@ -395,8 +398,10 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(
     () => () => {
+      const sock = ws.current;
+      ws.current = null;
       flushPending("Component unmounted.");
-      ws.current?.close();
+      sock?.close();
     },
     [flushPending],
   );
@@ -406,20 +411,34 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     return new Promise((resolve) => {
       const sock = ws.current;
       if (!sock || sock.readyState !== WebSocket.OPEN) return resolve({ ok: false, error: "Not connected to the robot." });
+      const prev = pending.current.get(key);
+      if (prev) {
+        pending.current.delete(key);
+        prev.cancel();
+        prev.resolve({ ok: false, error: "Superseded by a newer command." });
+      }
+      const reqId = `${key}:${++reqSeq.current}`;
       let settled = false;
       const t = window.setTimeout(() => {
         if (settled) return;
         settled = true;
-        pending.current.delete(key);
+        if (pending.current.get(key)?.reqId === reqId) {
+          pending.current.delete(key);
+        }
         resolve({ ok: false, error: "The robot server didn't answer." });
       }, 5000);
-      pending.current.set(key, (r) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(t);
-        resolve(r);
-      });
-      sock.send(JSON.stringify(payload));
+      const entry: PendingEntry = {
+        reqId,
+        cancel: () => window.clearTimeout(t),
+        resolve: (r) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(t);
+          resolve(r);
+        },
+      };
+      pending.current.set(key, entry);
+      sock.send(JSON.stringify({ ...payload, reqId }));
     });
   }, []);
   const command = useCallback((cmd: string, extra: Record<string, unknown> = {}) => sendLive({ type: "command", cmd, ...extra }, `cmd:${cmd}`), [sendLive]);
@@ -433,7 +452,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     if (res.ok) {
       unoqOnline.current = true;
       patch({ manualStop: true, manualStopReason: "Dashboard E-stop" });
-      pushAlert(alert("estop", "E-STOP latched on Arduino UNO Q. Motors & arm locked."));
+      pushAlert(alert("estop", "E-STOP latched on Arduino UNO Q. All 4WD drive motors locked."));
       return { ok: true };
     }
     return {
@@ -450,7 +469,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       const res = await postUnoQCommand("/api/clear_estop");
       if (res.ok) {
         patch({ manualStop: false, manualStopReason: null });
-        pushAlert(alert("info", "E-STOP cleared on Arduino UNO Q."));
+        pushAlert(alert("clear", "E-STOP cleared on Arduino UNO Q."));
       }
       return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not clear E-STOP on Arduino UNO Q." };
     }
@@ -503,32 +522,6 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     [command],
   );
 
-  const deployBlanket = useCallback(async (): Promise<Result> => {
-    if (ws.current?.readyState === WebSocket.OPEN) {
-      const tok = await sendLive({ type: "request_confirm_token", action: "deploy_blanket" }, "confirm_token");
-      if (!tok.ok || typeof tok.token !== "string") return { ok: false, error: tok.error || "Couldn't get a confirmation token." };
-      return command("deploy_blanket", { confirmationToken: tok.token });
-    }
-    if (unoqOnline.current) {
-      const res = await postUnoQCommand("/api/deploy_blanket");
-      if (res.ok) pushAlert(alert("deploy", "Deploying 180° fire blanket on Arduino UNO Q."));
-      return res.ok
-        ? { ok: true }
-        : { ok: false, error: res.error || "Could not deploy blanket — verify E-STOP is clear and blanket is loaded." };
-    }
-    return { ok: false, error: "Arduino UNO Q is offline." };
-  }, [sendLive, command, pushAlert]);
-
-  const reloadBlanket = useCallback(async (): Promise<Result> => {
-    if (ws.current?.readyState === WebSocket.OPEN) return command("reload_blanket");
-    if (unoqOnline.current) {
-      const res = await postUnoQCommand("/api/reload_blanket");
-      if (res.ok) pushAlert(alert("info", "Fire blanket reloaded (arm stowed at 0°) on Arduino UNO Q."));
-      return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not reload blanket on Arduino UNO Q." };
-    }
-    return { ok: false, error: "Arduino UNO Q is offline." };
-  }, [command, pushAlert]);
-
   const startSimulator = useCallback(async (): Promise<Result> => {
     return { ok: false, error: "Simulator is disabled — PyroBot uses live Arduino UNO Q hardware data only." };
   }, []);
@@ -544,8 +537,8 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const api = useMemo<RobotApi>(
-    () => ({ ...state, connect, disconnect, estop, clearEstop, drive, stopMotors, setLedBar, deployBlanket, reloadBlanket, startSimulator, discoverPairingCode }),
-    [state, connect, disconnect, estop, clearEstop, drive, stopMotors, setLedBar, deployBlanket, reloadBlanket, startSimulator, discoverPairingCode],
+    () => ({ ...state, connect, disconnect, estop, clearEstop, drive, stopMotors, setLedBar, startSimulator, discoverPairingCode }),
+    [state, connect, disconnect, estop, clearEstop, drive, stopMotors, setLedBar, startSimulator, discoverPairingCode],
   );
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
@@ -559,13 +552,8 @@ export function useRobot() {
 
 function pick(t: Partial<Telemetry>): Partial<Telemetry> {
   const out: Partial<Telemetry> = {};
-  for (const k of ["status", "fireActive", "confidence", "blanketLoaded", "deploying", "deployProgress", "batteryPct", "ledBarOn", "armAngleDeg"] as const) {
+  for (const k of ["status", "fireActive", "confidence", "batteryPct", "ledBarOn"] as const) {
     if (t[k] !== undefined) (out as Record<string, unknown>)[k] = t[k];
-  }
-  // Normalize deployProgress from either 0..1 fraction or 0..100 percentage
-  if (typeof out.deployProgress === "number" && Number.isFinite(out.deployProgress)) {
-    const v = out.deployProgress;
-    out.deployProgress = v <= 1 && v > 0 ? Math.round(v * 100) : Math.round(v);
   }
   return out;
 }
@@ -578,15 +566,16 @@ function mapUnoQEventLog(log: UnoQLiveSnapshot["event_log"]): RobotAlert[] {
       const lvl = (ev.level || "").toLowerCase();
       const msg = ev.message || "UNO Q event";
       const ts = ev.timestamp || new Date().toISOString();
-      const level: RobotAlert["level"] = /e-?stop|manual stop/i.test(msg)
-        ? "estop"
-        : /blanket|deploy/i.test(msg)
-          ? "deploy"
-          : /fire/i.test(msg) || lvl === "error" || lvl === "alert" || lvl === "critical" || lvl === "danger"
-            ? "fire"
-            : lvl === "ok" || lvl === "clear" || lvl === "resolved" || /clear/i.test(msg)
-              ? "clear"
-              : "info";
+      const level: RobotAlert["level"] =
+        lvl === "ok" || lvl === "clear" || lvl === "resolved" || /\bcleared?\b/i.test(msg)
+          ? "clear"
+          : /e-?stop|manual stop/i.test(msg)
+            ? "estop"
+            : /blanket|aegis-drag|drag/i.test(msg)
+              ? "deploy"
+              : /fire/i.test(msg) || lvl === "error" || lvl === "alert" || lvl === "critical" || lvl === "danger"
+                ? "fire"
+                : "info";
       const baseId = `unoq-${ts}-${msg.slice(0, 24)}`;
       const dup = seen.get(baseId) ?? 0;
       seen.set(baseId, dup + 1);
@@ -633,12 +622,12 @@ export function statusLabel(s: string, manualStop: boolean) {
     idle: "Holding still",
     all_clear: "All clear",
     fire_detected: "Fire detected",
-    deploying: "Laying blanket",
-    deployed: "Blanket laid",
+    deploying: "Positioning blanket",
+    deployed: "Blanket positioned",
     smothered: "Fire out",
     extinguished: "Fire out",
     returning: "Heading back",
-    deployed_awaiting_confirm: "Blanket laid · check it's out",
+    deployed_awaiting_confirm: "Blanket positioned · check it's out",
     estop_latched: "E-stop on",
     disconnected: "Rover offline",
   };

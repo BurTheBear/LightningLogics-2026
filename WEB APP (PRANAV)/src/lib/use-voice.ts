@@ -45,7 +45,19 @@ export function useVoiceInput(onHeard: (text: string) => void, onDone: (text: st
   useEffect(() => {
     handlers.current = { onHeard, onDone, lang };
   });
-  useEffect(() => () => rec.current?.abort(), []);
+  useEffect(
+    () => () => {
+      const r = rec.current;
+      if (r) {
+        r.onend = null;
+        r.onresult = null;
+        r.onerror = null;
+        rec.current = null;
+        r.abort();
+      }
+    },
+    [],
+  );
 
   /** Call from a click: browsers only allow the mic inside a user gesture. */
   const start = useCallback(() => {

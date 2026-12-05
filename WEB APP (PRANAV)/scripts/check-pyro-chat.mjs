@@ -64,8 +64,10 @@ check("speaks-first briefings", () => {
   assert.match(briefing("en", dana, zones, incidents, 82, 0), /5 of 6 stations are clear/);
   assert.match(briefing("en", marco, zones, incidents, 82, 0), /your station, the grill/i);
   assert.match(briefing("es", marco, zones, incidents, 82, 2), /Parrilla/);
-  assert.match(afterFire("en", { ...incidents.find((i) => i.kind === "Fire"), status: "Resolved" }), /reload/);
+  assert.match(afterFire("en", { ...incidents.find((i) => i.kind === "Fire"), status: "Resolved" }), /AEGIS-DRAG|reset/i);
+  assert.match(afterFire("en", { ...incidents.find((i) => i.kind === "Fire"), status: "Watching" }), /4WD|E-STOP/i);
   assert.match(robotEvent("en", "fire", "Pan fire at burner 2"), /911/);
+  assert.match(robotEvent("en", "estop", "E-STOP engaged"), /4WD/i);
 });
 check("voice ranking puts natural voices first and hides novelty ones", () => {
   const v = (name, lang, localService = true) => ({ name, lang, localService, default: false, voiceURI: name });

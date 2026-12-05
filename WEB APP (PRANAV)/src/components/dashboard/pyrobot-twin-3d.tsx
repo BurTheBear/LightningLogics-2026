@@ -22,10 +22,8 @@ export interface PyroBotTwinStatus {
   frame_size?: [number, number];
   safety?: {
     manual_stop?: boolean;
-    blanket_loaded?: boolean;
-    deploying?: boolean;
-    arm_angle_deg?: number;
     stm32_bridge_connected?: boolean;
+    blanket_mode?: string;
   };
   navigation?: {
     action?: string;
@@ -35,7 +33,6 @@ export interface PyroBotTwinStatus {
     standoff_cm?: number | null;
     person_clear?: boolean;
     ready_to_deploy?: boolean;
-    arm_angle_deg?: number;
     is_dangerous_fire?: boolean;
   };
   obstacle_detections?: TwinObstacleDetection[];
@@ -82,22 +79,22 @@ interface CameraPresetSpec {
 
 const CAMERA_PRESETS: Record<TwinCameraPreset, CameraPresetSpec> = {
   hero: {
-    azimuth: 2.12,
-    polar: 1.07,
-    radius: 7.35,
-    target: { x: 0.0, y: 0.92, z: -1.15 },
+    azimuth: 2.22,
+    polar: 1.04,
+    radius: 8.35,
+    target: { x: 0.0, y: 0.78, z: 0.35 },
   },
   chase: {
     azimuth: 0.0,
-    polar: 1.12,
-    radius: 6.35,
-    target: { x: 0.0, y: 1.05, z: -1.85 },
+    polar: 1.06,
+    radius: 7.45,
+    target: { x: 0.0, y: 0.92, z: -0.65 },
   },
   overhead: {
     azimuth: 0.0,
     polar: 0.14,
-    radius: 10.6,
-    target: { x: 0.0, y: 0.0, z: -1.75 },
+    radius: 11.4,
+    target: { x: 0.0, y: 0.0, z: -0.4 },
   },
 };
 
@@ -368,21 +365,24 @@ function createFireBlanketTexture(): THREE.CanvasTexture {
     ctx.fillRect(8, size - 8 - tab, tab, tab);
     ctx.fillRect(size - 8 - tab, size - 8 - tab, tab, tab);
 
-    // Crisp EN 1869 center fire-blanket badge
-    ctx.fillStyle = "rgba(12, 22, 29, 0.9)";
-    ctx.fillRect(size / 2 - 142, size / 2 - 40, 284, 80);
+    // Crisp EN 1869 AEGIS-DRAG passive fire-blanket badge
+    ctx.fillStyle = "rgba(12, 22, 29, 0.92)";
+    ctx.fillRect(size / 2 - 154, size / 2 - 50, 308, 100);
     ctx.strokeStyle = "#fc734d";
     ctx.lineWidth = 3;
-    ctx.strokeRect(size / 2 - 142, size / 2 - 40, 284, 80);
+    ctx.strokeRect(size / 2 - 154, size / 2 - 50, 308, 100);
 
     ctx.fillStyle = "#fc734d";
-    ctx.font = "bold 24px monospace";
+    ctx.font = "bold 23px monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText('PYRO · 14"×14"', size / 2, size / 2 - 12);
+    ctx.fillText('AEGIS-DRAG · 14"×14"', size / 2, size / 2 - 20);
     ctx.fillStyle = "#e6f2f8";
-    ctx.font = "600 16px monospace";
-    ctx.fillText("EN 1869 FIBERGLASS SHIELD", size / 2, size / 2 + 16);
+    ctx.font = "600 15px monospace";
+    ctx.fillText("PASSIVE EN 1869 FIBERGLASS", size / 2, size / 2 + 6);
+    ctx.fillStyle = "#45c8ff";
+    ctx.font = "600 12px monospace";
+    ctx.fillText("ZERO ARM MOTORS · FLOOR SLED", size / 2, size / 2 + 30);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1267,27 +1267,43 @@ function createPyroBotRover() {
   headlight.position.set(0, 0.66, -1.85);
   bodyGroup.add(headlight);
 
-  /* ---- 6. Front Logitech C925e Webcam Bar + HC-SR04 Ultrasonic + 65° FOV Wedge ---- */
-  const camGroup = new THREE.Group();
-  camGroup.position.set(0, 0.88, -1.44);
-  bodyGroup.add(camGroup);
+  /* ---- 6. Elevated Logitech C925e Webcam Mast + Fixed HC-SR04 Ultrasonic + 65° FOV Wedge ---- */
+  // Twin CNC brushed-aluminum mast struts rising cleanly from front upper deck (zero pan servo)
+  const mastGroup = new THREE.Group();
+  mastGroup.position.set(0, 1.33, -1.16);
+  bodyGroup.add(mastGroup);
 
-  // CNC side yoke bracket bolted to front lower deck
-  const camBaseFoot = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.035, 0.18), mats.darkArmor);
-  camBaseFoot.position.set(0, -0.2, 0.02);
-  camGroup.add(camBaseFoot);
-  for (const px of [-0.25, 0.25]) {
-    const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.22, 0.13), mats.darkArmor);
-    yoke.position.set(px, -0.09, 0.0);
-    camGroup.add(yoke);
+  const mastBasePlate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.04, 0.24), mats.gunmetal);
+  mastBasePlate.position.set(0, 0.02, 0);
+  mastGroup.add(mastBasePlate);
+
+  for (const mx of [-0.26, 0.26]) {
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.56, 0.11), mats.machinedSilver);
+    strut.position.set(mx, 0.3, -0.02);
+    strut.rotation.x = 0.08;
+    strut.castShadow = true;
+    mastGroup.add(strut);
+
+    const clampFoot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.16), mats.darkArmor);
+    clampFoot.position.set(mx, 0.05, 0);
+    mastGroup.add(clampFoot);
   }
 
+  const mastCrossbar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.048, 0.14), mats.titanium);
+  mastCrossbar.position.set(0, 0.52, -0.04);
+  mastGroup.add(mastCrossbar);
+
+  const camGroup = new THREE.Group();
+  camGroup.position.set(0, 0.65, -0.06);
+  camGroup.rotation.x = 0.07; // slight downward kitchen-floor pitch
+  mastGroup.add(camGroup);
+
   // Logitech C925e panoramic matte-dark webcam bar + brushed aluminum top accent
-  const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.23, 0.24), mats.darkArmor);
+  const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.23, 0.24), mats.darkArmor);
   camBody.castShadow = true;
   camGroup.add(camBody);
 
-  const camTopPlate = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.026, 0.2), mats.titanium);
+  const camTopPlate = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.026, 0.2), mats.titanium);
   camTopPlate.position.y = 0.12;
   camGroup.add(camTopPlate);
 
@@ -1322,23 +1338,23 @@ function createPyroBotRover() {
   camGroup.add(camStatusRing);
 
   // Twin side stereo microphone grilles + active LED
-  for (const mx of [-0.3, 0.3]) {
+  for (const mx of [-0.31, 0.31]) {
     const grille = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.02), mats.gunmetal);
     grille.position.set(mx, 0, -0.118);
     camGroup.add(grille);
   }
   const camActiveLed = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 10), mats.statusLed);
-  camActiveLed.position.set(0.39, 0.06, -0.125);
+  camActiveLed.position.set(0.4, 0.06, -0.125);
   camGroup.add(camActiveLed);
 
-  // Compact HC-SR04 twin-barrel ultrasonic rangefinder mounted on front upper deck edge
+  // Fixed HC-SR04 twin-barrel ultrasonic rangefinder mounted rigidly on lower front nose (zero servo)
   const usGroup = new THREE.Group();
-  usGroup.position.set(0, 1.46, -1.28);
+  usGroup.position.set(0, 0.9, -1.48);
   bodyGroup.add(usGroup);
 
-  const usPcb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.03), mats.brandAnodized);
+  const usPcb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.03), mats.brandAnodized);
   usGroup.add(usPcb);
-  const usBarrelGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.14, 20);
+  const usBarrelGeo = new THREE.CylinderGeometry(0.084, 0.084, 0.14, 20);
   usBarrelGeo.rotateX(Math.PI / 2);
   for (const ux of [-0.16, 0.16]) {
     const barrel = new THREE.Mesh(usBarrelGeo, mats.machinedSilver);
@@ -1543,184 +1559,176 @@ function createPyroBotRover() {
     else rightWheels.push(w);
   }
 
-  /* ---- 10. Exact Single-Servo Straight 180° CNC Fire-Blanket Arm + 14"×14" Blanket ---- */
-  // Mounted on front-center upper deck (exact ARM_SHOULDER_Y = 1.80, ARM_SHOULDER_Z = -0.56)
-  const shoulderY = 1.8;
-  const shoulderZ = -0.56;
+  /* ---- 10. Top-Deck 2"×3" USB-C Power Bank Bay (Front-Center Upper Deck) ---- */
+  // True physical 3" × 2" footprint (0.76 × 0.51 units at 1 unit = 10 cm), zero servo draw
+  const powerBankGroup = new THREE.Group();
+  powerBankGroup.position.set(0, 1.33, -0.52);
+  bodyGroup.add(powerBankGroup);
 
-  // Circular CNC rotary turret base bolted to upper acrylic deck
-  const turretBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.13, 28), mats.gunmetal);
-  turretBase.position.set(0, 1.39, shoulderZ);
-  turretBase.castShadow = true;
-  bodyGroup.add(turretBase);
+  // CNC anodized cradle tray + corner retaining tabs
+  const pbTray = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.04, 0.57), mats.gunmetal);
+  pbTray.position.y = 0.02;
+  powerBankGroup.add(pbTray);
 
-  const turretRing = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.015, 8, 28), mats.machinedSilver);
-  turretRing.rotation.x = Math.PI / 2;
-  turretRing.position.set(0, 1.455, shoulderZ);
-  bodyGroup.add(turretRing);
-
-  // Twin curved-top CNC brushed aluminum clevis stanchions
-  const stanchionShape = new THREE.Shape();
-  stanchionShape.moveTo(-0.17, 0);
-  stanchionShape.lineTo(0.17, 0);
-  stanchionShape.quadraticCurveTo(0.16, 0.18, 0.142, 0.34);
-  stanchionShape.absarc(0, 0.34, 0.142, 0, Math.PI, false);
-  stanchionShape.quadraticCurveTo(-0.16, 0.18, -0.17, 0);
-  stanchionShape.closePath();
-  const stanchionGeo = new THREE.ExtrudeGeometry(stanchionShape, {
-    depth: 0.044,
-    bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.005,
-    bevelSegments: 1,
-    curveSegments: 12,
-  });
-  stanchionGeo.translate(0, 0, -0.022);
-  stanchionGeo.rotateY(-Math.PI / 2);
-
-  for (const sx of [-0.205, 0.205]) {
-    const st = new THREE.Mesh(stanchionGeo, mats.machinedSilver);
-    st.position.set(sx, 1.46, shoulderZ);
-    st.castShadow = true;
-    bodyGroup.add(st);
+  for (const cx of [-0.4, 0.4]) {
+    const tab = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.14, 0.54), mats.titanium);
+    tab.position.set(cx, 0.09, 0);
+    powerBankGroup.add(tab);
   }
 
-  // Heavy-duty matte-black metal-gear shoulder servo with finned center band + brass axle
-  const shoulderServo = new THREE.Mesh(new THREE.BoxGeometry(0.355, 0.34, 0.29), mats.darkArmor);
-  shoulderServo.position.set(0, 1.72, shoulderZ);
-  shoulderServo.castShadow = true;
-  bodyGroup.add(shoulderServo);
+  // Brushed obsidian aluminum 2"×3" USB-C power bank body
+  const pbBody = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.21, 0.51), mats.darkArmor);
+  pbBody.position.y = 0.145;
+  pbBody.castShadow = true;
+  pbBody.receiveShadow = true;
+  powerBankGroup.add(pbBody);
 
-  const servoFinBand = new THREE.Mesh(new THREE.BoxGeometry(0.368, 0.085, 0.3), mats.titanium);
-  servoFinBand.position.set(0, 1.72, shoulderZ);
-  bodyGroup.add(servoFinBand);
+  const pbTopInlay = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.016, 0.43), mats.titanium);
+  pbTopInlay.position.y = 0.255;
+  powerBankGroup.add(pbTopInlay);
 
-  const shoulderAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.56, 20), mats.brass);
-  shoulderAxle.rotation.z = Math.PI / 2;
-  shoulderAxle.position.set(0, shoulderY, shoulderZ);
-  bodyGroup.add(shoulderAxle);
+  // Twin matte retention straps + silver buckles securing power bank to deck
+  for (const sx of [-0.21, 0.21]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.24, 0.54), mats.rubber);
+    strap.position.set(sx, 0.145, 0);
+    powerBankGroup.add(strap);
 
-  // Articulated 180° single-servo shoulder pivot
-  // At arm_angle_deg = 0°, arm extends rearward (+Z) with 10.3° upward clearance rake over UNO Q & E-STOP.
-  // Sweeping to 180° rotates rotation.x = -PI, arcing up (+Y) and straight forward (-Z) onto the 32 cm deploy ring!
-  const armPivot = new THREE.Group();
-  armPivot.position.set(0, shoulderY, shoulderZ);
-  bodyGroup.add(armPivot);
-
-  // Twin circular CNC servo horns on outer clevis faces
-  const hornGeo = new THREE.CylinderGeometry(0.105, 0.108, 0.024, 20);
-  hornGeo.rotateZ(Math.PI / 2);
-  for (const sx of [-0.245, 0.245]) {
-    const horn = new THREE.Mesh(hornGeo, mats.machinedSilver);
-    horn.position.set(sx, 0, 0);
-    armPivot.add(horn);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.026, 0.08), mats.machinedSilver);
+    buckle.position.set(sx, 0.27, 0);
+    powerBankGroup.add(buckle);
   }
 
-  // Straight rigid CNC boom group tilted at the physical 10.3° stowed elevation
-  const straightBoomGroup = new THREE.Group();
-  const stowedRakeRad = Math.atan2(0.44, 2.42);
-  straightBoomGroup.rotation.x = -stowedRakeRad;
-  armPivot.add(straightBoomGroup);
-
-  const boomLen = 2.46;
-
-  // CNC shoulder yoke collar
-  const yokeBlock = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.24), mats.gunmetal);
-  yokeBlock.position.set(0, 0, 0.12);
-  straightBoomGroup.add(yokeBlock);
-
-  // ONE rigid straight CNC 6061-T6 aluminum rectangular boom bar with 5 milled stadium lightning slots
-  const barLen = boomLen - 0.2;
-  const barShape = new THREE.Shape();
-  const halfW = 0.106;
-  barShape.moveTo(-halfW, 0);
-  barShape.lineTo(halfW, 0);
-  barShape.lineTo(halfW, barLen);
-  barShape.lineTo(-halfW, barLen);
-  barShape.closePath();
-
-  const slotCenters = [0.34, 0.72, 1.1, 1.48, 1.86];
-  for (const cy of slotCenters) {
-    const hole = new THREE.Path();
-    hole.absarc(0, cy + 0.072, 0.044, Math.PI, 0, true);
-    hole.absarc(0, cy - 0.072, 0.044, 0, Math.PI, true);
-    hole.closePath();
-    barShape.holes.push(hole);
+  // 4-dot glowing charge-level indicator strip
+  for (let i = 0; i < 4; i++) {
+    const dot = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.01, 0.026), mats.statusLed);
+    dot.position.set(-0.075 + i * 0.05, 0.266, -0.14);
+    powerBankGroup.add(dot);
   }
 
-  const straightBarGeo = new THREE.ExtrudeGeometry(barShape, {
-    depth: 0.09,
-    bevelEnabled: true,
-    bevelThickness: 0.0085,
-    bevelSize: 0.008,
-    bevelSegments: 1,
-    curveSegments: 8,
-  });
-  straightBarGeo.translate(0, 0, -0.045);
-  // rotateX(+PI/2) maps shape +Y -> local +Z (rearward when stowed, forward at 180°)
-  straightBarGeo.rotateX(Math.PI / 2);
-  straightBarGeo.translate(0, 0, 0.2);
+  // Braided USB-C power cable curving cleanly from power bank to Arduino UNO Q USB-C port
+  const usbcCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.34, 1.48, -0.34),
+    new THREE.Vector3(-0.56, 1.5, -0.14),
+    new THREE.Vector3(-0.58, 1.48, 0.18),
+    new THREE.Vector3(-0.42, 1.47, 0.34),
+  ]);
+  const usbcCable = new THREE.Mesh(new THREE.TubeGeometry(usbcCurve, 16, 0.02, 8, false), mats.wireBlack);
+  usbcCable.castShadow = true;
+  bodyGroup.add(usbcCable);
 
-  const straightBoomBar = new THREE.Mesh(straightBarGeo, mats.machinedSilver);
-  straightBoomBar.castShadow = true;
-  straightBoomGroup.add(straightBoomBar);
+  /* ---- 11. AEGIS-DRAG Passive Rear Trailing Fire-Blanket Sled (ZERO Arm Motors!) ---- */
+  // Rigid brushed-aluminum rear tow A-frame bolted to upper & lower decks (no servos, no arm actuators)
+  const hitchGroup = new THREE.Group();
+  bodyGroup.add(hitchGroup);
 
-  // Twin anodized dark structural side-rails flanking the aluminum boom bar
-  for (const side of [-1, 1]) {
-    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.112, barLen - 0.06), mats.gunmetal);
-    sideRail.position.set(side * 0.124, 0, 0.2 + barLen * 0.5);
-    straightBoomGroup.add(sideRail);
+  const towBarY = 0.62;
+  const towBarZ = 1.56;
+  const sledWidth = 2.18;
+
+  // Twin angled CNC rear tow struts from upper deck rear rail down to the passive spreader bar
+  for (const sx of [-0.56, 0.56]) {
+    const strutCurve = new THREE.LineCurve3(
+      new THREE.Vector3(sx, 1.29, 1.16),
+      new THREE.Vector3(sx * 1.12, towBarY, towBarZ),
+    );
+    const strut = new THREE.Mesh(new THREE.TubeGeometry(strutCurve, 4, 0.036, 10, false), mats.machinedSilver);
+    strut.castShadow = true;
+    hitchGroup.add(strut);
+
+    // Lower deck stabilizer brace
+    const lowerCurve = new THREE.LineCurve3(
+      new THREE.Vector3(sx, 0.64, 1.32),
+      new THREE.Vector3(sx * 1.12, towBarY, towBarZ),
+    );
+    const lowerBrace = new THREE.Mesh(new THREE.TubeGeometry(lowerCurve, 4, 0.028, 8, false), mats.gunmetal);
+    hitchGroup.add(lowerBrace);
+
+    // Upper deck anchor bracket
+    const anchor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.14), mats.gunmetal);
+    anchor.position.set(sx, 1.32, 1.16);
+    hitchGroup.add(anchor);
   }
 
-  // CNC T-junction saddle block + rigid lateral T-spreader crossbar + T-bar clamp plate (228 mm width)
-  const spreaderWidth = 2.28;
-  const tJunction = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.114, 0.12), mats.gunmetal);
-  tJunction.position.set(0, 0, boomLen - 0.09);
-  straightBoomGroup.add(tJunction);
+  // Passive CNC rear spreader tow bar + clamp rail + stainless hex fasteners
+  const towSpreaderBar = new THREE.Mesh(new THREE.BoxGeometry(sledWidth, 0.064, 0.1), mats.machinedSilver);
+  towSpreaderBar.position.set(0, towBarY, towBarZ);
+  towSpreaderBar.castShadow = true;
+  hitchGroup.add(towSpreaderBar);
 
-  const tSpreaderBar = new THREE.Mesh(new THREE.BoxGeometry(spreaderWidth, 0.072, 0.112), mats.machinedSilver);
-  tSpreaderBar.position.set(0, 0, boomLen);
-  tSpreaderBar.castShadow = true;
-  straightBoomGroup.add(tSpreaderBar);
+  const towClampPlate = new THREE.Mesh(new THREE.BoxGeometry(sledWidth - 0.04, 0.024, 0.088), mats.titanium);
+  towClampPlate.position.set(0, towBarY + 0.048, towBarZ);
+  hitchGroup.add(towClampPlate);
 
-  const tClampPlate = new THREE.Mesh(new THREE.BoxGeometry(spreaderWidth - 0.02, 0.024, 0.096), mats.titanium);
-  tClampPlate.position.set(0, 0.066, boomLen);
-  straightBoomGroup.add(tClampPlate);
-
-  // 7 stainless hex clamp bolts along the T-bar clamp
-  const boltGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.036, 6);
+  const sledBoltGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.032, 6);
   for (let b = -3; b <= 3; b++) {
-    const bolt = new THREE.Mesh(boltGeo, mats.machinedSilver);
-    bolt.position.set(b * 0.34, 0.078, boomLen);
-    straightBoomGroup.add(bolt);
+    const bolt = new THREE.Mesh(sledBoltGeo, mats.machinedSilver);
+    bolt.position.set(b * 0.32, towBarY + 0.064, towBarZ);
+    hitchGroup.add(bolt);
   }
 
-  // Pre-spread 14"×14" EN 1869 woven fiberglass fire blanket clamped directly to the T-spreader bar
-  const blanketW = spreaderWidth - 0.06;
-  const blanketLen = 2.22;
-  const blanketGeo = new THREE.PlaneGeometry(blanketW, blanketLen, 14, 14);
-  blanketGeo.rotateX(-Math.PI / 2);
-  const blanketBaseY = new Float32Array(blanketGeo.attributes.position.count);
-  for (let i = 0; i < blanketGeo.attributes.position.count; i++) {
-    blanketBaseY[i] = blanketGeo.attributes.position.getY(i);
+  for (const side of [-1, 1]) {
+    const endCap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.085, 0.12), mats.gunmetal);
+    endCap.position.set(side * (sledWidth * 0.5 + 0.015), towBarY, towBarZ);
+    hitchGroup.add(endCap);
   }
+
+  // 14"×14" EN 1869 passive floor-dragging fiberglass fire blanket draping gracefully to the studio floor
+  const blanketW = sledWidth - 0.06;
+  const blanketLen = 2.28;
+  const blanketGeo = new THREE.PlaneGeometry(blanketW, blanketLen, 14, 16);
+  blanketGeo.rotateX(-Math.PI / 2);
+  // Shift plane so leading edge sits at local z = 0 (tow bar) and trails to local z = +blanketLen
+  blanketGeo.translate(0, 0, blanketLen * 0.5);
+
+  const posInit = blanketGeo.attributes.position as THREE.BufferAttribute;
+  const blanketBaseX = new Float32Array(posInit.count);
+  const blanketBaseY = new Float32Array(posInit.count);
+  const blanketBaseZ = new Float32Array(posInit.count);
+  const floorHeightRel = 0.026 - towBarY;
+
+  for (let i = 0; i < posInit.count; i++) {
+    const vx = posInit.getX(i);
+    const vz = posInit.getZ(i);
+    const u = clamp(vz / blanketLen, 0, 1); // 0 at tow bar, 1 at trailing hem
+    // Smooth catenary drape over first 38% onto floor, then flat passive floor glide
+    const drapeT = clamp(u / 0.38, 0, 1);
+    const smoothDrape = drapeT * drapeT * (3 - 2 * drapeT);
+    const vy = THREE.MathUtils.lerp(0.012, floorHeightRel, smoothDrape) - Math.sin(drapeT * Math.PI) * 0.055;
+    posInit.setY(i, vy);
+    blanketBaseX[i] = vx;
+    blanketBaseY[i] = vy;
+    blanketBaseZ[i] = vz;
+  }
+  blanketGeo.computeVertexNormals();
+
+  const sledGroup = new THREE.Group();
+  sledGroup.position.set(0, towBarY, towBarZ);
+  root.add(sledGroup);
+
   const blanketMesh = new THREE.Mesh(blanketGeo, mats.blanket);
-  // Clamped at the T-spreader (z = boomLen) and extending cleanly back over the boom toward the chassis
-  // so at 0° it sits pre-spread over the rover and at 180° it lays flat straight over the 32 cm fire ring!
-  blanketMesh.position.set(0, 0.048, boomLen - blanketLen * 0.44);
   blanketMesh.castShadow = true;
   blanketMesh.receiveShadow = true;
-  straightBoomGroup.add(blanketMesh);
+  sledGroup.add(blanketMesh);
+
+  // Weighted rear drag-hem skid rail keeping the trailing edge flat and crisp on the kitchen floor
+  const rearSkidRail = new THREE.Mesh(new THREE.BoxGeometry(blanketW, 0.022, 0.062), mats.titanium);
+  rearSkidRail.position.set(0, floorHeightRel + 0.012, blanketLen);
+  rearSkidRail.castShadow = true;
+  sledGroup.add(rearSkidRail);
 
   return {
     root,
     bodyGroup,
     leftWheels,
     rightWheels,
-    armPivot,
     estopCapGroup,
+    sledGroup,
+    rearSkidRail,
     blanketGeo,
+    blanketBaseX,
     blanketBaseY,
+    blanketBaseZ,
+    blanketLen,
     ledMat: mats.ledBar,
     ledHaloMat,
     lensRingMat,
@@ -1792,7 +1800,7 @@ function createDeployTargetRing() {
   ringPlane.rotation.x = -Math.PI / 2;
   group.add(ringPlane);
 
-  const labelTex = createFloorLabelTexture("30.5 CM / 1.0 FT DEPLOY");
+  const labelTex = createFloorLabelTexture("30.5 CM / 1.0 FT STANDOFF");
   const labelMat = new THREE.MeshBasicMaterial({
     map: labelTex,
     transparent: true,
@@ -2481,6 +2489,169 @@ function createObstaclePillarPool(maxCount = 8) {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Volumetric Photonic Ember / Studio Dust Particle Field (GPU-Efficient)    */
+/* -------------------------------------------------------------------------- */
+
+function createPhotonicMoteTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const half = size / 2;
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0, "rgba(255, 255, 255, 1.0)");
+    grad.addColorStop(0.24, "rgba(255, 255, 255, 0.72)");
+    grad.addColorStop(0.56, "rgba(255, 255, 255, 0.18)");
+    grad.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function createPhotonicEmberField(count = 90) {
+  let seed = 0x5f3759df;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+
+  const baseX = new Float32Array(count);
+  const baseY = new Float32Array(count);
+  const baseZ = new Float32Array(count);
+  const emberAngle = new Float32Array(count);
+  const emberRadius = new Float32Array(count);
+  const risePhase = new Float32Array(count);
+  const speed = new Float32Array(count);
+  const driftPhase = new Float32Array(count);
+  const toneMix = new Float32Array(count);
+
+  const coolBlue = new THREE.Color(COLORS.brand); // #0297DE
+  const coolSilver = new THREE.Color(0xd8e8f5);
+  const hotCantaloupe = new THREE.Color(COLORS.ember); // #FC734D
+  const hotAmber = new THREE.Color(0xffb45e); // #FFB45E
+  const coolCol = new THREE.Color();
+  const hotCol = new THREE.Color();
+  const curCol = new THREE.Color();
+
+  for (let i = 0; i < count; i++) {
+    // Spread serene micro-motes across the Apple Studio key-light volume
+    const x = (rand() - 0.5) * 10.6;
+    const y = 0.28 + rand() * 4.9;
+    const z = -6.2 + rand() * 9.2;
+    baseX[i] = x;
+    baseY[i] = y;
+    baseZ[i] = z;
+
+    emberAngle[i] = rand() * Math.PI * 2;
+    emberRadius[i] = 0.24 + rand() * 1.65;
+    risePhase[i] = rand();
+    speed[i] = 0.55 + rand() * 0.85;
+    driftPhase[i] = rand() * Math.PI * 2;
+    toneMix[i] = rand();
+
+    positions[i * 3 + 0] = x;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = z;
+
+    coolCol.copy(coolBlue).lerp(coolSilver, toneMix[i] * 0.65);
+    colors[i * 3 + 0] = coolCol.r;
+    colors[i * 3 + 1] = coolCol.g;
+    colors[i * 3 + 2] = coolCol.b;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  const colAttr = new THREE.BufferAttribute(colors, 3);
+  geometry.setAttribute("position", posAttr);
+  geometry.setAttribute("color", colAttr);
+
+  const texture = createPhotonicMoteTexture();
+  const material = new THREE.PointsMaterial({
+    map: texture,
+    vertexColors: true,
+    size: 0.22,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.68,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+
+  function tick(dt: number, t: number, fireHeat: number, firePos: THREE.Vector3, reducedMotion: boolean) {
+    const heat = clamp(fireHeat, 0, 1);
+    const heatEase = heat * heat * (3 - 2 * heat);
+    const motionScale = reducedMotion ? 0.15 : 1.0;
+
+    // Anchor target standoff/ember plume smoothly around fire position or deploy ring
+    const plumeX = THREE.MathUtils.lerp(0, firePos.x, heatEase);
+    const plumeZ = THREE.MathUtils.lerp(DEPLOY_RING_Z, firePos.z, heatEase);
+
+    for (let i = 0; i < count; i++) {
+      const sp = speed[i];
+      const ph = driftPhase[i];
+      const tm = toneMix[i];
+
+      // Advance vertical rise faster when fire is active
+      risePhase[i] = (risePhase[i] + dt * motionScale * (0.045 + heatEase * 0.34) * sp) % 1.0;
+      const h = risePhase[i];
+
+      // Serene key-light studio micro-mote drift
+      const idleX = baseX[i] + Math.sin(t * 0.34 * sp + ph) * 0.36;
+      const idleY = 0.26 + ((baseY[i] + t * 0.08 * sp * motionScale) % 5.05);
+      const idleZ = baseZ[i] + Math.cos(t * 0.29 * sp + ph) * 0.32;
+
+      // Briskly rising Cantaloupe & Amber embers spiraling around target standoff zone
+      const swirl = emberAngle[i] + h * 3.4 + t * (0.55 + sp * 0.35) * motionScale;
+      const rad = emberRadius[i] * (0.62 + 0.55 * (1.0 - h * 0.45)) * (0.85 + 0.15 * Math.sin(t * 2.1 + ph));
+      const hotX = plumeX + Math.cos(swirl) * rad;
+      const hotY = 0.14 + h * 4.35;
+      const hotZ = plumeZ + Math.sin(swirl) * rad;
+
+      positions[i * 3 + 0] = THREE.MathUtils.lerp(idleX, hotX, heatEase);
+      positions[i * 3 + 1] = THREE.MathUtils.lerp(idleY, hotY, heatEase);
+      positions[i * 3 + 2] = THREE.MathUtils.lerp(idleZ, hotZ, heatEase);
+
+      // Smooth Pyro Blue/Silver -> Cantaloupe/Amber color transition + soft envelope shimmer
+      coolCol.copy(coolBlue).lerp(coolSilver, tm * 0.65);
+      hotCol.copy(hotCantaloupe).lerp(hotAmber, tm * 0.78);
+      curCol.copy(coolCol).lerp(hotCol, heat);
+
+      const edgeFade = Math.sin(h * Math.PI);
+      const hotEnvelope = 0.35 + 0.65 * Math.pow(Math.max(0, edgeFade), 0.55);
+      const shimmer = reducedMotion
+        ? 0.85
+        : 0.68 + 0.32 * Math.sin(t * (1.7 + heat * 3.6) + ph * 2.0);
+      const lum = THREE.MathUtils.lerp(shimmer * 0.88, shimmer * hotEnvelope * 1.18, heatEase);
+
+      colors[i * 3 + 0] = curCol.r * lum;
+      colors[i * 3 + 1] = curCol.g * lum;
+      colors[i * 3 + 2] = curCol.b * lum;
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    material.size = 0.20 + heat * 0.085;
+    material.opacity = 0.64 + heat * 0.28;
+  }
+
+  return { points, geometry, material, texture, tick };
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Imperative Three.js Controller                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -2496,7 +2667,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
-      powerPreference: "high-performance",
+      powerPreference: "default",
     });
   } catch {
     return null;
@@ -2504,7 +2675,8 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
 
   const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  // Cap DPR at 1.5 to preserve <=70% GPU budget across multi-canvas studio views
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setClearColor(COLORS.bg, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2548,6 +2720,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     lastY: number;
     pointerId: number | null;
     userTouched: boolean;
+    idleSeconds: number;
     tween: gsap.core.Tween | null;
   } = {
     azimuth: CAMERA_PRESETS.hero.azimuth,
@@ -2568,6 +2741,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     lastY: 0,
     pointerId: null,
     userTouched: false,
+    idleSeconds: 2.4,
     tween: null,
   };
 
@@ -2578,7 +2752,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
   const keyLight = new THREE.DirectionalLight(0xe6f5ff, 2.25);
   keyLight.position.set(5.5, 9.2, 4.8);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.mapSize.set(1024, 1024);
   keyLight.shadow.camera.near = 1;
   keyLight.shadow.camera.far = 26;
   keyLight.shadow.camera.left = -8.5;
@@ -2616,13 +2790,14 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
   const obstaclePool = createObstaclePillarPool(8);
   scene.add(obstaclePool.group);
 
+  const photonicField = createPhotonicEmberField(90);
+  scene.add(photonicField.points);
+
   const live = {
     motorLeftPct: 0,
     motorRightPct: 0,
     smoothLeftPct: 0,
     smoothRightPct: 0,
-    targetArmDeg: 0,
-    currentArmDeg: 0,
     isDangerousFire: false,
     fireIntensity: 0,
     fireTargetPos: new THREE.Vector3(0, 0, DEPLOY_RING_Z),
@@ -2632,13 +2807,13 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     manualStop: false,
     personClear: true,
     stm32Connected: false,
-    deploying: false,
   };
 
   function resize() {
     const rect = container.getBoundingClientRect();
     const w = Math.max(1, Math.floor(rect.width || container.clientWidth || 640));
     const h = Math.max(1, Math.floor(rect.height || container.clientHeight || 420));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
@@ -2664,6 +2839,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     killCameraTween();
     orbit.dragging = true;
     orbit.userTouched = true;
+    orbit.idleSeconds = 0;
     orbit.pointerId = e.pointerId;
     orbit.lastX = e.clientX;
     orbit.lastY = e.clientY;
@@ -2703,6 +2879,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     e.stopPropagation();
     killCameraTween();
     orbit.userTouched = true;
+    orbit.idleSeconds = 0;
     orbit.desiredRadius = clamp(orbit.desiredRadius + e.deltaY * 0.0065, 4.2, 14.5);
   }
 
@@ -2756,7 +2933,8 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
       live.motorRightPct = 0;
       live.isDangerousFire = false;
       live.readyToDeploy = false;
-      live.deploying = false;
+      live.manualStop = false;
+      live.personClear = true;
       live.stm32Connected = false;
       live.action = "PATROL_CLEAR";
       obstaclePool.syncDetections([]);
@@ -2768,21 +2946,12 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     live.motorLeftPct = clamp(Number(nav?.motor_left_pct) || 0, -100, 100);
     live.motorRightPct = clamp(Number(nav?.motor_right_pct) || 0, -100, 100);
 
-    const rawArm =
-      typeof safety?.arm_angle_deg === "number"
-        ? safety.arm_angle_deg
-        : typeof nav?.arm_angle_deg === "number"
-          ? nav.arm_angle_deg
-          : 0;
-    live.targetArmDeg = clamp(rawArm, 0, 180);
-
     live.isDangerousFire = Boolean(nav?.is_dangerous_fire);
     live.action = String(nav?.action || "PATROL_CLEAR");
     live.readyToDeploy = Boolean(nav?.ready_to_deploy) || live.action === "STOP_AND_DEPLOY_BLANKET";
     live.manualStop = Boolean(safety?.manual_stop) || live.action === "ESTOP_HALT";
     live.personClear = nav?.person_clear !== false;
     live.stm32Connected = Boolean(safety?.stm32_bridge_connected);
-    live.deploying = Boolean(safety?.deploying);
 
     if (live.isDangerousFire) {
       const bearingDeg = clamp(Number(nav?.bearing_deg) || 0, -44, 44);
@@ -2799,18 +2968,82 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
 
   let rafId = 0;
   let disposed = false;
+  let isInView = true;
+  let isTabVisible = typeof document !== "undefined" ? document.visibilityState !== "hidden" : true;
+  let contextLost = false;
   let lastNow = performance.now();
+  let lastRenderMs = 0;
   let elapsed = 0;
+  let sledSway = 0;
+  const MIN_FRAME_MS = 22; // ~45 FPS max to keep laptop CPU/GPU <= 70%
 
   const lookTarget = new THREE.Vector3();
-  const deployRingCenter = new THREE.Vector3(0, 0, DEPLOY_RING_Z);
   const tmpColor = new THREE.Color();
   const ledTargetColor = new THREE.Color(COLORS.brand);
   const ledCurrentColor = new THREE.Color(COLORS.brand);
 
-  function animate(now: number) {
-    if (disposed) return;
+  function shouldRun() {
+    return !disposed && isInView && isTabVisible && !contextLost;
+  }
+
+  function stopLoop() {
+    if (rafId !== 0) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  function startLoop() {
+    if (!shouldRun() || rafId !== 0) return;
+    lastNow = performance.now();
+    lastRenderMs = 0;
     rafId = window.requestAnimationFrame(animate);
+  }
+
+  let intersectionObserver: IntersectionObserver | null = null;
+  if (typeof IntersectionObserver !== "undefined") {
+    intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        const nextInView = Boolean(entry && (entry.isIntersecting || entry.intersectionRatio > 0));
+        if (nextInView === isInView) return;
+        isInView = nextInView;
+        if (isInView) startLoop();
+        else stopLoop();
+      },
+      { threshold: 0.01, rootMargin: "40px" },
+    );
+    intersectionObserver.observe(container);
+  }
+
+  function onVisibilityChange() {
+    isTabVisible = document.visibilityState !== "hidden";
+    if (isTabVisible) startLoop();
+    else stopLoop();
+  }
+  document.addEventListener("visibilitychange", onVisibilityChange);
+
+  function onContextLost(e: Event) {
+    e.preventDefault();
+    contextLost = true;
+    stopLoop();
+  }
+  function onContextRestored() {
+    contextLost = false;
+    resize();
+    startLoop();
+  }
+  canvas.addEventListener("webglcontextlost", onContextLost);
+  canvas.addEventListener("webglcontextrestored", onContextRestored);
+
+  function animate(now: number) {
+    rafId = 0;
+    if (!shouldRun()) return;
+    rafId = window.requestAnimationFrame(animate);
+
+    // Smooth ~45 FPS cap to keep multi-canvas studio pages within <=70% CPU/GPU budget
+    if (lastRenderMs > 0 && now - lastRenderMs < MIN_FRAME_MS) return;
+    lastRenderMs = now;
 
     const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
     lastNow = now;
@@ -2837,29 +3070,26 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
       ? 0
       : Math.sin(elapsed * 2.2) * 0.004 + Math.abs(avgThrust) * Math.sin(elapsed * 24.0) * 0.004;
 
-    /* 2. Articulated Single-Servo 180° Fire-Blanket Arm */
-    live.currentArmDeg = damp(live.currentArmDeg, live.targetArmDeg, 7.5, dt);
-    rover.armPivot.rotation.x = -THREE.MathUtils.degToRad(live.currentArmDeg);
-
+    /* 2. AEGIS-DRAG Passive Rear Floor-Dragging Fire Blanket Physics (Zero Arm Motors) */
+    const dragSpeed = clamp(Math.abs(avgThrust) + Math.abs(diffSteer) * 0.5, 0, 1);
+    sledSway = damp(sledSway, clamp(-diffSteer * 0.24, -0.22, 0.22), 5.5, dt);
     const posAttr = rover.blanketGeo.attributes.position as THREE.BufferAttribute;
-    const armVelFlex = clamp(Math.abs(live.targetArmDeg - live.currentArmDeg) / 45, 0, 1);
-    const deployedRatio = clamp((live.currentArmDeg - 120) / 60, 0, 1);
     for (let i = 0; i < posAttr.count; i++) {
-      const x = posAttr.getX(i);
-      const z = posAttr.getZ(i);
-      const normX = Math.abs(x) / 1.05;
-      const normZ = Math.abs(z) / 1.05;
-      const interior = Math.max(0, (1 - normX * normX) * (1 - normZ * normZ));
-      const sag = -0.045 * interior * (0.25 + deployedRatio * 0.85);
-      const ripple = reducedMotion
+      const bx = rover.blanketBaseX[i];
+      const by = rover.blanketBaseY[i];
+      const bz = rover.blanketBaseZ[i];
+      const u = clamp(bz / rover.blanketLen, 0, 1);
+      const swayOffset = sledSway * u * u;
+      const glideWave = reducedMotion
         ? 0
-        : Math.sin(elapsed * 6.5 + x * 3.2 + z * 2.8) *
-          0.018 *
-          interior *
-          (0.2 + armVelFlex * 1.4 + deployedRatio * live.fireIntensity);
-      posAttr.setY(i, rover.blanketBaseY[i] + sag + ripple);
+        : Math.sin(elapsed * (3.2 + dragSpeed * 9.5) - bz * 3.4 + bx * 1.1) *
+          (0.004 + dragSpeed * 0.022) *
+          Math.sin(u * Math.PI);
+      posAttr.setX(i, bx + swayOffset);
+      posAttr.setY(i, by + glideWave);
     }
     posAttr.needsUpdate = true;
+    rover.rearSkidRail.position.x = sledSway;
 
     /* 3. Smooth Rover LED Light Bar & UNO Q Status Choreography */
     const ledPulse = reducedMotion ? 0.92 : 0.78 + 0.22 * Math.sin(elapsed * 4.2);
@@ -2873,7 +3103,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     } else if (!live.personClear) {
       targetLedHex = COLORS.amber;
       targetLedIntensity = 2.7 * ledPulse;
-    } else if (live.isDangerousFire || live.readyToDeploy || live.deploying) {
+    } else if (live.isDangerousFire || live.readyToDeploy) {
       targetLedHex = COLORS.ember;
       targetLedIntensity = 3.2 * (reducedMotion ? 0.95 : 0.72 + 0.28 * Math.sin(elapsed * 8.5));
     }
@@ -2906,7 +3136,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
       ? COLORS.estop
       : !live.personClear
         ? COLORS.amber
-        : live.isDangerousFire || live.deploying
+        : live.isDangerousFire
           ? COLORS.ember
           : live.stm32Connected
             ? COLORS.emerald
@@ -2926,13 +3156,11 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
       fireBeacon.group.visible = true;
       fireBeacon.group.position.copy(live.fireCurrentPos);
       const sc = 0.72 + 0.28 * live.fireIntensity;
-      const smotherFactor =
-        live.currentArmDeg > 155 && live.fireCurrentPos.distanceTo(deployRingCenter) < 1.85 ? 0.56 : 1.0;
-      fireBeacon.group.scale.set(sc, sc * smotherFactor, sc);
+      fireBeacon.group.scale.set(sc, sc, sc);
       const flicker = reducedMotion
         ? 1.0
         : 1.0 + 0.18 * Math.sin(elapsed * 19.3) + 0.12 * Math.cos(elapsed * 31.7);
-      fireBeacon.fireLight.intensity = 5.4 * live.fireIntensity * flicker * smotherFactor;
+      fireBeacon.fireLight.intensity = 5.4 * live.fireIntensity * flicker;
       fireBeacon.updateSparks(elapsed, live.fireIntensity);
     } else {
       fireBeacon.group.visible = false;
@@ -2962,21 +3190,25 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     guidance.ribbonUniforms.uTime.value = elapsed;
     guidance.updateCurve(live.action, live.fireCurrentPos, live.isDangerousFire, elapsed);
     obstaclePool.tick(dt, elapsed);
+    photonicField.tick(dt, elapsed, live.fireIntensity, live.fireCurrentPos, reducedMotion);
 
-    /* 6. Damped Orbit Camera */
-    const idleSway =
-      !reducedMotion &&
-      !orbit.dragging &&
-      !orbit.userTouched &&
-      !orbit.tween &&
-      orbit.activePreset === "hero"
-        ? Math.sin(elapsed * 0.34) * 0.055
-        : 0;
+    /* 6. Damped Orbit Camera + Subtle Idle Cinematic Breathing Drift */
+    if (orbit.dragging || orbit.tween) {
+      orbit.idleSeconds = 0;
+    } else {
+      orbit.idleSeconds = Math.min(10, orbit.idleSeconds + dt);
+    }
+    const breathT = reducedMotion ? 0 : clamp((orbit.idleSeconds - 0.5) / 2.2, 0, 1);
+    const breathBlend = breathT * breathT * (3 - 2 * breathT);
+    const isOverhead = orbit.activePreset === "overhead";
+    const idleAzimuthDrift = breathBlend * Math.sin(elapsed * 0.32) * (isOverhead ? 0.032 : 0.055);
+    const idlePolarDrift = breathBlend * Math.sin(elapsed * 0.24 + 1.1) * (isOverhead ? 0.01 : 0.026);
+    const idleRadiusDrift = breathBlend * Math.cos(elapsed * 0.19) * 0.055;
 
     const camLambda = reducedMotion ? 18.0 : 7.5;
-    orbit.azimuth = damp(orbit.azimuth, orbit.desiredAzimuth + idleSway, camLambda, dt);
-    orbit.polar = damp(orbit.polar, orbit.desiredPolar, camLambda, dt);
-    orbit.radius = damp(orbit.radius, orbit.desiredRadius, camLambda, dt);
+    orbit.azimuth = damp(orbit.azimuth, orbit.desiredAzimuth + idleAzimuthDrift, camLambda, dt);
+    orbit.polar = damp(orbit.polar, clamp(orbit.desiredPolar + idlePolarDrift, 0.14, 1.44), camLambda, dt);
+    orbit.radius = damp(orbit.radius, clamp(orbit.desiredRadius + idleRadiusDrift, 4.2, 14.5), camLambda, dt);
     orbit.targetX = damp(orbit.targetX, orbit.desiredTargetX, camLambda, dt);
     orbit.targetY = damp(orbit.targetY, orbit.desiredTargetY, camLambda, dt);
     orbit.targetZ = damp(orbit.targetZ, orbit.desiredTargetZ, camLambda, dt);
@@ -2993,21 +3225,28 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
     renderer.render(scene, camera);
   }
 
-  rafId = window.requestAnimationFrame(animate);
+  startLoop();
 
   function dispose() {
     if (disposed) return;
     disposed = true;
 
-    window.cancelAnimationFrame(rafId);
+    stopLoop();
     killCameraTween();
 
+    if (intersectionObserver) {
+      intersectionObserver.disconnect();
+      intersectionObserver = null;
+    }
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;
     }
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     window.removeEventListener("resize", resize);
 
+    canvas.removeEventListener("webglcontextlost", onContextLost);
+    canvas.removeEventListener("webglcontextrestored", onContextRestored);
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerup", onPointerUp);
@@ -3045,6 +3284,19 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
         }
       }
     });
+
+    if (!disposedTexs.has(photonicField.texture)) {
+      disposedTexs.add(photonicField.texture);
+      photonicField.texture.dispose();
+    }
+    if (!disposedGeos.has(photonicField.geometry)) {
+      disposedGeos.add(photonicField.geometry);
+      photonicField.geometry.dispose();
+    }
+    if (!disposedMats.has(photonicField.material)) {
+      disposedMats.add(photonicField.material);
+      photonicField.material.dispose();
+    }
 
     envRT.dispose();
     renderer.dispose();
@@ -3108,12 +3360,17 @@ export function PyroBotTwin3D({ status, cameraPreset = "hero", className }: Pyro
   return (
     <div
       className={cn(
-        "relative h-[420px] w-full overflow-hidden rounded-xl border border-line bg-[#02070a]",
+        "relative h-[420px] w-full overflow-hidden rounded-2xl border border-white/[0.12] bg-[#02070a] shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_18px_42px_-24px_rgba(0,0,0,0.92)]",
         className,
       )}
     >
       <div ref={mountRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-full border border-white/10 bg-[#02070a]/75 px-3 py-1 font-mono text-[10.5px] text-ink-2 backdrop-blur-md">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent" />
+      <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-ember/35 bg-[#02070a]/75 px-3 py-1 font-mono text-[10.5px] font-semibold text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] backdrop-blur-xl">
+        <span className="size-1.5 rounded-full bg-ember" />
+        <span>AEGIS-DRAG Passive Fire Blanket · Zero Arm Motors</span>
+      </div>
+      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-full border border-white/[0.14] bg-[#02070a]/70 px-3 py-1 font-mono text-[10.5px] text-ink-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl">
         <span>Drag to orbit</span>
         <span className="text-ink-3">·</span>
         <span>Scroll to zoom</span>

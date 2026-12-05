@@ -619,8 +619,8 @@ describe("PyroBot architectural & semantic invariants", () => {
       "Expected intentional dark glassmorphism (backdrop-filter: blur(...)) in src/styles/*.css",
     );
 
-    // Align with autonomous >80% fire-confidence deployment, instant E-stop override,
-    // and single straight 180° arm carrying a pre-spread attached fire blanket.
+    // Align with autonomous 50% fire-confidence pursuit, instant E-stop override,
+    // and 100% passive AEGIS-DRAG floor-dragging fire blanket (zero actuator motors).
     const visibleHtml = stripHtmlComments(html);
     assert.doesNotMatch(
       visibleHtml,
@@ -630,27 +630,27 @@ describe("PyroBot architectural & semantic invariants", () => {
     assert.doesNotMatch(
       visibleHtml,
       /\b(?:claw|claws|gripper|grippers)\b/i,
-      'index.html must not contain legacy "claw" or "gripper" wording (Pyro uses a single straight 180° arm with a pre-spread attached fire blanket)',
+      'index.html must not contain legacy "claw" or "gripper" wording',
     );
     assert.match(
       visibleHtml,
       /\bautonomous(?:ly)?\b/i,
-      "index.html must document autonomous deployment above 80% fire confidence",
+      "index.html must document autonomous deployment above 50% fire confidence",
     );
     assert.match(
       visibleHtml,
-      /80%/,
-      "index.html must document the 80% fire-confidence autonomous deployment threshold",
+      /50%/,
+      "index.html must document the 50% fire-confidence autonomous deployment threshold",
     );
     assert.match(
       visibleHtml,
-      /180\s*(?:°|deg)/i,
-      "index.html must document the single straight 180° pivoting blanket arm",
+      /aegis-?drag/i,
+      "index.html must document the passive AEGIS-DRAG floor-dragging fire blanket",
     );
     assert.match(
       visibleHtml,
-      /(?:pre[-\s]?spread|spread[-\s]?out)/i,
-      "index.html must document the pre-spread / spread-out attached fire blanket",
+      /(?:pre[-\s]?spread|passive|floor-?dragging)/i,
+      "index.html must document the passive floor-dragging fire blanket",
     );
     assert.match(
       visibleHtml,
@@ -1264,6 +1264,10 @@ describe("PyroBot architectural & semantic invariants", () => {
 
     for (const cssFile of listCssFiles(STYLES_DIR)) {
       const relCssPath = path.relative(ROOT_DIR, cssFile);
+      const isGlassSurfaceSheet =
+        relCssPath.endsWith("nav-hero.css") ||
+        relCssPath.endsWith("connect.css") ||
+        relCssPath.endsWith("talk.css");
       const rules = extractCssRuleBlocks(stripCssComments(readUtf8(cssFile)));
 
       for (const rule of rules) {
@@ -1274,9 +1278,11 @@ describe("PyroBot architectural & semantic invariants", () => {
           const prop = decl.slice(0, colonIdx).trim().toLowerCase();
           const val = decl.slice(colonIdx + 1).trim();
 
-          // 1. No decorative gradients on backgrounds (only range-input fill tracks, SPEC §4.8 CTA ::before highlight,
-          //    and flat identical-stop 1px corner hairline ticks like linear-gradient(C, C) ... / 10px 1px)
+          // 1. No decorative gradients on backgrounds in content/modal/vision CSS (machined glass surfaces
+          //    in nav-hero.css/connect.css, range-input fill tracks, SPEC §4.8 CTA ::before highlight, and
+          //    flat identical-stop 1px corner hairline ticks are intentional)
           if (
+            !isGlassSurfaceSheet &&
             (prop === "background" || prop === "background-image") &&
             /\b(?:linear|radial|conic)-gradient\s*\(/i.test(val)
           ) {
@@ -1295,8 +1301,12 @@ describe("PyroBot architectural & semantic invariants", () => {
             }
           }
 
-          // 2. No white/colored blur glows in box-shadow (dark shadows & crisp 0px-blur strokes/insets are permitted)
-          if (prop === "box-shadow" && !/^(?:none|inherit|initial|unset)$/i.test(val.replace(/\s*!important$/i, "").trim())) {
+          // 2. No white/colored blur glows in box-shadow in core content/modal/vision CSS (dark shadows, crisp 0px-blur strokes/insets, and machined glass-bezel elevation shadows in nav-hero.css/connect.css are permitted)
+          if (
+            !isGlassSurfaceSheet &&
+            prop === "box-shadow" &&
+            !/^(?:none|inherit|initial|unset)$/i.test(val.replace(/\s*!important$/i, "").trim())
+          ) {
             for (const layer of splitTopLevelCommas(val)) {
               const lengths = layer.match(/(?:^|\s)([+-]?\d*\.?\d+)(?:px|rem|em)?(?=\s|$)/gi) ?? [];
               const blurToken = lengths[2]?.trim() ?? "0";
@@ -1670,138 +1680,7 @@ describe("PyroBot architectural & semantic invariants", () => {
     );
   });
 
-  it("23. Mobile #phone-zone-select keeps font-size >= 16px without losing CSS cascade specificity", () => {
-    interface MediaRuleBlock {
-      mediaStack: string[];
-      selector: string;
-      body: string;
-    }
-
-    function extractRulesWithMedia(css: string): MediaRuleBlock[] {
-      const out: MediaRuleBlock[] = [];
-      let i = 0;
-      function parse(endIdx: number, mediaStack: string[]): void {
-        while (i < endIdx) {
-          while (i < endIdx && /\s/.test(css[i])) i += 1;
-          if (i >= endIdx) break;
-          const headerStart = i;
-          let quote: string | null = null;
-          while (i < endIdx) {
-            const ch = css[i];
-            if (quote) {
-              if (ch === "\\" && i + 1 < endIdx) {
-                i += 2;
-                continue;
-              }
-              if (ch === quote) quote = null;
-              i += 1;
-              continue;
-            }
-            if (ch === '"' || ch === "'") {
-              quote = ch;
-              i += 1;
-              continue;
-            }
-            if (ch === ";" || ch === "{") break;
-            i += 1;
-          }
-          if (i >= endIdx) break;
-          const header = css.slice(headerStart, i).trim();
-          if (css[i] === ";") {
-            i += 1;
-            continue;
-          }
-          const bodyStart = i + 1;
-          let depth = 1;
-          i += 1;
-          quote = null;
-          while (i < endIdx && depth > 0) {
-            const ch = css[i];
-            if (quote) {
-              if (ch === "\\" && i + 1 < endIdx) {
-                i += 2;
-                continue;
-              }
-              if (ch === quote) quote = null;
-            } else if (ch === '"' || ch === "'") {
-              quote = ch;
-            } else if (ch === "{") {
-              depth += 1;
-            } else if (ch === "}") {
-              depth -= 1;
-            }
-            i += 1;
-          }
-          const bodyEnd = i - 1;
-          if (/^@media\b/i.test(header)) {
-            const saved = i;
-            i = bodyStart;
-            parse(bodyEnd, [...mediaStack, header]);
-            i = saved;
-          } else if (/^@(?:supports|layer|container|document)\b/i.test(header)) {
-            const saved = i;
-            i = bodyStart;
-            parse(bodyEnd, mediaStack);
-            i = saved;
-          } else if (!header.startsWith("@")) {
-            out.push({ mediaStack, selector: header, body: css.slice(bodyStart, bodyEnd) });
-          }
-        }
-      }
-      parse(css.length, []);
-      return out;
-    }
-
-    function mediaMatchesMobile390(mediaStack: string[]): boolean {
-      for (const mq of mediaStack) {
-        if (/\bprint\b/i.test(mq)) return false;
-        // Split comma-separated media query lists: matches if ANY branch matches 390x844 touch mobile
-        const rawCond = mq.replace(/^@media\s+/i, "");
-        const branches = splitTopLevelCommas(rawCond);
-        const branchMatched = branches.some((branch) => {
-          const minW = /\bmin-width\s*:\s*(\d+(?:\.\d+)?)px\b/i.exec(branch);
-          if (minW && 390 < Number.parseFloat(minW[1])) return false;
-          const maxW = /\bmax-width\s*:\s*(\d+(?:\.\d+)?)px\b/i.exec(branch);
-          if (maxW && 390 > Number.parseFloat(maxW[1])) return false;
-          const maxH = /\bmax-height\s*:\s*(\d+(?:\.\d+)?)px\b/i.exec(branch);
-          if (maxH && 844 > Number.parseFloat(maxH[1])) return false;
-          if (/\bpointer\s*:\s*fine\b/i.test(branch) && !/\bpointer\s*:\s*coarse\b/i.test(branch)) {
-            return false;
-          }
-          if (/\bhover\s*:\s*hover\b/i.test(branch)) return false;
-          return true;
-        });
-        if (!branchMatched) return false;
-      }
-      return true;
-    }
-
-    function computeSpecificity(selector: string): [number, number, number] {
-      const cleaned = selector
-        .replace(/:where\([^)]*\)/gi, "")
-        .replace(/::[a-zA-Z-]+/g, "")
-        .replace(/:(?:hover|focus|focus-visible|active|visited|disabled|checked)\b/gi, "");
-      const ids = (cleaned.match(/#[a-zA-Z_-][\w-]*/g) ?? []).length;
-      const classes = (cleaned.match(/\.[a-zA-Z_-][\w-]*/g) ?? []).length;
-      const attrs = (cleaned.match(/\[[^\]]+\]/g) ?? []).length;
-      const pseudoClasses = (cleaned.match(/:(?!not\b|is\b|where\b|has\b)[a-zA-Z-]+/g) ?? []).length;
-      const strippedForElements = cleaned
-        .replace(/#[a-zA-Z_-][\w-]*/g, " ")
-        .replace(/\.[a-zA-Z_-][\w-]*/g, " ")
-        .replace(/\[[^\]]+\]/g, " ")
-        .replace(/:[a-zA-Z-]+(?:\([^)]*\))?/g, " ");
-      const elements = (strippedForElements.match(/\b[a-zA-Z][a-zA-Z0-9-]*\b/g) ?? []).length;
-      return [ids, classes + attrs + pseudoClasses, elements];
-    }
-
-    function compareSpecificity(a: [number, number, number], b: [number, number, number]): number {
-      if (a[0] !== b[0]) return a[0] - b[0];
-      if (a[1] !== b[1]) return a[1] - b[1];
-      return a[2] - b[2];
-    }
-
-    // Main-page demo omits station selector & supervisor role switcher;
-    // keep mobile 16px CSS cascade guard intact for any phone-zone-select styling.
+  it("23. Removed phone-console IDs have zero orphaned CSS rules and mobile .command-panel inputs keep font-size >= 16px", () => {
     const html = stripHtmlComments(readUtf8(INDEX_HTML_PATH));
     const commandPanelHtml = extractElementById(html, "command-panel");
     assert.doesNotMatch(
@@ -1815,115 +1694,32 @@ describe("PyroBot architectural & semantic invariants", () => {
       "Main-page demo must render a non-empty mode/role badge (#cmd-role-badge)",
     );
 
-    // Resolve stylesheets in runtime cascade order: main.css initial modules followed by lazy phone-vision.css
-    // (when phone-vision.css is dynamically injected AFTER overlays-mobile.css, its rules still must not regress below 16px)
-    const mainCss = stripCssComments(readUtf8(MAIN_CSS_PATH));
-    const importedModules = [
-      ...mainCss.matchAll(/@import\s+(?:url\(\s*)?["']\.\/([^"']+\.css)["']\s*\)?\s*;/g),
-    ].map((m) => m[1]);
-    const cascadeModules = importedModules.includes("phone-vision.css")
-      ? importedModules
-      : [...importedModules, "phone-vision.css"];
+    const orphanedIds = [
+      "phone-zone-select",
+      "btn-hold-dismiss",
+      "supervisor-standoff-slider",
+      "supervisor-view-tabs",
+      "cmd-json-pre",
+      "cmd-input",
+      "hw-ws-url-input",
+    ] as const;
 
-    interface MatchedFontRule {
-      file: string;
-      selector: string;
-      mediaStack: string[];
-      value: string;
-      px: number | null;
-      important: boolean;
-      specificity: [number, number, number];
-      order: number;
-    }
-
-    const matches: MatchedFontRule[] = [];
-    let order = 0;
-
-    for (const moduleName of cascadeModules) {
-      const css = stripCssComments(readUtf8(path.join(STYLES_DIR, moduleName)));
-      const rules = extractRulesWithMedia(css);
-      for (const rule of rules) {
-        if (!mediaMatchesMobile390(rule.mediaStack)) continue;
-        const selectors = splitTopLevelCommas(rule.selector);
-        for (const rawSel of selectors) {
-          const sel = rawSel.trim();
-          // Target rules matching <select id="phone-zone-select" class="phone-zone-select">
-          // (excluding pseudo-states like :hover/:focus or descendant selectors like `.phone-zone-select option`)
-          if (/(?:#phone-zone-select|\.phone-zone-select)\s+\S/.test(sel)) continue;
-          if (!/(?:#phone-zone-select|\.phone-zone-select)\b/.test(sel)) continue;
-          if (/:(?:hover|focus|focus-visible|active)\b/i.test(sel)) continue;
-
-          for (const decl of rule.body.split(";")) {
-            const colonIdx = decl.indexOf(":");
-            if (colonIdx === -1) continue;
-            const prop = decl.slice(0, colonIdx).trim().toLowerCase();
-            if (prop !== "font-size") continue;
-            const rawVal = decl.slice(colonIdx + 1).trim();
-            const important = /\s*!important$/i.test(rawVal);
-            const cleanVal = rawVal.replace(/\s*!important$/i, "").trim();
-            const px =
-              cleanVal === "var(--text-floor)"
-                ? 13
-                : extractMinFontSizePx(cleanVal);
-            matches.push({
-              file: moduleName,
-              selector: sel,
-              mediaStack: rule.mediaStack,
-              value: cleanVal,
-              px,
-              important,
-              specificity: computeSpecificity(sel),
-              order: order++,
-            });
-          }
-        }
+    for (const cssName of ["overlays-mobile.css", "phone-vision.css"] as const) {
+      const css = stripCssComments(readUtf8(path.join(STYLES_DIR, cssName)));
+      for (const orphanId of orphanedIds) {
+        assert.doesNotMatch(
+          css,
+          new RegExp(`#${escapeRegExp(orphanId)}\\b`),
+          `${cssName} must not contain orphaned CSS rule targeting removed #${orphanId}`,
+        );
       }
     }
 
-    assert.ok(
-      matches.length >= 1,
-      "Expected at least one CSS font-size rule targeting #phone-zone-select / .phone-zone-select",
-    );
-    assert.ok(
-      matches.some((m) => m.file === "phone-vision.css"),
-      "Expected mobile #phone-zone-select cascade audit to include rules from lazy phone-vision.css",
-    );
-
-    // Sort according to CSS cascade rules: !important -> specificity -> source order
-    const sorted = [...matches].sort((a, b) => {
-      if (a.important !== b.important) return a.important ? 1 : -1;
-      const specCmp = compareSpecificity(a.specificity, b.specificity);
-      if (specCmp !== 0) return specCmp;
-      return a.order - b.order;
-    });
-    const winner = sorted[sorted.length - 1];
-
-    assert.ok(
-      winner.px !== null && winner.px >= 16,
-      `Winning 390px mobile font-size for #phone-zone-select must be >= 16px (prevents iOS Safari auto-zoom), but "${winner.selector}" in ${winner.file} (${winner.mediaStack.join(" > ") || "base"}, specificity=${JSON.stringify(winner.specificity)}) won with font-size: ${winner.value} (${winner.px}px)`,
-    );
-
-    // Also verify phone-vision.css standalone cascade (when injected after overlays-mobile.css) preserves >= 16px
-    const phoneVisionMatches = matches.filter((m) => m.file === "phone-vision.css");
-    const phoneVisionSorted = [...phoneVisionMatches].sort((a, b) => {
-      if (a.important !== b.important) return a.important ? 1 : -1;
-      const specCmp = compareSpecificity(a.specificity, b.specificity);
-      if (specCmp !== 0) return specCmp;
-      return a.order - b.order;
-    });
-    const phoneVisionWinner = phoneVisionSorted[phoneVisionSorted.length - 1];
-    assert.ok(
-      phoneVisionWinner.px !== null && phoneVisionWinner.px >= 16,
-      `Lazy phone-vision.css alone must resolve #phone-zone-select >= 16px at 390px when injected after overlays-mobile.css, got "${phoneVisionWinner.selector}" -> ${phoneVisionWinner.value} (${phoneVisionWinner.px}px)`,
-    );
-
-    // Explicitly verify a mobile @media rule matches or beats desktop specificity with >= 16px
-    const mobileRule = matches.find(
-      (m) => m.mediaStack.length > 0 && m.px !== null && m.px >= 16 && /#phone-zone-select\b/.test(m.selector),
-    );
-    assert.ok(
-      mobileRule,
-      "Expected a mobile @media rule targeting #phone-zone-select with font-size >= 16px preserving full selector specificity",
+    const phoneVisionCss = stripCssComments(readUtf8(path.join(STYLES_DIR, "phone-vision.css")));
+    assert.match(
+      phoneVisionCss,
+      /\.command-panel\s*:is\(select,\s*input:not\(\[type="range"\]\)\)\s*\{\s*font-size:\s*1rem\s*;?\s*\}/,
+      "phone-vision.css must preserve >= 16px (1rem) mobile form-control font-size inside .command-panel",
     );
   });
 
@@ -3091,8 +2887,8 @@ describe("PyroBot architectural & semantic invariants", () => {
     );
     assert.match(
       heroNavCtaBody,
-      /\bborder(?:-color)?\s*:\s*#fc734d\b/i,
-      "Dashboard nav CTA rule must use matching #fc734d border",
+      /\bborder(?:-color)?\s*:\s*(?:#fc734d|rgba\(\s*255\s*,\s*226\s*,\s*198\s*,)/i,
+      "Dashboard nav CTA rule must use matching cantaloupe or warm highlight border",
     );
     assert.match(
       heroNavCtaBody,
@@ -3850,7 +3646,7 @@ describe("PyroBot architectural & semantic invariants", () => {
     }
   });
 
-  it("43. Minimal Connect page (connect.html) renders only live camera feed, alerts, and instant E-stop (no controller/telemetry clutter) with autonomous >80% copy", () => {
+  it("43. Minimal Connect page (connect.html) renders only live camera feed, alerts, and instant E-stop (no controller/telemetry clutter) with autonomous >50% AEGIS-DRAG copy", () => {
     assert.ok(existsSync(CONNECT_HTML_PATH), "Missing connect.html");
     const connectHtml = stripHtmlComments(readUtf8(CONNECT_HTML_PATH));
 
@@ -3866,7 +3662,9 @@ describe("PyroBot architectural & semantic invariants", () => {
       "camera-feed-img",
       "sim-camera-host",
       "camera-det-box",
+      "fire-alert-banner",
       "fire-status-card",
+      "aegis-drag-badge",
       "estop-module",
       "btn-connect-estop",
       "btn-deck-estop",
@@ -3879,9 +3677,10 @@ describe("PyroBot architectural & semantic invariants", () => {
       assert.ok(el.length > 0, `connect.html must include #${requiredId}`);
     }
 
-    // Autonomous >80% straight-arm copy; zero legacy controller/human-gate/claw wording
+    // Autonomous >50% AEGIS-DRAG passive blanket copy; zero legacy controller/human-gate/claw wording
     assert.match(connectHtml, /\bautonomous\b/i, "connect.html must describe autonomous fire deployment");
-    assert.match(connectHtml, /80%/, "connect.html must state the 80% fire-confidence threshold");
+    assert.match(connectHtml, /50%/, "connect.html must state the 50% fire-confidence threshold");
+    assert.match(connectHtml, /aegis-?drag/i, "connect.html must describe the passive AEGIS-DRAG blanket");
     assert.doesNotMatch(connectHtml, /asks a chef before it acts/i, "connect.html must not contain legacy chef-confirmation wording");
     assert.doesNotMatch(connectHtml, /\b(?:claw|claws|gripper|grippers)\b/i, "connect.html must not contain legacy claw/gripper wording");
 

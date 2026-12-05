@@ -8,28 +8,30 @@
 :root {
   color-scheme: dark;
   --talk-bg: #02070A;
-  --talk-glass: rgba(14, 17, 22, 0.74);
-  --talk-glass-strong: rgba(14, 17, 22, 0.86);
-  --talk-well: rgba(8, 10, 14, 0.72);
-  --talk-surface: rgba(24, 28, 36, 0.80);
-  --talk-surface-hover: rgba(34, 40, 50, 0.90);
-  --talk-ink: #EDEAE4;
-  --talk-muted: #A3ABB6;
-  --talk-line: rgba(237, 234, 228, 0.11);
-  --talk-line-strong: rgba(237, 234, 228, 0.22);
-  --talk-catchlight: inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  --talk-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
-  --talk-blur: blur(22px) saturate(135%);
+  --talk-glass: rgba(20, 24, 28, 0.74);
+  --talk-glass-strong: rgba(20, 24, 28, 0.84);
+  --talk-well: rgba(8, 12, 16, 0.78);
+  --talk-surface: rgba(31, 37, 43, 0.78);
+  --talk-surface-hover: rgba(42, 50, 58, 0.90);
+  --talk-ink: #F5F5F7;
+  --talk-muted: #A1A8AE;
+  --talk-line: rgba(255, 255, 255, 0.11);
+  --talk-line-strong: rgba(255, 255, 255, 0.20);
+  --talk-catchlight: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  --talk-shadow:
+    0 30px 72px -24px rgba(0, 0, 0, 0.94),
+    0 8px 22px rgba(0, 0, 0, 0.48);
+  --talk-blur: blur(28px) saturate(165%);
   --talk-flame: #FC734D;
   --brand: #0297DE;
   --brand-hover: #1BA9EC;
   --on-brand: #02070A;
-  --talk-flame-tint: rgba(252, 115, 77, 0.14);
-  --talk-flame-line: rgba(252, 115, 77, 0.50);
+  --talk-flame-tint: rgba(252, 115, 77, 0.16);
+  --talk-flame-line: rgba(252, 115, 77, 0.52);
   --talk-red: #DC2626;
   --talk-red-tint: rgba(220, 38, 38, 0.18);
   --talk-red-line: rgba(220, 38, 38, 0.58);
-  --talk-safe: #22C55E;
+  --talk-safe: #3DBE8B;
   --talk-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -92,12 +94,12 @@ html {
 }
 
 .talk-body ::selection {
-  background: rgba(252, 115, 77, 0.34);
+  background: rgba(2, 151, 222, 0.38);
   color: var(--talk-ink);
 }
 
 .talk-body :focus-visible {
-  outline: 2px solid var(--talk-ink);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 
@@ -162,13 +164,17 @@ html {
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  padding: 0 13px;
+  padding: 0 14px;
   border-radius: 9999px;
-  background: var(--talk-glass);
+  background-color: var(--talk-glass);
+  background-image: linear-gradient(180deg, rgba(26, 32, 38, 0.78) 0%, rgba(14, 18, 22, 0.88) 100%);
   -webkit-backdrop-filter: var(--talk-blur);
   backdrop-filter: var(--talk-blur);
-  border: 1px solid var(--talk-line);
-  box-shadow: var(--talk-catchlight), 0 10px 28px rgba(0, 0, 0, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.44),
+    0 16px 36px -14px rgba(0, 0, 0, 0.88);
   color: var(--talk-ink);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -227,11 +233,15 @@ html {
   justify-content: space-between;
   flex-wrap: nowrap;
   gap: 12px;
-  background: var(--talk-glass-strong);
+  background-color: var(--talk-glass-strong);
+  background-image: linear-gradient(180deg, rgba(26, 32, 38, 0.80) 0%, rgba(14, 18, 22, 0.88) 100%);
   -webkit-backdrop-filter: var(--talk-blur);
   backdrop-filter: var(--talk-blur);
-  border-bottom: 1px solid var(--talk-line);
-  box-shadow: var(--talk-catchlight);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 14px 36px -18px rgba(0, 0, 0, 0.88);
 }
 
 .talk-header-left,
@@ -249,7 +259,7 @@ html {
   gap: 7px;
   min-height: 36px;
   padding-right: 4px;
-  border-radius: 6px;
+  border-radius: 9999px;
   color: var(--talk-ink);
   text-decoration: none;
   font-weight: 700;
@@ -259,6 +269,11 @@ html {
   letter-spacing: -0.02em;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: opacity 160ms var(--talk-ease);
+}
+
+.talk-brand:hover {
+  opacity: 0.88;
 }
 
 .talk-brand-mark {
@@ -275,7 +290,7 @@ html {
 .talk-nav {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding-left: 10px;
   border-left: 1px solid var(--talk-line);
   min-width: 0;
@@ -286,29 +301,40 @@ html {
   align-items: center;
   justify-content: center;
   min-height: 32px;
-  padding: 0 10px;
-  border-radius: 6px;
+  padding: 0 11px;
+  border-radius: 9999px;
   border: 1px solid transparent;
   color: var(--talk-muted);
   text-decoration: none;
   font-size: 0.8125rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: opacity 140ms var(--talk-ease), transform 140ms var(--talk-ease);
+  transition:
+    color 160ms var(--talk-ease),
+    background-color 160ms var(--talk-ease),
+    border-color 160ms var(--talk-ease),
+    box-shadow 160ms var(--talk-ease),
+    transform 140ms var(--talk-ease);
 }
 
 .talk-nav-link:hover {
   color: var(--talk-ink);
-  background: rgba(237, 234, 228, 0.06);
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .talk-nav-link.is-active,
 .talk-nav-link[aria-current="page"] {
-  color: var(--talk-ink);
+  color: #FFFFFF;
   font-weight: 600;
-  background: rgba(237, 234, 228, 0.09);
-  border-color: var(--talk-line);
-  box-shadow: var(--talk-catchlight);
+  background-color: rgba(255, 255, 255, 0.12);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 100%);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.34),
+    0 4px 12px -4px rgba(0, 0, 0, 0.50);
 }
 
 .talk-engine-pill {
@@ -316,10 +342,15 @@ html {
   align-items: center;
   gap: 7px;
   height: 32px;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: 9999px;
-  background: var(--talk-well);
-  border: 1px solid var(--talk-line);
+  background-color: var(--talk-well);
+  background-image: linear-gradient(180deg, rgba(20, 26, 32, 0.76) 0%, rgba(8, 12, 16, 0.86) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.44),
+    0 4px 12px -6px rgba(0, 0, 0, 0.65);
   color: var(--talk-muted);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -333,7 +364,7 @@ html {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--talk-muted);
+  background: var(--brand);
   flex-shrink: 0;
 }
 
@@ -341,8 +372,9 @@ html {
 .talk-engine-pill[data-engine="qwen3"],
 .talk-engine-pill[data-engine="qwen3-webgpu"],
 .talk-engine-pill[data-engine="ready"] {
-  color: var(--talk-ink);
-  border-color: rgba(34, 197, 94, 0.40);
+  color: #E7F9F0;
+  border-color: rgba(61, 190, 139, 0.46);
+  background-image: linear-gradient(180deg, rgba(61, 190, 139, 0.16) 0%, rgba(9, 18, 15, 0.86) 100%);
 }
 
 .talk-engine-pill[data-engine="qwen"]::before,
@@ -371,11 +403,15 @@ html {
   justify-content: center;
   gap: 6px;
   min-height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  background: var(--talk-surface);
-  border: 1px solid var(--talk-line-strong);
-  box-shadow: var(--talk-catchlight);
+  padding: 0 13px;
+  border-radius: 9999px;
+  background-color: var(--talk-surface);
+  background-image: linear-gradient(180deg, rgba(38, 46, 54, 0.86) 0%, rgba(22, 27, 32, 0.92) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.42),
+    0 8px 18px -10px rgba(0, 0, 0, 0.78);
   color: var(--talk-ink);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -383,12 +419,21 @@ html {
   white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 140ms var(--talk-ease), opacity 140ms var(--talk-ease);
+  transition:
+    transform 140ms var(--talk-ease),
+    opacity 140ms var(--talk-ease),
+    background-color 160ms var(--talk-ease),
+    border-color 160ms var(--talk-ease),
+    box-shadow 160ms var(--talk-ease);
 }
 
 .talk-btn:hover:not(:disabled) {
-  background: var(--talk-surface-hover);
-  border-color: rgba(237, 234, 228, 0.30);
+  background-color: var(--talk-surface-hover);
+  background-image: linear-gradient(180deg, rgba(48, 58, 68, 0.90) 0%, rgba(28, 34, 40, 0.94) 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 24px -10px rgba(0, 0, 0, 0.86);
 }
 
 .talk-btn:active:not(:disabled) {
@@ -401,29 +446,41 @@ html {
 }
 
 .talk-btn--accent {
-  background: var(--brand);
-  border-color: var(--brand);
+  background-color: var(--brand);
+  background-image: linear-gradient(180deg, #1aaef2 0%, #0297de 54%, #0280bd 100%);
+  border-color: rgba(255, 255, 255, 0.28);
   color: var(--on-brand);
-  box-shadow: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(0, 22, 38, 0.34),
+    0 8px 22px -8px rgba(2, 151, 222, 0.58),
+    0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 .talk-btn--accent:hover:not(:disabled) {
-  background: var(--brand-hover);
-  border-color: var(--brand-hover);
+  background-color: var(--brand-hover);
+  background-image: linear-gradient(180deg, #34bbf8 0%, #1ba9ec 54%, #0290d4 100%);
+  border-color: rgba(255, 255, 255, 0.42);
   color: var(--talk-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    0 12px 28px -8px rgba(2, 151, 222, 0.72),
+    0 4px 10px rgba(0, 0, 0, 0.50);
 }
 
 .talk-btn--accent.is-active,
 .talk-btn--accent[aria-pressed="true"],
 .talk-btn--accent[data-state="ready"] {
-  background: var(--talk-surface);
-  border-color: rgba(34, 197, 94, 0.42);
+  background-color: var(--talk-surface);
+  background-image: linear-gradient(180deg, rgba(61, 190, 139, 0.20) 0%, rgba(16, 26, 22, 0.90) 100%);
+  border-color: rgba(61, 190, 139, 0.46);
   box-shadow: var(--talk-catchlight);
   color: var(--talk-ink);
 }
 
 .talk-btn--accent[data-state="loading"] {
-  background: var(--talk-surface);
+  background-color: var(--talk-surface);
+  background-image: linear-gradient(180deg, rgba(252, 115, 77, 0.20) 0%, rgba(28, 16, 12, 0.90) 100%);
   border-color: var(--talk-flame-line);
   box-shadow: var(--talk-catchlight);
   color: var(--talk-ink);
@@ -444,19 +501,21 @@ html {
   background: var(--talk-ink);
   border-color: var(--talk-ink);
   color: var(--talk-bg);
-  box-shadow: none;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 6px 18px -6px rgba(245, 245, 247, 0.36);
 }
 
 .talk-btn--ghost {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.04);
   border-color: var(--talk-line);
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--talk-muted);
 }
 
 .talk-btn--ghost:hover:not(:disabled) {
   color: var(--talk-ink);
-  background: rgba(237, 234, 228, 0.07);
+  background: rgba(255, 255, 255, 0.10);
   border-color: var(--talk-line-strong);
 }
 
@@ -485,12 +544,16 @@ html {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--talk-glass);
+  background-color: var(--talk-glass);
+  background-image: linear-gradient(180deg, rgba(26, 32, 38, 0.76) 0%, rgba(14, 18, 22, 0.88) 100%);
   -webkit-backdrop-filter: var(--talk-blur);
   backdrop-filter: var(--talk-blur);
-  border: 1px solid var(--talk-line);
-  border-radius: 16px;
-  box-shadow: var(--talk-catchlight), var(--talk-shadow);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    var(--talk-shadow);
   overflow: hidden;
 }
 
@@ -500,6 +563,7 @@ html {
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, transparent 100%);
   border-bottom: 1px solid var(--talk-line);
   flex-shrink: 0;
 }
@@ -542,7 +606,7 @@ html {
   width: 100%;
   height: 4px;
   border-radius: 9999px;
-  background: rgba(237, 234, 228, 0.12);
+  background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
 
@@ -550,7 +614,8 @@ html {
   height: 100%;
   width: 0%;
   border-radius: inherit;
-  background: var(--talk-flame);
+  background-color: var(--brand);
+  background-image: linear-gradient(90deg, #0297de 0%, #34bbf8 100%);
   transform-origin: left center;
   transition: transform 180ms var(--talk-ease);
 }
@@ -627,9 +692,9 @@ html {
 }
 
 .talk-msg-bubble {
-  /* Flat tinted fill, no border/shadow: a bubble inside the chat panel, not a card inside a card. */
+  /* Lightweight translucent bubble inside the Liquid Glass panel, not a nested heavy card. */
   padding: 11px 14px;
-  border-radius: 14px;
+  border-radius: 16px;
   font-size: 0.875rem;
   line-height: 1.52;
   color: var(--talk-ink);
@@ -638,14 +703,18 @@ html {
 
 .talk-msg--assistant .talk-msg-bubble,
 .talk-msg[data-role="assistant"] .talk-msg-bubble {
-  background: rgba(8, 10, 14, 0.64);
-  border-bottom-left-radius: 4px;
+  background: rgba(6, 10, 14, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom-left-radius: 5px;
 }
 
 .talk-msg--user .talk-msg-bubble,
 .talk-msg[data-role="user"] .talk-msg-bubble {
-  background: rgba(237, 234, 228, 0.11);
-  border-bottom-right-radius: 4px;
+  background-color: rgba(2, 151, 222, 0.18);
+  background-image: linear-gradient(180deg, rgba(2, 151, 222, 0.22) 0%, rgba(2, 151, 222, 0.12) 100%);
+  border: 1px solid rgba(2, 151, 222, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border-bottom-right-radius: 5px;
 }
 
 .talk-msg-bubble p {
@@ -692,7 +761,10 @@ html {
 
 .talk-msg--safety .talk-msg-bubble,
 .talk-msg[data-safety="water-on-grease"] .talk-msg-bubble {
-  background: rgba(34, 17, 9, 0.86);
+  background-color: rgba(34, 17, 9, 0.88);
+  background-image: linear-gradient(180deg, rgba(252, 115, 77, 0.16) 0%, rgba(30, 14, 8, 0.90) 100%);
+  border: 1px solid rgba(252, 115, 77, 0.44);
+  box-shadow: inset 0 1px 0 rgba(255, 196, 158, 0.18);
   color: #FFF3EC;
 }
 
@@ -707,7 +779,10 @@ html {
 
 .talk-msg--safety[data-safety="emergency"] .talk-msg-bubble,
 .talk-msg[data-safety="emergency"] .talk-msg-bubble {
-  background: rgba(36, 12, 14, 0.90);
+  background-color: rgba(36, 12, 14, 0.90);
+  background-image: linear-gradient(180deg, rgba(220, 38, 38, 0.18) 0%, rgba(32, 11, 13, 0.92) 100%);
+  border: 1px solid rgba(220, 38, 38, 0.52);
+  box-shadow: inset 0 1px 0 rgba(254, 202, 202, 0.16);
   color: #FEE2E2;
 }
 
@@ -778,23 +853,28 @@ html {
   display: inline-flex;
   align-items: center;
   min-height: 32px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 9999px;
-  background: var(--talk-surface);
-  border: 1px solid var(--talk-line);
-  box-shadow: var(--talk-catchlight);
+  background-color: rgba(255, 255, 255, 0.07);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.04) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
   color: var(--talk-ink);
   font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.25;
   text-align: left;
   cursor: pointer;
-  transition: transform 140ms var(--talk-ease), opacity 140ms var(--talk-ease);
+  transition:
+    transform 140ms var(--talk-ease),
+    opacity 140ms var(--talk-ease),
+    background-color 160ms var(--talk-ease),
+    border-color 160ms var(--talk-ease);
 }
 
 .talk-starter-chip:hover:not(:disabled) {
-  background: var(--talk-surface-hover);
-  border-color: var(--talk-line-strong);
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(2, 151, 222, 0.45);
 }
 
 .talk-starter-chip:active:not(:disabled) {
@@ -806,23 +886,34 @@ html {
   cursor: not-allowed;
 }
 
-/* ---------- Composer Dock (Textarea, Voice Mic & Flame Send CTA) ---------- */
+/* ---------- Composer Dock (Textarea, Voice Mic & Pyro Blue Send CTA) ---------- */
 
 .talk-composer {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   margin: 6px 14px 8px;
-  padding: 6px 7px 6px 12px;
-  border-radius: 12px;
-  background: var(--talk-well);
-  border: 1px solid var(--talk-line-strong);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.54);
+  padding: 6px 7px 6px 14px;
+  border-radius: 16px;
+  background-color: rgba(8, 12, 16, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.54),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
+  transition:
+    border-color 200ms var(--talk-ease),
+    background-color 200ms var(--talk-ease),
+    box-shadow 200ms var(--talk-ease);
 }
 
 .talk-composer:focus-within {
-  border-color: rgba(237, 234, 228, 0.36);
+  background-color: rgba(14, 19, 24, 0.92);
+  border-color: rgba(2, 151, 222, 0.56);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.44),
+    0 0 0 1px rgba(2, 151, 222, 0.24),
+    0 12px 28px -14px rgba(0, 0, 0, 0.78);
 }
 
 .talk-input {
@@ -841,7 +932,7 @@ html {
 
 .talk-input::placeholder {
   color: var(--talk-muted);
-  opacity: 0.82;
+  opacity: 0.84;
 }
 
 .talk-composer-actions {
@@ -860,18 +951,25 @@ html {
   width: 38px;
   height: 38px;
   padding: 0;
-  border-radius: 9px;
-  background: var(--talk-surface);
-  border: 1px solid var(--talk-line-strong);
-  box-shadow: var(--talk-catchlight);
+  border-radius: 11px;
+  background-color: var(--talk-surface);
+  background-image: linear-gradient(180deg, rgba(38, 46, 54, 0.86) 0%, rgba(22, 27, 32, 0.92) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.42);
   color: var(--talk-ink);
   cursor: pointer;
-  transition: transform 140ms var(--talk-ease), opacity 140ms var(--talk-ease);
+  transition:
+    transform 140ms var(--talk-ease),
+    opacity 140ms var(--talk-ease),
+    background-color 160ms var(--talk-ease),
+    border-color 160ms var(--talk-ease);
 }
 
 .talk-icon-btn:hover:not(:disabled) {
-  background: var(--talk-surface-hover);
-  border-color: rgba(237, 234, 228, 0.30);
+  background-color: var(--talk-surface-hover);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .talk-icon-btn:active:not(:disabled) {
@@ -885,10 +983,13 @@ html {
 
 .talk-mic-btn[aria-pressed="true"],
 .talk-mic-btn.is-listening {
-  background: var(--talk-flame);
-  border-color: var(--talk-flame);
+  background-color: var(--talk-flame);
+  background-image: linear-gradient(135deg, #ffb45e 0%, #fc734d 52%, #e8452c 100%);
+  border-color: rgba(255, 226, 198, 0.42);
   color: #02070A;
-  box-shadow: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    0 8px 20px -6px rgba(232, 69, 44, 0.62);
 }
 
 .talk-mic-btn[aria-pressed="true"]::after,
@@ -896,7 +997,7 @@ html {
   content: "";
   position: absolute;
   inset: -4px;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 2px solid var(--talk-flame);
   pointer-events: none;
   animation: talk-ring 1.3s var(--talk-ease) infinite;
@@ -909,22 +1010,33 @@ html {
   justify-content: center;
   gap: 6px;
   min-height: 38px;
-  padding: 0 14px;
-  border-radius: 9px;
-  background: var(--brand);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: var(--talk-catchlight);
+  padding: 0 15px;
+  border-radius: 11px;
+  background-color: var(--brand);
+  background-image: linear-gradient(180deg, #1aaef2 0%, #0297de 54%, #0280bd 100%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(0, 22, 38, 0.34),
+    0 8px 20px -8px rgba(2, 151, 222, 0.62);
   color: #02070A;
   font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: -0.005em;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 140ms var(--talk-ease), opacity 140ms var(--talk-ease);
+  transition:
+    transform 140ms var(--talk-ease),
+    opacity 140ms var(--talk-ease),
+    filter 160ms var(--talk-ease),
+    box-shadow 160ms var(--talk-ease);
 }
 
 .talk-send-btn:hover:not(:disabled) {
-  opacity: 0.92;
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.60),
+    0 12px 26px -8px rgba(2, 151, 222, 0.72);
 }
 
 .talk-send-btn:active:not(:disabled) {
@@ -1061,7 +1173,7 @@ html {
     width: 100%;
     height: 64dvh;
     max-height: 64dvh;
-    border-radius: 18px 18px 0 0;
+    border-radius: 22px 22px 0 0;
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
@@ -1127,19 +1239,53 @@ html {
   }
 }
 
-/* ---------- Phone 375x812 Zero-Wrap Header Guarantee ---------- */
+/* ---------- Phone 375x812 Compact Wrapped Navigation Guarantee ---------- */
 
 @media (max-width: 640px) {
+  .talk-header {
+    height: auto;
+    min-height: 52px;
+    max-height: none;
+    flex-wrap: wrap;
+    padding: 6px 12px 8px;
+    row-gap: 6px;
+  }
+
+  .talk-header-left {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
   .talk-nav {
-    display: none;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-left: 8px;
+    border-left: 1px solid var(--talk-line);
+    max-width: 100%;
+  }
+
+  .talk-nav-link {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 0.8125rem;
   }
 
   .talk-btn--accent {
     padding: 0 11px;
   }
+
+  .talk-3d-hud {
+    top: 96px;
+  }
+
+  .talk-layout {
+    height: calc(100dvh - 88px);
+  }
 }
 
-/* ---------- Reduced Motion Compliance ---------- */
+/* ---------- Reduced Motion, High Contrast & Forced Colors ---------- */
 
 @media (prefers-reduced-motion: reduce) {
   .talk-body,
@@ -1150,5 +1296,33 @@ html {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --talk-ink: #FFFFFF;
+    --talk-muted: #E5E7EB;
+    --talk-line: rgba(255, 255, 255, 0.32);
+    --talk-line-strong: rgba(255, 255, 255, 0.58);
+  }
+
+  .talk-body :focus-visible {
+    outline-width: 3px;
+  }
+}
+
+@media (forced-colors: active) {
+  .talk-body :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .talk-btn,
+  .talk-starter-chip,
+  .talk-icon-btn,
+  .talk-send-btn {
+    border: 1px solid ButtonText;
+    forced-color-adjust: auto;
   }
 }

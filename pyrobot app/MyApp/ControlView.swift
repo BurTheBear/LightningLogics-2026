@@ -6,7 +6,6 @@ import SwiftUI
 struct ControlView: View {
     @Environment(PyroStore.self) private var store
     @Binding var showPairing: Bool
-    @State private var confirmBlanket = false
     @State private var stopTaps = 0
     /// Height of the clock / notch area (the scroll view draws under it).
     @State private var topInset: CGFloat = 59
@@ -21,20 +20,12 @@ struct ControlView: View {
                             sampleModeBanner.riseIn()
                         }
                         if !store.isSampleMode && store.firePhase != .none {
-                            VStack(spacing: 12) {
-                                FireProgressCard()
-                                if store.firePhase == .blanketDown {
-                                    Button { store.reloadBlanket() } label: {
-                                        Label("Reload fire blanket", systemImage: "arrow.counterclockwise")
-                                    }
-                                    .buttonStyle(.pyro(.quiet))
-                                }
-                            }
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                            FireProgressCard()
+                                .transition(.move(edge: .top).combined(with: .opacity))
                         }
                         if !store.isSampleMode && !store.canControl { notReadyPanel.riseIn() }
                         drivePanel.riseIn(delay: 0.08)
-                        if store.isSampleMode || store.firePhase == .none { blanketPanel.riseIn(delay: 0.14) }
+                        aegisDragPanel.riseIn(delay: 0.14)
                         stations.riseIn(delay: 0.2)
                     }
                     .animation(.spring(duration: 0.5, bounce: 0.2), value: store.firePhase)
@@ -53,13 +44,6 @@ struct ControlView: View {
                     .padding(.top, 4)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $confirmBlanket) {
-                BlanketConfirmSheet(place: "the fire Pyro is facing") {
-                    confirmBlanket = false
-                    store.deployBlanket()
-                }
-                .presentationDetents([.height(380)])
-            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
     }
@@ -68,10 +52,29 @@ struct ControlView: View {
 
     private var title: String {
         if store.isSampleMode { return "Sample preview" }
-        guard store.canControl else { return "Pyro is offline" }
+        guard store.canControl else { return store.link == .connecting ? "Connecting…" : "Pyro is offline" }
         if store.manualStop { return "Pyro is stopped" }
-        if store.firePhase == .laying { return "Laying the blanket" }
-        return store.fireActive ? "Fire ahead" : "Pyro is watching"
+        switch store.firePhase {
+        case .inRange: return "Blanket in range"
+        case .spotted: return "Fire ahead"
+        case .cleared: return "Fire cleared"
+        case .none: return "Pyro is watching"
+        }
+    }
+
+    private var heroBadgeText: String {
+        if store.isSampleMode { return "Sample" }
+        if cameraImage != nil {
+            switch store.firePhase {
+            case .inRange: return "Live · Blanket in range"
+            case .spotted: return "Live · Fire now"
+            case .cleared: return "Live · Confirm out"
+            case .none: return "Live camera"
+            }
+        }
+        if store.canControl && store.fireActive { return "Fire now" }
+        if cameraLoading { return "Connecting" }
+        return "Camera off"
     }
 
     /// Connected, but no camera picture yet: show a loading skeleton instead of an empty poster.
@@ -130,7 +133,7 @@ struct ControlView: View {
                         // Skeleton of the camera picture while the first frame is on its way.
                         RoundedRectangle(cornerRadius: 26)
                             .fill(Color.white.opacity(0.06))
-                            .frame(height: 220)
+                            .frame(height: 196)
                             .padding(.horizontal, 20)
                             .shimmer()
                             .overlay {
@@ -139,7 +142,7 @@ struct ControlView: View {
                                     .foregroundStyle(Color.ink2)
                             }
                             .frame(maxHeight: .infinity, alignment: .top)
-                            .padding(.top, 70)
+                            .padding(.top, topInset + 58)
                             .transition(.opacity)
                     } else {
                         Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
@@ -152,7 +155,7 @@ struct ControlView: View {
                     }
                     heroText
                 }
-                .frame(height: 520)
+                .frame(height: 540)
             }
         }
         .animation(.easeOut(duration: 0.3), value: title)
@@ -161,11 +164,9 @@ struct ControlView: View {
 
     private var heroText: some View {
         VStack(spacing: 14) {
-            HeroBadge(text: store.isSampleMode
-                      ? "Sample"
-                      : (cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera"))
+            HeroBadge(text: heroBadgeText)
                 .contentTransition(.interpolate)
-            HeroTitle(text: title, color: (!store.isSampleMode && store.fireActive) ? .amber : .ink)
+            HeroTitle(text: title, color: (!store.isSampleMode && store.canControl && store.fireActive) ? .amber : .ink)
             StatusLine()
             mainButton
                 .padding(.top, 4)
@@ -247,7 +248,15 @@ struct ControlView: View {
             HStack(alignment: .center) {
                 SectionHeader(title: "Drive")
                 Spacer()
-                if store.canControl {
+                if store.isSampleMode {
+                    Label("Sample", systemImage: "sparkles")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.pyroOrange)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .glassEffect(.clear, in: .capsule)
+                        .overlay(Capsule().strokeBorder(Color.pyroOrange.opacity(0.35), lineWidth: 1))
+                } else if store.canControl {
                     if store.manualStop {
                         Button {
                             store.clearStop()
@@ -336,69 +345,109 @@ struct ControlView: View {
         return store.canControl ? "Tap Check" : "Connect to read"
     }
 
-    @ViewBuilder
-    private var blanketPanel: some View {
-        let laid = !store.isSampleMode && store.blanketLoaded == false
-        let deploying = !store.isSampleMode && store.deploying
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(title: "Fire blanket")
-            Panel {
+    private var aegisBadgeState: (label: String, tint: Color, icon: String) {
+        if store.isSampleMode { return ("SAMPLE", .pyroOrange, "shield.lefthalf.filled") }
+        if !store.canControl { return ("STANDBY", .ink3, "shield.lefthalf.filled") }
+        if store.manualStop { return ("HALTED", .stopRed, "hand.raised.fill") }
+        switch store.firePhase {
+        case .inRange: return ("IN RANGE", .amber, "flame.fill")
+        case .spotted: return ("APPROACHING", .pyroOrange, "flame.fill")
+        case .cleared: return ("CONFIRM OUT", .okGreen, "checkmark.shield.fill")
+        case .none: return ("PASSIVE · READY", .okGreen, "checkmark.shield.fill")
+        }
+    }
+
+    private var aegisDragPanel: some View {
+        let state = aegisBadgeState
+        let thirdMetric: (icon: String, text: String) = {
+            if !store.isSampleMode, let dist = store.formattedStandoff, store.fireActive {
+                return ("ruler.fill", dist)
+            }
+            if store.isSampleMode {
+                return ("sparkles", "Preview")
+            }
+            if store.canControl && store.fireModelName != nil {
+                return ("cpu.fill", "AI Armed")
+            }
+            return ("shield.checkered", "Always Armed")
+        }()
+
+        return VStack(alignment: .leading, spacing: 14) {
+            SectionHeader(title: "AEGIS-DRAG Passive Blanket")
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: laid ? "checkmark.shield.fill" : "flame.fill")
-                        .font(.system(size: 26, weight: .bold))
+                    Image(systemName: state.icon)
+                        .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 60, height: 60)
-                        .background(LinearGradient.flame, in: .rect(cornerRadius: 14))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(deploying ? "Laying blanket…" : (laid ? (store.fireOutConfirmed ? "Fire marked out" : "Blanket is down") : "Ready to lay"))
-                            .font(.headline)
-                            .foregroundStyle(Color.ink)
-                        Text(deploying
-                             ? "The arm is lowering over the pan. Tap Stop Pyro anytime to halt."
-                             : (laid
-                                ? (store.fireOutConfirmed
-                                   ? "Stow the arm and mark the fire blanket reloaded once a fresh blanket is fitted."
-                                   : "Is the fire out? Confirm below or reload the blanket once it's safe.")
-                                : "Pyro lays it on its own when it's over 50% sure. Lay it by hand here for a small pan fire."))
+                        .frame(width: 56, height: 56)
+                        .background(
+                            state.tint == .stopRed
+                                ? AnyShapeStyle(LinearGradient(colors: [.stopRed, Color(hex: 0x7A161A)], startPoint: .top, endPoint: .bottom))
+                                : (store.firePhase == .cleared
+                                   ? AnyShapeStyle(LinearGradient(colors: [.okGreen, Color(hex: 0x1E7B57)], startPoint: .top, endPoint: .bottom))
+                                   : AnyShapeStyle(LinearGradient.flame)),
+                            in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        )
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: 8) {
+                            Text("Floor-Dragging Shield")
+                                .font(.headline)
+                                .foregroundStyle(Color.ink)
+                            Spacer(minLength: 4)
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(state.tint)
+                                    .frame(width: 6, height: 6)
+                                Text(state.label)
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(state.tint == .ink3 ? Color.ink2 : state.tint)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .glassEffect(.clear, in: .capsule)
+                            .overlay(Capsule().strokeBorder(state.tint.opacity(0.4), lineWidth: 1))
+                        }
+                        Text("100% passive fiberglass fire blanket mounted on the Freenove 4WD chassis — zero arm motors. Drive PyroBot across a small floor fire to drag the blanket over the flames and starve them of oxygen.")
                             .font(.subheadline)
                             .foregroundStyle(Color.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if deploying {
-                    Button {
-                        stopTaps += 1
-                        store.emergencyStop()
-                    } label: {
-                        Label("Stop Pyro", systemImage: "stop.fill")
-                    }
-                    .buttonStyle(.pyro(.danger))
-                } else if laid {
-                    if !store.fireOutConfirmed {
-                        HStack(spacing: 10) {
-                            Button("Yes, it's out") { store.confirmFireOut(true) }
-                                .buttonStyle(.pyro(.primary))
-                            Button("Not yet") { store.confirmFireOut(false) }
-                                .buttonStyle(.pyro(.quiet))
-                        }
-                    }
-                    Button { store.reloadBlanket() } label: {
-                        Label("Reload fire blanket", systemImage: "arrow.counterclockwise")
-                    }
-                    .buttonStyle(.pyro(store.fireOutConfirmed ? .brand : .quiet))
-                } else {
-                    Button {
-                        if !store.isSampleMode && store.role != .guest && store.canControl && !store.manualStop {
-                            confirmBlanket = true
-                        } else {
-                            store.deployBlanket()
-                        }
-                    } label: {
-                        Label("Lay the fire blanket", systemImage: "flame.fill")
-                    }
-                    .buttonStyle(.pyro(.accent))
+
+                HStack(spacing: 8) {
+                    aegisChip(icon: "bolt.slash.fill", text: "0 Motors")
+                    aegisChip(icon: "video.fill", text: "C925e · 60 FPS")
+                    aegisChip(icon: thirdMetric.icon, text: thirdMetric.text)
                 }
             }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.panel, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .strokeBorder(
+                        (!store.isSampleMode && store.fireActive) ? Color.ember.opacity(0.45) : Color.line,
+                        lineWidth: 1
+                    )
+            )
         }
+    }
+
+    private func aegisChip(icon: String, text: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Color.pyroOrange)
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular, in: .capsule)
     }
 
     // MARK: Send Pyro (Apple Games category tiles)
@@ -452,6 +501,7 @@ private struct AnalogJoystickView: View {
 
     @State private var knobOffset: CGSize = .zero
     @State private var isDragging = false
+    @GestureState private var gestureActive = false
     @State private var liveThrottle: Double = 0
     @State private var liveSteer: Double = 0
     @State private var grabCount = 0
@@ -597,6 +647,9 @@ private struct AnalogJoystickView: View {
             .contentShape(Circle())
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .updating($gestureActive) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { value in
                         handleDragChanged(location: value.location)
                     }
@@ -606,6 +659,11 @@ private struct AnalogJoystickView: View {
             )
             .sensoryFeedback(.impact(weight: .light), trigger: grabCount)
             .sensoryFeedback(.impact(weight: .medium), trigger: releaseCount)
+            .onChange(of: gestureActive) { _, active in
+                if !active && isDragging {
+                    resetStick(notifyStore: true)
+                }
+            }
             .onChange(of: store.manualStop) { _, stopped in
                 if stopped { resetStick(notifyStore: false) }
             }
@@ -798,39 +856,6 @@ private struct AnalogJoystickView: View {
         let pct = Int((value * 100).rounded())
         if pct > 0 { return "+\(pct)%" }
         return "\(pct)%"
-    }
-}
-
-/// Our own confirm screen before the arm moves (not the stock action sheet).
-struct BlanketConfirmSheet: View {
-    var place: String
-    var onConfirm: () -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "flame.fill")
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 64, height: 64)
-                .background(LinearGradient.flame, in: .rect(cornerRadius: 16))
-            Text("Lay the fire blanket?")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Color.ink)
-            Text("Pyro will lower its arm over \(place). Only for a small, contained fire like a pan fire. Keep hands clear. For a bigger fire, use the extinguisher, get everyone out and call 911.")
-                .font(.subheadline)
-                .foregroundStyle(Color.ink2)
-            Spacer(minLength: 0)
-            Button(action: onConfirm) {
-                Label("Yes, lay the blanket", systemImage: "flame")
-            }
-            .buttonStyle(.pyro(.accent))
-            Button("Cancel") { dismiss() }
-                .buttonStyle(.pyro(.quiet))
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationBackground(Color.panel)
     }
 }
 

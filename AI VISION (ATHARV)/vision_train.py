@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -12,6 +13,27 @@ import yaml
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 CLASSES = {"fire", "smoke"}
+CPU_USAGE_CAP_FRAC = 0.70
+CPU_THREAD_CAP = max(1, int((os.cpu_count() or 4) * CPU_USAGE_CAP_FRAC))
+
+
+def _apply_compute_caps() -> int:
+    """Cap CPU threads and CUDA memory fraction to 70% to avoid thermal/system saturation."""
+    os.environ.setdefault("OMP_NUM_THREADS", str(CPU_THREAD_CAP))
+    os.environ.setdefault("MKL_NUM_THREADS", str(CPU_THREAD_CAP))
+    try:
+        import cv2  # type: ignore
+        cv2.setNumThreads(CPU_THREAD_CAP)
+    except Exception:
+        pass
+    try:
+        import torch  # type: ignore
+        torch.set_num_threads(CPU_THREAD_CAP)
+        if torch.cuda.is_available():
+            torch.cuda.set_per_process_memory_fraction(CPU_USAGE_CAP_FRAC)
+    except Exception:
+        pass
+    return CPU_THREAD_CAP
 
 
 def image_files(directory):
@@ -148,6 +170,7 @@ def main():
         dataset_config(args.root, args.output, args.classes, args.pilot)
         return
 
+    cpu_cap = _apply_compute_caps()
     from ultralytics import YOLO
 
     if args.task == "resume":
@@ -159,9 +182,10 @@ def main():
         run = args.run.resolve()
         if run.exists():
             parser.error(f"Run directory already exists: {run}. Use resume or choose a new name.")
+        capped_workers = max(0, min(int(args.workers), cpu_cap))
         model.train(
             data=str(args.data.resolve()), project=str(run.parent), name=run.name,
-            epochs=args.epochs, imgsz=args.imgsz, batch=args.batch, workers=args.workers,
+            epochs=args.epochs, imgsz=args.imgsz, batch=args.batch, workers=capped_workers,
             device=args.device, seed=26, patience=12, save_period=5, plots=True,
             amp=_is_cuda_device(args.device), fliplr=0.5, flipud=0.0, mosaic=0.5,
         )

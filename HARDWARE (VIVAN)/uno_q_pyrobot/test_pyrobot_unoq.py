@@ -16,15 +16,18 @@ Tests:
   5. Bridge utility & STM32 RouterBridge / runtime `process_frame` verification.
 
 Run with:
-  D:\\LightningLogics-FireLLM\\venv\\Scripts\\python.exe -m unittest -v \
-    "D:\\pyrobot-work\\LightningLogics-2026\\AI VISION (ATHARV)\\test_pyrobot_unoq.py"
+  C:\\Users\\amitn\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m unittest -v \
+    "D:\\pyrobot-work\\LightningLogics-2026\\HARDWARE (VIVAN)\\uno_q_pyrobot\\test_pyrobot_unoq.py"
 """
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import os
 import sys
+import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -62,7 +65,8 @@ VALID_MOVEMENT_ACTIONS = {
     "APPROACH_RIGHT",
     "MOVE_FORWARD",
     "BACK_UP_SLIGHTLY",
-    "STOP_AND_DEPLOY_BLANKET",
+    "FIRE_STANDOFF_HOLD",
+    "DRAG_BLANKET_READY",
     "IGNORE_SAFE_FLAME",
     "MONITOR_SMOKE",
     "INSPECT_SMOKE_LEFT",
@@ -312,11 +316,16 @@ class TestArduinoMockAndModuleImport(unittest.TestCase):
             ("GET", "/api/stream.mjpg"),
             ("POST", "/api/estop"),
             ("POST", "/api/clear_estop"),
-            ("POST", "/api/deploy_blanket"),
-            ("POST", "/api/reload_blanket"),
             ("POST", "/api/config"),
         }
         self.assertTrue(expected_routes.issubset(set(ui.app.routes.keys())))
+        # Passive AEGIS-DRAG blanket mode: ZERO servo-arm routes
+        self.assertNotIn(("POST", "/api/deploy_blanket"), ui.app.routes)
+        self.assertNotIn(("POST", "/api/reload_blanket"), ui.app.routes)
+        self.assertFalse(hasattr(unoq_main.Stm32BridgeDriver, "set_arm"))
+        self.assertFalse(hasattr(unoq_main, "open_pos"))
+        self.assertFalse(hasattr(unoq_main, "blocked"))
+        self.assertFalse(hasattr(unoq_main, "_apply_freenove_antistall"))
 
 
 class TestLocalOnnxModels(unittest.TestCase):
@@ -428,7 +437,6 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.rt.fire_detector = object()
         self.rt.manual_stop = False
-        self.rt.blanket_loaded = True
         self.rt.motors_armed = True
         self.rt.speed_limit = 0.65
 
@@ -513,29 +521,31 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
 
-    def test_05_dangerous_fire_centered_optimal_standoff_deploys_blanket(self) -> None:
+    def test_05_dangerous_fire_centered_optimal_standoff_holds_passive_drag(self) -> None:
         # cx = 320, bw = 280, y2 = 455 -> standoff ~29.1 cm (exact 1.0 ft stop band [24, 36] cm)
         fire = [_make_det("dangerous_fire", [180, 220, 460, 455], confidence=0.93)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
-        self.assertEqual(nav["action"], "STOP_AND_DEPLOY_BLANKET")
-        self.assertTrue(nav["ready_to_deploy"])
+        self.assertEqual(nav["action"], "FIRE_STANDOFF_HOLD")
+        self.assertTrue(nav["passive_drag_mode"])
+        self.assertTrue(nav["standoff_locked"])
+        self.assertFalse(nav["ready_to_deploy"])
         self.assertEqual(nav["motor_left_pct"], 0)
         self.assertEqual(nav["motor_right_pct"], 0)
         self.assertEqual(nav["throttle"], 0.0)
         self.assertEqual(nav["steer"], 0.0)
         self.assertGreaterEqual(nav["standoff_cm"], unoq_main.DEPLOY_MIN_CM)
         self.assertLessEqual(nav["standoff_cm"], unoq_main.DEPLOY_MAX_CM)
-        self.assertEqual(nav["alert_code"], unoq_main.ALERT_DEPLOYING)
+        self.assertEqual(nav["alert_code"], unoq_main.ALERT_STANDOFF_HOLD)
+        self.assertNotIn("arm_angle_deg", nav)
 
     def test_05b_five_second_fire_confirmation_safety_hold(self) -> None:
-        """Autonomous blanket deploy must hold for 5.0 continuous seconds of fire detection."""
+        """Passive AEGIS-DRAG standoff must hold in CONFIRMING_FIRE for 5.0s, then DRAG_BLANKET_READY (zero servo)."""
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
         rt.manual_stop = False
-        rt.blanket_loaded = True
-        rt.auto_deploy_enabled = True
         rt.fire_confirm_seconds = 5.0
+        rt.deploy_threshold = 0.50
         rt.obstacle_detector = None
         rt.scene_verifier = None
 
@@ -560,29 +570,32 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         rt.fire_detector = _StubFireDetector()
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
 
-        # At t=0s: must hold in CONFIRMING_FIRE with ready_to_deploy=False and NOT deploy blanket
+        # At t=0s: holds cleanly in CONFIRMING_FIRE with motors braked
         res_early = rt.process_frame(frame, source="test:5s_hold")
         self.assertEqual(res_early["navigation"]["action"], "CONFIRMING_FIRE")
         self.assertFalse(res_early["navigation"]["ready_to_deploy"])
+        self.assertTrue(res_early["navigation"]["passive_drag_mode"])
         self.assertFalse(res_early["navigation"]["fire_confirm_ready"])
-        self.assertTrue(rt.blanket_loaded)
-        self.assertFalse(rt.deploying)
+        self.assertEqual(res_early["navigation"]["motor_left_pct"], 0)
+        self.assertEqual(res_early["navigation"]["motor_right_pct"], 0)
 
-        # After 5.2s of continuous fire detection -> now allowed to deploy autonomously
+        # After 5.2s of continuous confirmed fire -> DRAG_BLANKET_READY with motors braked and ZERO servo calls
         rt._fire_confirmed_since = unoq_main.time.monotonic() - 5.2
-        with mock.patch.object(rt, "_start_blanket_deploy_thread", return_value=True) as mock_deploy:
-            res_ready = rt.process_frame(frame, source="test:5s_hold")
-            self.assertEqual(res_ready["navigation"]["action"], "STOP_AND_DEPLOY_BLANKET")
-            self.assertTrue(res_ready["navigation"]["ready_to_deploy"])
-            self.assertTrue(res_ready["navigation"]["fire_confirm_ready"])
-            self.assertGreaterEqual(res_ready["navigation"]["fire_hold_seconds"], 5.0)
-            mock_deploy.assert_called_once_with(autonomous=True)
+        res_ready = rt.process_frame(frame, source="test:5s_hold")
+        self.assertEqual(res_ready["navigation"]["action"], "DRAG_BLANKET_READY")
+        self.assertFalse(res_ready["navigation"]["ready_to_deploy"])
+        self.assertTrue(res_ready["navigation"]["passive_drag_mode"])
+        self.assertTrue(res_ready["navigation"]["standoff_locked"])
+        self.assertTrue(res_ready["navigation"]["fire_confirm_ready"])
+        self.assertGreaterEqual(res_ready["navigation"]["fire_hold_seconds"], 5.0)
+        self.assertEqual(res_ready["navigation"]["motor_left_pct"], 0)
+        self.assertEqual(res_ready["navigation"]["motor_right_pct"], 0)
+        self.assertNotIn("set_arm", [fn for fn, _ in _MockBridge.calls])
 
     def test_05c_missed_frame_cache_never_doubles_coordinates(self) -> None:
         """Cached fire detections on half-res frames must never double bbox coords on consecutive misses."""
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
-        rt.auto_deploy_enabled = False
         rt.obstacle_detector = None
         rt.scene_verifier = None
         rt.frame_size = [1280, 720]
@@ -746,7 +759,6 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         self.assertIsNotNone(self.pan_img, f"Failed to decode {PAN_FIRE_JPG}")
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
-        rt.auto_deploy_enabled = False  # Keep test deterministic (no background servo thread)
         rt._annotated_clients = 1
         rt.fire_detector = unoq_main.OnnxYoloDetector(YOLO11S_FIRE_ONNX, unoq_main.FIRE_DEFAULT_NAMES)
         rt.obstacle_detector = unoq_main.OnnxYoloDetector(YOLO11S_OBSTACLES_ONNX, unoq_main.OBSTACLE_DEFAULT_NAMES)
@@ -791,7 +803,6 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         self.assertIsNotNone(self.pan_img, f"Failed to decode {PAN_FIRE_JPG}")
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
-        rt.auto_deploy_enabled = False
         rt._annotated_clients = 1
         rt.fire_detector = unoq_main.OnnxYoloDetector(bridge_mod.DEFAULT_FIRE_MODEL, unoq_main.UNIFIED_DEFAULT_NAMES)
 
@@ -807,6 +818,7 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         nav = res["navigation"]
         self.assertIn(nav["action"], VALID_MOVEMENT_ACTIONS | {"CONFIRMING_FIRE"})
         self.assertTrue(nav["is_dangerous_fire"])
+        self.assertTrue(nav["passive_drag_mode"])
         self.assertEqual(nav["target_standoff_cm"], 30.5)
 
         self.assertIsNotNone(rt.latest_annotated_jpg)
@@ -820,7 +832,6 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         self.assertIsNotNone(self.pan_img, f"Failed to decode {PAN_FIRE_JPG}")
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
-        rt.auto_deploy_enabled = False
         rt._annotated_clients = 1
         rt.fire_detector = unoq_main.OnnxYoloDetector(YOLO11M_FIRE_V5_ONNX, unoq_main.FIRE_DEFAULT_NAMES)
 
@@ -846,7 +857,6 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
     def test_process_frame_respects_estop_and_unarmed_motors(self) -> None:
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
-        rt.auto_deploy_enabled = False
         rt.fire_detector = None
         rt.obstacle_detector = None
 
@@ -869,6 +879,10 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         self.assertEqual(snap["board"], "Qualcomm Arduino UNO Q")
         self.assertEqual(snap["config"]["conf_threshold"], 0.50)
         self.assertEqual(snap["config"]["deploy_threshold"], 0.50)
+        self.assertTrue(snap["safety"]["passive_drag_mode"])
+        self.assertNotIn("arm_angle_deg", snap["safety"])
+        self.assertNotIn("blanket_loaded", snap["safety"])
+        self.assertIsNone(snap["inference_ms"]["verifier"])
         self.assertIn("navigation", snap)
         self.assertIn("safety", snap)
         self.assertIn("config", snap)
@@ -881,6 +895,10 @@ class TestUnoQBridgeUtilities(unittest.TestCase):
         self.assertTrue(bridge_mod.DEFAULT_FIRE_MODEL.is_file())
         self.assertEqual(bridge_mod.DEFAULT_FIRE_MODEL.name, "PyroBot-Fire-Spotter-YOLO26n.onnx")
 
+    @unittest.skipUnless(
+        PAN_FIRE_JPG.is_file() and bridge_mod.DEFAULT_FIRE_MODEL.is_file(),
+        "Real fire photo or Atharv YOLO26n ONNX model not present",
+    )
     def test_atharv_yolo26n_fire_spotter_on_pan_fire_and_clear(self) -> None:
         det = unoq_main.OnnxYoloDetector(bridge_mod.DEFAULT_FIRE_MODEL, unoq_main.UNIFIED_DEFAULT_NAMES, threads=4)
         self.assertEqual(det.imgsz, 416)
@@ -893,9 +911,12 @@ class TestUnoQBridgeUtilities(unittest.TestCase):
         self.assertTrue(any(d["label"] == "fire" and d["confidence"] >= 0.50 for d in dets), f"Expected high-conf fire: {dets}")
         self.assertGreater(ms, 0.0)
 
-        clear_img = cv2.imread(str(REPO_ROOT / "WEB APP (PRANAV)" / "public" / "images" / "demo-app.jpg"))
-        clear_dets, _ = det.detect(clear_img, conf_th=0.50)
-        self.assertFalse(any(d["label"] == "fire" for d in clear_dets), f"Unexpected fire on clear image: {clear_dets}")
+        clear_path = REPO_ROOT / "WEB APP (PRANAV)" / "public" / "images" / "demo-app.jpg"
+        if clear_path.is_file():
+            clear_img = cv2.imread(str(clear_path))
+            self.assertIsNotNone(clear_img, f"Failed to decode {clear_path}")
+            clear_dets, _ = det.detect(clear_img, conf_th=0.50)
+            self.assertFalse(any(d["label"] == "fire" for d in clear_dets), f"Unexpected fire on clear image: {clear_dets}")
 
     @unittest.skipUnless(bridge_mod.DEFAULT_VERIFIER_MODEL.is_file(), "Optional local verifier model not present")
     def test_atharv_v5_scene_verifier_on_pan_fire_and_clear_frame(self) -> None:
@@ -938,6 +959,221 @@ class TestUnoQBridgeUtilities(unittest.TestCase):
         with mock.patch.object(bridge_mod, "run_adb", return_value=empty_proc):
             with self.assertRaises(RuntimeError):
                 bridge_mod.ensure_uno_q_connected("adb.exe")
+
+
+class TestAuditBugRegressionsAndPassiveDrag(unittest.TestCase):
+    """Regression suite for passive AEGIS-DRAG migration, CPU 70% cap, and audit fixes #5-#27."""
+
+    def setUp(self) -> None:
+        _MockBridge.reset()
+
+    def test_sketch_ino_has_zero_servo_code_and_atomic_watchdog(self) -> None:
+        sketch_path = SCRIPT_DIR / "uno_q_fire_app" / "sketch" / "sketch.ino"
+        src = sketch_path.read_text(encoding="utf-8")
+        for forbidden in (
+            "Servo.h",
+            "PIN_SERVO_ARM",
+            "PIN_BLANKET_SERVO",
+            "g_armServo",
+            "g_armAngleDeg",
+            "g_servoActive",
+            "g_servoStartMs",
+            "SERVO_HOLD_MS",
+            "cutServoNow",
+            "set_arm",
+            "get_arm_angle",
+            "open_pos",
+            "blocked",
+        ):
+            self.assertNotIn(forbidden, src, f"Forbidden servo symbol still present in sketch.ino: {forbidden}")
+        self.assertIn("noInterrupts()", src)
+        self.assertIn("g_driveSeq", src)
+        self.assertIn("Bridge.provide(\"set_drive\", set_drive)", src)
+
+    def test_bug06_estop_clear_seq_prevents_stale_poll_relatch(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.manual_stop = True
+        rt.ai_count = 4  # Next frame is tick #5 -> polls hardware estop
+        rt.fire_detector = None
+        rt.obstacle_detector = None
+
+        def _fake_poll() -> bool:
+            # Simulate api_clear_estop running while poll_hardware_estop() is in flight
+            with rt._lock:
+                rt._estop_clear_seq += 1
+                rt.manual_stop = False
+            return True
+
+        frame = _make_synthetic_test_image(640, 480)
+        with mock.patch.object(rt.stm32, "poll_hardware_estop", side_effect=_fake_poll):
+            with mock.patch.object(rt.stm32, "trigger_estop") as mock_trig:
+                rt.process_frame(frame, source="test:bug06")
+                self.assertFalse(rt.manual_stop)
+                mock_trig.assert_not_called()
+
+    def test_bug08_models_cache_avoids_repeated_disk_glob(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        orig_dir = unoq_main.MODELS_DIR
+        glob_calls = [0]
+
+        class _SpyModelsDir:
+            def glob(self, pattern: str):
+                glob_calls[0] += 1
+                return orig_dir.glob(pattern)
+
+        with mock.patch.object(unoq_main, "MODELS_DIR", _SpyModelsDir()):
+            rt.invalidate_models_cache()
+            rt.status_snapshot()
+            rt.status_snapshot()
+            rt.status_snapshot()
+            self.assertEqual(glob_calls[0], 1)
+
+    def test_bug09_frame_seq_and_raw_jpg_atomic_snapshot(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        jpg1 = b"\xff\xd8small_jpg_1\xff\xd9"
+        jpg2 = b"\xff\xd8small_jpg_2\xff\xd9"
+        rt.ingest_live_jpg(jpg1, source="test:seq")
+        s1, b1 = rt.get_stream_jpg(annotated=False, hq=True)
+        self.assertEqual(b1, jpg1)
+        rt.ingest_live_jpg(jpg2, source="test:seq")
+        s2, b2 = rt.get_stream_jpg(annotated=False, hq=True)
+        self.assertGreater(s2, s1)
+        self.assertEqual(b2, jpg2)
+
+    def test_bug10_swapping_fire_model_discards_stale_detections(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.obstacle_detector = None
+        rt.scene_verifier = None
+
+        class _SwappingDetector:
+            name = "old_fire.onnx"
+            backend = "onnxruntime"
+            imgsz = 416
+            names = {0: "smoke", 1: "fire"}
+
+            def detect(self, bgr, conf_th=0.50):
+                # Unload fire detector mid-inference
+                with rt._lock:
+                    rt.fire_detector = None
+                    rt._last_fire_dets_cache = []
+                return [
+                    {
+                        "class_id": 1,
+                        "label": "fire",
+                        "confidence": 0.95,
+                        "bbox_xyxy": [180.0, 220.0, 460.0, 455.0],
+                        "center_xy": [320.0, 337.5],
+                        "area_ratio": 0.21,
+                    }
+                ], 10.0
+
+        rt.fire_detector = _SwappingDetector()
+        rt.latest_fire_dets = []
+        rt._target_ai_lr = (0, 0)
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        rt._run_ai_on_frame(frame, "test:bug10")
+        self.assertEqual(rt.latest_fire_dets, [])
+        self.assertEqual(rt._target_ai_lr, (0, 0))
+
+    def test_bug11_stale_ultrasonic_ignored_and_none_clears_cache(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.fire_detector = object()
+        rt.latest_ultrasonic_cm = 15.0
+        rt._ultrasonic_last_ts = time.monotonic() - 10.0  # Stale (> 2.0s)
+        self.assertIsNone(rt._fresh_ultrasonic_cm())
+        # Verify manual safety guard does not false-block on stale ultrasonic
+        self.assertEqual(rt.apply_manual_safety_guards(50, 50), (50, 50))
+
+        # Verify api_distance clears latest_ultrasonic_cm when read_distance_cm returns None
+        unoq_main.runtime.latest_ultrasonic_cm = 22.0
+        unoq_main.runtime._ultrasonic_last_ts = time.monotonic() - 5.0
+        with mock.patch.object(unoq_main.runtime.stm32, "read_distance_cm", return_value=None):
+            asyncio.run(unoq_main.api_distance())
+        self.assertIsNone(unoq_main.runtime.latest_ultrasonic_cm)
+
+    def test_bug12_confirmation_timer_ignores_below_deploy_threshold(self) -> None:
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.conf_threshold = 0.40
+        rt.deploy_threshold = 0.70
+        rt.fire_confirm_seconds = 5.0
+        rt.obstacle_detector = None
+        rt.scene_verifier = None
+
+        class _LowConfFireDetector:
+            name = "low_conf.onnx"
+            backend = "onnxruntime"
+            imgsz = 416
+            names = {0: "smoke", 1: "fire"}
+
+            def detect(self, bgr, conf_th=0.40):
+                return [
+                    {
+                        "class_id": 1,
+                        "label": "fire",
+                        "confidence": 0.55,  # >= conf_threshold (0.40), < deploy_threshold (0.70)
+                        "bbox_xyxy": [180.0, 220.0, 460.0, 455.0],
+                        "center_xy": [320.0, 337.5],
+                        "area_ratio": 0.21,
+                    }
+                ], 8.0
+
+        rt.fire_detector = _LowConfFireDetector()
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        rt.process_frame(frame, source="test:bug12")
+        self.assertIsNone(rt._fire_confirmed_since)
+        self.assertEqual(rt.fire_hold_seconds, 0.0)
+
+    def test_bug18_and_bug20_deadband_and_verifier_none(self) -> None:
+        self.assertAlmostEqual(unoq_main.CENTER_DEADBAND_NORM, 0.32, places=3)
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.scene_verifier = None
+        snap = rt.status_snapshot()
+        self.assertIsNone(snap["inference_ms"]["verifier"])
+
+    def test_bug23_low_speed_limit_respected_in_manual_mixer(self) -> None:
+        l, r = unoq_main._mix_freenove_manual_drive(1.0, 0.0, 0.20)
+        self.assertEqual((l, r), (20, 20))
+        l2, r2 = unoq_main._mix_freenove_manual_drive(0.3, 0.0, 0.20)
+        self.assertLessEqual(abs(l2), 20)
+        self.assertLessEqual(abs(r2), 20)
+        l3, r3 = unoq_main._mix_freenove_manual_drive(0.5, 0.0, 0.50)
+        self.assertEqual((l3, r3), (34, 34))
+
+    def test_bug24_http_drive_clears_ws_owner_and_spawns_no_autobrakes(self) -> None:
+        class _FakeReq:
+            async def json(self):
+                return {"throttle": 0.6, "steer": 0.0, "speed_limit": 0.5, "duration_ms": 300}
+
+        unoq_main.runtime.manual_stop = False
+        unoq_main.runtime._active_control_id = 42
+        before_threads = threading.active_count()
+        with mock.patch.object(unoq_main.runtime.stm32, "set_drive", return_value=True):
+            asyncio.run(unoq_main.api_manual_drive(_FakeReq()))
+        self.assertIsNone(unoq_main.runtime._active_control_id)
+        self.assertEqual(threading.active_count(), before_threads)
+
+    def test_bug25_bridge_imgsz_and_shlex_quote(self) -> None:
+        self.assertEqual(bridge_mod._infer_export_imgsz(Path("PyroBot-Fire-Spotter-YOLO26n.pt")), 416)
+        self.assertEqual(bridge_mod._infer_export_imgsz(Path("yolo11s_obstacles_v5.pt")), 640)
+        self.assertEqual(bridge_mod._infer_export_imgsz(Path("yolo11s_fire.pt")), 512)
+
+        with mock.patch.object(bridge_mod, "run_adb", return_value=mock.Mock(stdout="-1", returncode=0)) as mock_adb:
+            bridge_mod.push_file("adb", Path(__file__), "/home/arduino/a'b c.onnx", skip_if_same_size=True)
+            shell_cmd = mock_adb.call_args_list[0].args[1][1]
+            self.assertIn("stat -c %s ", shell_cmd)
+            self.assertNotIn("'/home/arduino/a'b c.onnx'", shell_cmd)
+
+    def test_cpu_70_percent_thread_cap(self) -> None:
+        expected_cap = max(1, int((os.cpu_count() or 4) * 0.70))
+        self.assertEqual(unoq_main.CPU_THREAD_CAP, expected_cap)
+        self.assertAlmostEqual(unoq_main.CPU_USAGE_CAP_FRAC, 0.70, places=2)
 
 
 if __name__ == "__main__":

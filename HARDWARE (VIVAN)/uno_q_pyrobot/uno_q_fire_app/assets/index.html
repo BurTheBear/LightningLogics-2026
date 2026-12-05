@@ -49,7 +49,10 @@
       <section class="command-hero reveal-hero">
         <div class="hero-copy">
           <p class="hero-eyebrow">QUALCOMM ARDUINO UNO Q · ON-DEVICE ONNX + STM32U585 BRIDGE</p>
-          <h2 class="hero-title">Live Fire Vision &amp; Autonomous Movement Studio</h2>
+          <div class="hero-copy-row">
+            <h2 class="hero-title">Live Fire Vision &amp; Autonomous Movement Studio</h2>
+            <span id="pill-aegis-mode" class="pill aegis-pill">AEGIS-DRAG Passive Blanket · Zero Arm Motors</span>
+          </div>
         </div>
 
         <div class="hero-telemetry" aria-label="Live telemetry summary">
@@ -121,7 +124,7 @@
             <div id="nav-arrow" class="move-arrow">•</div>
             <div>
               <div id="nav-text" class="move-text">Connecting to webcam and local AI model…</div>
-              <div id="nav-sub" class="move-sub">Target standoff: 1.0 ft (30.5 cm) · Single-servo 180° fire blanket</div>
+              <div id="nav-sub" class="move-sub">Target standoff: 1.0 ft (30.5 cm) · AEGIS-DRAG Passive Floor-Dragging Blanket</div>
             </div>
           </div>
 
@@ -152,14 +155,30 @@
               <span>Send drive to STM32 motors</span>
             </label>
             <label class="toggle">
-              <input type="checkbox" id="chk-autodeploy" checked />
-              <span>Auto-deploy blanket (&ge;50%)</span>
+              <input type="checkbox" id="chk-autopatrol" />
+              <span>Autonomous floor patrol (when clear)</span>
             </label>
           </div>
 
-          <div class="btn-row">
-            <button type="button" id="btn-deploy" class="btn btn-ember magnetic-btn">Deploy 180° Blanket</button>
-            <button type="button" id="btn-reload" class="btn btn-ghost magnetic-btn">Reload Blanket (0°)</button>
+          <div id="aegis-drag-panel" class="aegis-drag-panel" aria-label="AEGIS-DRAG Passive Blanket Status">
+            <div class="aegis-drag-head">
+              <span class="pill aegis-pill">AEGIS-DRAG Passive Blanket · Zero Arm Motors</span>
+              <span id="aegis-drag-status" class="aegis-status-tag">PASSIVE READY</span>
+            </div>
+            <div class="aegis-drag-specs">
+              <div class="aegis-spec-chip">
+                <span class="label">Suppression</span>
+                <strong>Trailing Floor Sled</strong>
+              </div>
+              <div class="aegis-spec-chip">
+                <span class="label">Stop Distance</span>
+                <strong>1.0 ft (30.5 cm)</strong>
+              </div>
+              <div class="aegis-spec-chip">
+                <span class="label">Chassis Bay</span>
+                <strong>2&quot;&times;3&quot; Power + C925e</strong>
+              </div>
+            </div>
           </div>
         </article>
       </section>
@@ -179,7 +198,7 @@
           <div id="three-twin-stage" class="stage-3d"></div>
 
           <div class="stage-footer">
-            <span id="twin-arm-readout" class="stage-readout">Arm: 0° · Blanket Loaded</span>
+            <span id="twin-blanket-readout" class="stage-readout">AEGIS-DRAG: Passive Blanket · Zero Arm Motors</span>
             <span id="twin-drive-readout" class="stage-readout">Drive: L 0% · R 0%</span>
           </div>
         </article>
@@ -253,7 +272,7 @@
               <input type="range" id="rng-conf" min="15" max="90" value="50" />
             </div>
             <div class="field">
-              <label for="rng-deploy">Auto-Deploy Threshold: <strong id="val-deploy">50%</strong></label>
+              <label for="rng-deploy">Fire Lock Threshold: <strong id="val-deploy">50%</strong></label>
               <input type="range" id="rng-deploy" min="40" max="95" value="50" />
             </div>
           </div>

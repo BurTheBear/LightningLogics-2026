@@ -327,6 +327,7 @@ function modelsSignature(models) {
       m.active_fire ? 1 : 0,
       m.active_obstacle ? 1 : 0,
       m.active_verifier ? 1 : 0,
+      m.active_policy ? 1 : 0,
     ])
   );
 }
@@ -781,7 +782,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
       now >= ignoreDeployServerUntil &&
       document.activeElement !== els.rngDeploy
     ) {
-      const pct = clamp(Math.round(Number(cfg.deploy_threshold) * 100), 50, 95);
+      const pct = clamp(Math.round(Number(cfg.deploy_threshold) * 100), 40, 95);
       if (Number(els.rngDeploy.value) !== pct) {
         els.rngDeploy.value = String(pct);
       }
@@ -1085,6 +1086,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     dz.addEventListener("keydown", (e) => {
       if ((e.key === "Enter" || e.key === " ") && els.fileModel && !isUploading) {
         e.preventDefault();
+        e.stopPropagation();
         els.fileModel.click();
       }
     });
@@ -1194,7 +1196,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     });
   }
 
-  // Autonomous blanket deploy threshold slider (50%–95%)
+  // Fire lock confirmation threshold slider (40%–95%)
   if (els.rngDeploy) {
     const endDrag = () => {
       isDraggingDeploy = false;
@@ -1214,13 +1216,13 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     els.rngDeploy.addEventListener("blur", endDrag);
 
     els.rngDeploy.addEventListener("input", (e) => {
-      const pct = clamp(Math.round(Number(e.target.value)), 50, 95);
+      const pct = clamp(Math.round(Number(e.target.value)), 40, 95);
       if (els.valDeploy) els.valDeploy.textContent = `${pct}%`;
     });
 
     els.rngDeploy.addEventListener("change", async (e) => {
       isDraggingDeploy = false;
-      const pct = clamp(Math.round(Number(e.target.value)), 50, 95);
+      const pct = clamp(Math.round(Number(e.target.value)), 40, 95);
       if (els.valDeploy) els.valDeploy.textContent = `${pct}%`;
       ignoreDeployServerUntil = Date.now() + 900;
       try {
@@ -1228,7 +1230,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
         triggerStateRefresh();
       } catch (err) {
         ignoreDeployServerUntil = 0;
-        setStatus(`Failed to update deploy threshold: ${err.message || err}`, "error");
+        setStatus(`Failed to update fire lock threshold: ${err.message || err}`, "error");
       }
     });
   }

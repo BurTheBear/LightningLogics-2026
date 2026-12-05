@@ -8,7 +8,7 @@
 <title>Connect your Pyro — Live Camera, Alerts &amp; E-Stop</title>
 <meta
 name="description"
-content="Connect your Pyro fire-blanket rover: live camera feed, real-time fire alerts with autonomous straight-arm deployment above 80% confidence, and instant emergency stop."
+content="Connect your Pyro fire-blanket rover: live camera feed, real-time fire alerts with autonomous AEGIS-DRAG passive floor-dragging fire blanket above 50% confidence (zero arm motors), and instant emergency stop."
 />
 <link
 rel="preload"
@@ -19,9 +19,9 @@ crossorigin
 />
 <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
-<script type="module" crossorigin src="./assets/connect-D7yzsVQA.js"></script>
+<script type="module" crossorigin src="./assets/connect-QomLDK5k.js"></script>
 <link rel="modulepreload" crossorigin href="./assets/preload-helper-B5U0W3t5.js">
-<link rel="stylesheet" crossorigin href="./assets/connect-DNrPXFkm.css">
+<link rel="stylesheet" crossorigin href="./assets/connect-BEo4m-48.css">
 </head>
 <body class="connect-body">
 <a class="skip-link" href="#connect-main">Skip to live camera and safety console</a>
@@ -140,6 +140,10 @@ USB-C serial E-stop
 </details>
 </div>
 </section>
+<div class="connect-toast" id="connect-toast" role="alert" aria-live="assertive" hidden>
+<span class="connect-toast-dot" aria-hidden="true"></span>
+<span class="connect-toast-text" id="connect-toast-text"></span>
+</div>
 <div class="console-workspace console-chassis">
 <section class="camera-stage" aria-label="Live rover camera">
 <div class="camera-edge-bar camera-edge-bar--top">
@@ -243,9 +247,9 @@ role="alert"
 aria-live="assertive"
 hidden
 >
-<span class="fire-alert-banner-tag" aria-hidden="true">Fire alert</span>
+<span class="fire-alert-banner-tag" id="fire-alert-tag" aria-hidden="true">Fire alert</span>
 <p class="fire-alert-banner-summary" id="fire-alert-summary">
-Autonomous straight-arm deploy activates automatically above 80% fire confidence.
+Autonomous AEGIS-DRAG passive floor-dragging blanket activates above 50% fire confidence (1.0 ft stop, zero arm motors).
 </p>
 </div>
 <div class="camera-viewport" id="camera-viewport">
@@ -306,8 +310,12 @@ aria-live="assertive"
 <span class="fire-status-dot" id="fire-status-dot" aria-hidden="true"></span>
 <p class="fire-status-headline" id="fire-status-headline">No fire detected</p>
 </div>
+<div class="aegis-drag-badge" id="aegis-drag-badge" data-state="offline">
+<span class="aegis-drag-dot" aria-hidden="true"></span>
+<span id="aegis-drag-label">AEGIS-DRAG · Passive blanket standby (0 arm motors)</span>
+</div>
 <p class="fire-status-copy" id="fire-status-copy">
-Autonomous straight-arm deploy activates automatically above 80% fire confidence.
+Autonomous AEGIS-DRAG passive floor-dragging fire blanket activates above 50% fire confidence with a 1.0 ft (30.5 cm) safety stop.
 </p>
 </section>
 <section

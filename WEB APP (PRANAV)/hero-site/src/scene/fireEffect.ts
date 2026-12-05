@@ -57,7 +57,7 @@ const FLAME_HEIGHT = 0.155; // Realistic wider pan flare-up height (m)
 const FLAME_RADIUS = 0.086; // Active flare-up radius inside Ø 0.223 m skillet (m)
 const HANDLE_ANGLE = -2.48; // (-0.79, 0, +0.61) sweeping boldly to screen upper-right (matches clothSim.ts)
 
-const FLAME_PLANES_DESKTOP = 7;
+const FLAME_PLANES_DESKTOP = 5;
 const FLAME_PLANES_MOBILE = 4;
 const FLAME_SEG_X = 14;
 const FLAME_SEG_Y = 24;
@@ -67,15 +67,15 @@ const FLAME_LIGHT_PEAK_MOBILE = 0.58;
 const GOLDEN_ANGLE = 2.399963229728653;
 const GOLDEN_RATIO_CONJ = 0.6180339887498949;
 
-const EMBER_COUNT = 52;
+const EMBER_COUNT = 36;
 const EMBER_COUNT_MOBILE = 14;
-const GREASE_SMOKE_COUNT = 28;
+const GREASE_SMOKE_COUNT = 20;
 const GREASE_SMOKE_COUNT_MOBILE = 10;
-const STEAM_COUNT = 24;
+const STEAM_COUNT = 17;
 const STEAM_COUNT_MOBILE = 10;
-const POST_SMOTHER_WISP_COUNT = 30;
+const POST_SMOTHER_WISP_COUNT = 21;
 const POST_SMOTHER_WISP_COUNT_MOBILE = 10;
-const BOILING_STEAM_COUNT = 26;
+const BOILING_STEAM_COUNT = 18;
 const BOILING_STEAM_COUNT_MOBILE = 10;
 const STEAM_DURATION = 2.65;
 const COOL_EMBER_DURATION = 4.5;
@@ -5149,7 +5149,13 @@ function assembleFireCooktopRig(
   };
 
   const scheduleIdleClothPrewarm = (initialDelayMs = 0) => {
-    if (disposed || isClothPrewarmed() || idlePrewarmHandle !== null || typeof window === "undefined") {
+    if (
+      disposed ||
+      isClothPrewarmed() ||
+      idlePrewarmHandle !== null ||
+      typeof window === "undefined" ||
+      (typeof document !== "undefined" && document.hidden)
+    ) {
       return;
     }
     const win = window as Window & {
@@ -5163,10 +5169,11 @@ function assembleFireCooktopRig(
       idlePrewarmHandle = null;
       idlePrewarmIsRic = false;
       if (disposed || isClothPrewarmed()) return;
+      if (typeof document !== "undefined" && document.hidden) return;
       if (!blanketGroup.visible) {
         stepClothPrewarm(budgetMs);
       }
-      if (!disposed && !isClothPrewarmed()) {
+      if (!disposed && !isClothPrewarmed() && !(typeof document !== "undefined" && document.hidden)) {
         scheduleIdleClothPrewarm(0);
       }
     };
@@ -5196,6 +5203,18 @@ function assembleFireCooktopRig(
       );
     }
   };
+
+  const handleClothPrewarmVisibility = () => {
+    if (disposed || isClothPrewarmed()) return;
+    if (typeof document !== "undefined" && document.hidden) {
+      cancelIdleClothPrewarm();
+    } else {
+      scheduleIdleClothPrewarm(32);
+    }
+  };
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleClothPrewarmVisibility);
+  }
 
   const anchorFlame = new THREE.Vector3();
   const anchorDecoy = new THREE.Vector3();
@@ -6471,6 +6490,9 @@ function assembleFireCooktopRig(
     if (disposed) return;
     disposed = true;
     markDisposed();
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleClothPrewarmVisibility);
+    }
     cancelIdleClothPrewarm();
     pendingDrapeProgress = null;
     isVisible = false;

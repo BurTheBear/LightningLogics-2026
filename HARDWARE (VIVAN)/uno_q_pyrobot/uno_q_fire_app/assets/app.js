@@ -104,9 +104,12 @@ function updateFallbackMovementUi(state) {
   const navText = $("nav-text");
   if (navText) navText.textContent = nav.direction_text || "Waiting for frames…";
 
-  const armDeg = safety.arm_angle_deg ?? nav.arm_angle_deg ?? 0;
-  const twinArm = $("twin-arm-readout");
-  if (twinArm) twinArm.textContent = `${Math.round(armDeg)}°`;
+  const twinBlanket = $("twin-blanket-readout");
+  if (twinBlanket) {
+    twinBlanket.textContent = safety.manual_stop
+      ? "AEGIS-DRAG: Locked (E-STOP)"
+      : "AEGIS-DRAG: Passive Blanket · Zero Arm Motors";
+  }
 }
 
 function wireCameraPresets(twin) {
@@ -184,6 +187,7 @@ function wireFallbackMjpegRecovery() {
 
 function boot() {
   let pollInFlight = false;
+  let pollQueued = false;
   let pollNow = () => {};
 
   // 1. Initialize motion & non-WebGL operational controllers first so AI model
@@ -254,9 +258,12 @@ function boot() {
     ["motion-lenis-gsap", motion],
   ];
 
-  // 4. Poll GET /api/status every 220ms with in-flight guard so requests never pile up.
+  // 4. Poll GET /api/status every 220ms with in-flight guard + queued immediate follow-up
   pollNow = async () => {
-    if (pollInFlight) return;
+    if (pollInFlight) {
+      pollQueued = true;
+      return;
+    }
     pollInFlight = true;
     try {
       const res = await fetch("/api/status", { cache: "no-store" });
@@ -273,6 +280,10 @@ function boot() {
       setBoardLinkStatus(false);
     } finally {
       pollInFlight = false;
+      if (pollQueued) {
+        pollQueued = false;
+        pollNow();
+      }
     }
   };
 

@@ -124,14 +124,14 @@ const POST_DEPLOY_COOLING_TAU_SEC = 1.65;
 const POST_DEPLOY_EXTERNAL_GRACE_MS = 260;
 const EXPORT_LOG_CONFIRM_MS = 2_000;
 const HW_DETECTION_LOG_COOLDOWN_MS = 2_000;
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
 const DEFAULT_FIRE_ALERT_CONFIDENCE = 94;
 const APPROACH_STATUS_LABEL = "Rolling onto kitchen line";
-const FIRE_DETECTED_STATUS_LABEL = "Pan fire detected (>80%)";
-const DEPLOYING_STATUS_LABEL = "180° straight arm deploying…";
+const FIRE_DETECTED_STATUS_LABEL = "Pan fire detected (>50%)";
+const DEPLOYING_STATUS_LABEL = "AEGIS-DRAG smother pass…";
 const AUTO_DEPLOY_ALERT_TITLE = FIRE_DETECTED_STATUS_LABEL;
 const AUTO_DEPLOY_STATUS_LABEL = FIRE_DETECTED_STATUS_LABEL;
-const CONFIRM_DEPLOY_LABEL = "Deploy 180° arm now";
+const CONFIRM_DEPLOY_LABEL = "Smother with AEGIS-DRAG";
 const DEMO_REPLAY_FIRE_LABEL = "Replay pan fire";
 const DEMO_SIMULATE_FIRE_LABEL = "Replay pan fire";
 const DEMO_RESET_CYCLE_LABEL = "Replay pan fire";
@@ -139,7 +139,7 @@ const HOLD_DISMISS_LABEL = "Hold";
 const DEPLOYING_LABEL = "Deploying…";
 const DEPLOYING_PROGRESS_TITLE = DEPLOYING_STATUS_LABEL;
 const BLANKET_DEPLOYED_LABEL = "Blanket deployed";
-const BLANKET_DEPLOYED_SUB_LABEL = "Pre-spread blanket draped by 180° arm";
+const BLANKET_DEPLOYED_SUB_LABEL = "Passive AEGIS-DRAG blanket sealed over fire";
 const OPS_BLANKET_READY = "Ready";
 const OPS_BLANKET_DEPLOYING = DEPLOYING_LABEL;
 const OPS_BLANKET_DEPLOYED = "Deployed";
@@ -149,7 +149,7 @@ const ESTOP_LABEL = "Manual E-stop";
 const RESET_ESTOP_LABEL = "Reset manual stop";
 const DETAILS_TOGGLE_LABEL = "Details";
 const EXTINGUISHED_INPUT_PLACEHOLDER = "Blanket deployed — ask to reset or inspect…";
-const DEPLOY_PROGRESS_STEPS = ["Approach", "180° Arm", "Seal", "Clear"] as const;
+const DEPLOY_PROGRESS_STEPS = ["Approach", "1.0 ft Stop", "Drag Seal", "Clear"] as const;
 const FALLBACK_STYLE_ID = "phone-console-disclosure-styles";
 const STARTER_QUICK_REPLIES: readonly { label: string; prompt: string }[] = [
   { label: "Check standoff", prompt: "Check standoff" },
@@ -697,7 +697,7 @@ function formatAlertQuestion(
   if (confidencePct > AUTO_DEPLOY_CONFIDENCE_THRESHOLD) {
     return AUTO_DEPLOY_ALERT_TITLE;
   }
-  return `Pan fire at ${formatZoneDisplayName(zoneLabel)} (${confidencePct.toFixed(1)}%) — auto-deploys straight 180° arm above 80%`;
+  return `Pan fire at ${formatZoneDisplayName(zoneLabel)} (${confidencePct.toFixed(1)}%) — passive AEGIS-DRAG blanket activates above 50%`;
 }
 
 function sanitizeBotReply(text: string): string {
@@ -1781,7 +1781,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     deployCoolingSub.id = "deploy-cooling-sub";
     deployCoolingSub.className = "deploy-cooling-sub tabular";
     deployCoolingSub.setAttribute("aria-live", "off");
-    deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, swinging single straight 180° arm with pre-spread attached blanket`;
+    deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, 4WD chassis dragging passive AEGIS-DRAG fire blanket to 1.0 ft stop`;
     deployProgressCard.appendChild(deployCoolingSub);
   }
 
@@ -3216,11 +3216,11 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     const rounded = Math.round(clamp(tempC, 0, 999));
     const p = clamp(progress, 0, 1);
     if (isMinimalDemoMode) {
-      const angleDeg = Math.round(p * 180);
+      const pct = Math.round(p * 100);
       deployCoolingSub.textContent =
         p >= 0.72
-          ? `180° arm at ${angleDeg}° — pre-spread blanket sealing pan`
-          : `180° arm swinging (${angleDeg}° / 180°) — pre-spread blanket descending`;
+          ? `AEGIS-DRAG pass ${pct}% — passive fiberglass blanket sealing pan`
+          : `4WD dead-straight pursuit (${pct}%) — passive AEGIS-DRAG blanket gliding in`;
       deployCoolingSub.classList.toggle("is-cooling", p >= 0.72);
       return;
     }
@@ -3230,7 +3230,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     } else if (p < 0.32) {
       deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, approaching to ${Math.round(simState.standoffCm)}\u00a0cm standoff`;
     } else if (p < 0.52) {
-      deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, swinging straight 180° arm with pre-spread attached blanket`;
+      deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, dragging passive AEGIS-DRAG pre-spread blanket`;
     } else {
       deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, sealing under pre-spread dry fiberglass`;
     }
@@ -3322,7 +3322,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
           clampedPct < 35
             ? `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, staged for dry smother`
             : clampedPct < 54
-              ? `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, swinging straight 180° arm with pre-spread attached blanket`
+              ? `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, dragging passive AEGIS-DRAG pre-spread blanket`
               : `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, sealing under pre-spread dry fiberglass`;
       } else if (isAtPeakTemp) {
         phoneCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, sealing under pre-spread dry fiberglass`;
@@ -3529,7 +3529,6 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
   const renderDeployProgress = (progress: number) => {
     const p = clamp(progress, 0, 1);
     const pct = Math.round(p * 100);
-    const armAngleDeg = Math.round(p * 180);
     const activeStep = p < 0.32 ? 0 : p < 0.52 ? 1 : p < 0.85 ? 2 : 3;
     const scrollDriven = isScrollDrivenDeploy();
     const totalDurationSec =
@@ -3555,7 +3554,9 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     if (deployProgressEta) {
       deployProgressEta.textContent =
         scrollDriven || isMinimalDemoMode
-          ? `${armAngleDeg}°`
+          ? p >= 0.995
+            ? "1.0 ft"
+            : `${Math.round(clamp(42 - p * 11.5, 30.5, 42))}\u00a0cm`
           : p >= 0.995
             ? "0.0\u00a0s"
             : `${remainingSec.toFixed(1)}\u00a0s`;
@@ -4094,7 +4095,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     if (pushAlertTitle) {
       if (isMinimalDemoMode) {
         if (isStopped) {
-          pushAlertTitle.textContent = "Manual E-stop engaged — arm locked";
+          pushAlertTitle.textContent = "Manual E-stop engaged — 4WD locked";
         } else if (isApproachPhase) {
           pushAlertTitle.textContent = APPROACH_STATUS_LABEL;
         } else if (isFirePhase) {
@@ -4104,7 +4105,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         } else if (isSmotheredPhase || !simState.blanketLoaded) {
           pushAlertTitle.textContent = BLANKET_DEPLOYED_LABEL;
         } else {
-          pushAlertTitle.textContent = "Pan clear — straight 180° arm armed (>80%)";
+          pushAlertTitle.textContent = "Pan clear — AEGIS-DRAG blanket armed (>50%)";
         }
       } else {
         pushAlertTitle.textContent = isHolding
@@ -4123,14 +4124,14 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         if (isMinimalDemoMode) {
           if (isStopped) {
             pushAlertSub.textContent =
-              "Drive and straight 180° arm power cut. Reset manual stop to resume.";
+              "All 4WD drive motors cut. Reset manual stop to resume.";
           } else if (isApproachPhase) {
             pushAlertSub.textContent =
-              "Fire burning ahead — 180° arm stowed at 0°";
+              "Fire burning ahead — passive AEGIS-DRAG blanket staged (0 arm motors)";
           } else if (isFirePhase) {
             const confPct = getDisplayFireConfidencePct();
             pushAlertSub.textContent =
-              `Fire confidence ${confPct}%, >80% threshold reached — scroll to swing 180° arm down`;
+              `Fire confidence ${confPct}%, >50% threshold reached — dead-straight pursuit to 1.0 ft stop`;
           } else if (isStillActiveEscalation) {
             pushAlertSub.textContent = simState.blanketLoaded
               ? `${effectiveConf.toFixed(1)}% confidence — evacuate and use a UL-listed Class K extinguisher`
@@ -4139,12 +4140,12 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
             pushAlertSub.textContent = BLANKET_DEPLOYED_SUB_LABEL;
           } else {
             pushAlertSub.textContent =
-              "Pre-spread attached fire blanket stowed at 0° — scroll or tap Replay pan fire.";
+              "Passive AEGIS-DRAG fire blanket staged — scroll or tap Replay pan fire.";
           }
         } else {
           pushAlertSub.textContent =
             isAutoDeployAlert
-              ? `Fire confidence ${getDisplayFireConfidencePct()}%, >80% threshold reached`
+              ? `Fire confidence ${getDisplayFireConfidencePct()}%, >50% threshold reached`
               : `${effectiveConf.toFixed(1)}% confidence`;
         }
       }
@@ -4161,7 +4162,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     if (btnConfirmDeploy) {
       if (isMinimalDemoMode) {
         if (isStopped) {
-          btnConfirmDeploy.textContent = "Arm locked (E-stop)";
+          btnConfirmDeploy.textContent = "4WD locked (E-stop)";
           btnConfirmDeploy.dataset.accent = "neutral";
         } else if (isApproachPhase) {
           btnConfirmDeploy.textContent = CONFIRM_DEPLOY_LABEL;
@@ -4268,11 +4269,11 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       if (extinguishedCheckStatus) {
         if (isStopped) {
           extinguishedCheckStatus.textContent =
-            "Manual E-stop active. Drive and straight 180° arm locked. Reset manual stop to resume.";
+            "Manual E-stop active. All 4WD drive motors locked. Reset manual stop to resume.";
         } else if (isDeploying) {
           const pct = Math.round(clamp(deployAnimProgress, 0, 1) * 100);
           extinguishedCheckStatus.textContent =
-            `180° straight arm deploying (${pct}%) — unlocks once blanket is draped.`;
+            `AEGIS-DRAG smother pass active (${pct}%) — unlocks once blanket seals fire.`;
         } else if (isConfirmed) {
           extinguishedCheckStatus.textContent =
             "Line chef confirmed the fire is out. Pyro is holding safe standby.";
@@ -4284,16 +4285,16 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
             `${BLANKET_DEPLOYED_SUB_LABEL}. Confirm whether the fire is out.`;
         } else if (isApproachPhase) {
           extinguishedCheckStatus.textContent =
-            "Arm stowed at 0° — unlocks after the 180° arm drapes the blanket.";
+            "Passive AEGIS-DRAG blanket staged — unlocks once blanket seals over the fire.";
         } else if (isFirePhase) {
           extinguishedCheckStatus.textContent =
-            "Blanket not deployed yet — scroll to swing 180° arm down or tap Deploy 180° arm now.";
+            "Blanket not deployed yet — scroll to complete the AEGIS-DRAG pass or tap Smother with AEGIS-DRAG.";
         } else if (isStandbyAfterReset) {
           extinguishedCheckStatus.textContent =
-            "Manual stop cleared. Scroll or tap Replay pan fire to run the 180° arm cycle.";
+            "Manual stop cleared. Scroll or tap Replay pan fire to run the AEGIS-DRAG cycle.";
         } else {
           extinguishedCheckStatus.textContent =
-            "Locked until the 180° arm drapes the pre-spread fire blanket.";
+            "Locked until the passive AEGIS-DRAG fire blanket seals over the flame.";
         }
       }
       if (btnDemoReset) {
@@ -4333,7 +4334,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     stateBannerCommand = null;
 
     if (simState.manualStop || simState.status === "estopped") {
-      copy = "Manual E-Stop engaged. Drive and straight 180° arm locked.";
+      copy = "Manual E-Stop engaged. All 4WD drive motors locked.";
       tone = "is-stop";
     } else if (simState.status === "extinguished") {
       copy = BLANKET_DEPLOYED_LABEL;
@@ -5115,7 +5116,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       stopReplayAnimation();
       syncUI();
       triggerTactilePulse(phoneStateBanner ?? cmdEstopBtn);
-      announceConsoleState("Manual E-Stop engaged by Arduino UNO Q. Drive and straight 180° arm locked.");
+      announceConsoleState("Manual E-Stop engaged by Arduino UNO Q. All 4WD drive motors locked.");
 
       recordComplianceEvent(
         "manual_estop",
@@ -5491,25 +5492,31 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         (inferredComplianceType === "detection"
           ? `${displayZone} flare-up detected, ${simState.confidence.toFixed(1)}%`
           : inferredComplianceType === "human_confirm"
-            ? `Autonomous >80% trigger, swinging straight 180° arm with pre-spread attached blanket (${displayZone})`
+            ? `Autonomous >50% trigger, passive AEGIS-DRAG 4WD smother pass (${displayZone})`
             : inferredComplianceType === "false_alarm_rejected"
               ? `Alert held (${displayZone})`
               : inferredComplianceType === "manual_estop"
-                ? "Manual E-Stop engaged, drive and straight 180° arm halted"
-                : "System reset, pre-spread attached blanket stowed on straight 180° arm");
+                ? "Manual E-Stop engaged, all 4WD drive motors halted"
+                : "System reset, passive AEGIS-DRAG fire blanket staged");
       recordComplianceEvent(inferredComplianceType, detail);
     }
 
     // Forward operator safety/actuation commands to physical UNO Q bridge when connected
     if (result.robotCommand === "deploy_blanket" && hwBridge.isConnected()) {
-      void hwBridge.sendCommand({
-        type: "command",
-        cmd: "deploy_blanket",
+      const confirmToken = hwBridge.issueHumanConfirmationToken({
+        action: "deploy_blanket",
         zone: simState.zoneId,
-        standoff_cm: simState.standoffCm,
-        sensitivity: simState.sensitivity,
-        timestamp: new Date().toISOString(),
       });
+      if (confirmToken) {
+        void hwBridge.sendConfirmedDeploy({
+          confirmationToken: confirmToken,
+          cmd: "deploy_blanket",
+          zone: simState.zoneId,
+          standoffCm: simState.standoffCm,
+          sensitivity: simState.sensitivity,
+          timestamp: new Date().toISOString(),
+        });
+      }
     } else if (result.robotCommand === "manual_stop") {
       suppressBridgeEstopEcho = true;
       try {
@@ -5522,7 +5529,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       if (hwBridge.isConnected()) {
         void hwBridge.sendCommand({
           type: "command",
-          cmd: "reset_system",
+          cmd: "reload_blanket",
           zone: simState.zoneId,
           standoff_cm: simState.standoffCm,
           timestamp: new Date().toISOString(),
@@ -5534,18 +5541,18 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     if (result.robotCommand === "deploy_blanket") {
       triggerTactilePulse(deployProgressCard);
       announceConsoleState(
-        "Auto-deploying single straight 180° arm with pre-spread attached fire blanket.",
+        "Executing passive AEGIS-DRAG floor-dragging fire blanket smother pass (zero arm motors).",
       );
     } else if (result.robotCommand === "dismiss_alert") {
       triggerTactilePulse(pushAlertCard ?? phoneStateBanner);
       announceConsoleState(HOLDING_COPY);
     } else if (result.robotCommand === "manual_stop") {
       triggerTactilePulse(phoneStateBanner ?? cmdEstopBtn);
-      announceConsoleState("Manual E-Stop engaged. Drive and straight 180° arm locked.");
+      announceConsoleState("Manual E-Stop engaged. All 4WD drive motors locked.");
     } else if (result.robotCommand === "reset_system") {
       triggerTactilePulse(phoneStateBanner);
       announceConsoleState(
-        "System reset. Pre-spread attached blanket stowed on straight 180° arm and Pyro is watching.",
+        "System reset. Passive AEGIS-DRAG fire blanket staged and Pyro is watching.",
       );
     } else if (result.robotCommand === "ignite_fire") {
       triggerTactilePulse(pushAlertCard);
@@ -5611,7 +5618,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     );
     recordComplianceEvent(
       "blanket_deployed",
-      `Straight 180° arm deployed pre-spread attached blanket over ${formatZoneDisplayName(simState.fireZone)}`,
+      `Passive AEGIS-DRAG blanket sealed over ${formatZoneDisplayName(simState.fireZone)} (1.0 ft stop)`,
       {
         confidence: 0,
         metadata: { blanketSize: "14x14", smothered: true },
@@ -5619,7 +5626,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     );
     appendMessage(
       "bot",
-      `Single straight 180° arm draped the pre-spread attached fire blanket over ${formatZoneDisplayName(simState.fireZone)}. Local UNO Q vision confirms zero active flame.`,
+      `Passive AEGIS-DRAG floor-dragging fire blanket sealed over ${formatZoneDisplayName(simState.fireZone)} with zero actuator motors. Local UNO Q vision confirms zero active flame.`,
       BLANKET_DEPLOYED_LABEL,
       "is-ok",
     );
@@ -7143,12 +7150,15 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       }
       manualInteractionLockedScroll = true;
       demoExtinguishedChoice = "no";
+      scrollChoreographyPhase = "fire";
       scrubberAvailable = false;
       stopReplayAnimation();
       stopStandaloneCoolingLoop();
+      setScrubberProgress(0);
       simState = {
         ...simState,
         fireActive: true,
+        blanketLoaded: true,
         status: "fire_detected",
         confidence: computeEffectiveConfidence(BASE_FIRE_CONFIDENCE, simState.sensitivity, true),
       };
