@@ -156,6 +156,11 @@ export function getSavedUnoQUrl(): string {
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY);
     if (saved && saved.trim()) {
       const clean = saved.trim().replace(/\/+$/, "");
+      // Automatically discard stale ephemeral tunnel URLs cached in localStorage so browsers connect immediately!
+      const isEphemeralTunnel = /\.(trycloudflare\.com|serveousercontent\.com|lhr\.life|pinggy-free\.link|pinggy\.net)/i.test(clean);
+      if (isEphemeralTunnel && clean !== PUBLIC_UNOQ_TUNNEL_URL) {
+        return saveUnoQUrl(PUBLIC_UNOQ_TUNNEL_URL);
+      }
       // Avoid stale http://127.0.0.1 or plain LAN http:// when loaded from an HTTPS website
       const isHttpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
       if (isHttpsPage && clean.startsWith("http://") && !clean.includes("127.0.0.1") && !clean.includes("localhost")) {
