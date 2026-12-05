@@ -60,3 +60,6 @@ next-env.d.ts
 /public/favicon.svg
 /public/robots.txt
 /public/sitemap.xml
+
+# Telegram alert key (scripts/telegram-setup.mjs)
+/.pyro-telegram.json

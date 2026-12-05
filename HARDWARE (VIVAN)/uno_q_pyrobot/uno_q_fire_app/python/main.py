@@ -77,6 +77,55 @@ DEFAULT_OBSTACLE_CONF = float(os.environ.get("PYRO_OBSTACLE_CONF", "0.40"))
 AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.20"))
 FIRE_CONFIRM_SECONDS = float(os.environ.get("PYRO_FIRE_CONFIRM_SECONDS", "0.0"))
 FIRE_CONFIRM_GRACE_SECONDS = 1.2
+
+# --- Telegram alerts -------------------------------------------------------
+# Confirmed fires and E-STOPs go to the "PyroBot Alerts" Telegram group via the
+# website's /api/telegram-alert (which holds the bot token). Off unless an alert
+# key is set: env PYRO_ALERT_KEY, or pyro_telegram.json next to this file
+# (copy of WEB APP (PRANAV)/.pyro-telegram.json, git-ignored).
+# Contract: WEB APP (PRANAV)/AI ASSISTANT (ABHI)/telegram/TELEGRAM-ALERTS.md
+def _load_telegram_config() -> tuple[str, str]:
+    cfg: dict[str, Any] = {}
+    try:
+        cfg = json.loads((Path(__file__).resolve().parent / "pyro_telegram.json").read_text())
+    except Exception:
+        pass
+    key = os.environ.get("PYRO_ALERT_KEY", "") or str(cfg.get("alertKey", ""))
+    url = os.environ.get("PYRO_TELEGRAM_URL", "") or str(cfg.get("url", "")) or "https://pyrobot.pages.dev/api/telegram-alert"
+    return key.strip(), url.strip()
+
+
+TELEGRAM_ALERT_KEY, TELEGRAM_ALERT_URL = _load_telegram_config()
+_telegram_last_sent: dict[str, float] = {}
+
+
+def send_telegram_alert(level: str, title: str, detail: str = "", confidence: float | None = None, zone: str = "") -> None:
+    """Fire-and-forget: never blocks or crashes the vision loop. Same alert at most once per 30 s."""
+    if not TELEGRAM_ALERT_KEY:
+        return
+    now = time.monotonic()
+    if now - _telegram_last_sent.get(level + title, -1e9) < 30.0:
+        return
+    _telegram_last_sent[level + title] = now
+    alert = {"level": level, "title": title, "detail": detail, "zone": zone, "timestamp": _utc_now(), "autonomous": True}
+    if confidence is not None:
+        alert["confidence"] = float(confidence)
+
+    def _post() -> None:
+        import urllib.request
+
+        try:
+            req = urllib.request.Request(
+                TELEGRAM_ALERT_URL,
+                data=json.dumps({"alert": alert}).encode(),
+                headers={"content-type": "application/json", "x-pyro-alert-key": TELEGRAM_ALERT_KEY},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=8).read()
+        except Exception as exc:  # no internet etc.: the robot keeps working
+            print(f"[telegram] alert not sent: {exc}")
+
+    threading.Thread(target=_post, daemon=True).start()
 ULTRASONIC_TTL_S = 2.0
 LOW_BATTERY_CUTOFF_V = 5.80  # 2.90 V/cell safe under-load 2S Li-ion floor (prevents turn sag false lockouts)
 DEFAULT_ZONE = os.environ.get("PYRO_ZONE", "grill").strip()
@@ -1882,6 +1931,21 @@ class PyroBotVisionRuntime:
                     self.fire_hold_seconds = 0.0
             confirm_req = max(0.0, float(self.fire_confirm_seconds))
             confirm_elapsed = round(float(self.fire_hold_seconds), 2)
+            fire_zone = self.zone
+
+        # Fire held long enough to count as confirmed: tell the team on Telegram.
+        if has_confirmed_fire and confirm_elapsed >= confirm_req:
+            best_conf = max(
+                (float(d.get("confidence", 0.0)) for d in fire_dets if d["label"] == "dangerous_fire"),
+                default=0.0,
+            )
+            send_telegram_alert(
+                "fire",
+                "Fire detected",
+                detail="Pyro confirmed a fire and is heading over with the blanket.",
+                confidence=best_conf,
+                zone=fire_zone,
+            )
 
         # IMPORTANT: fire_dets & obs_dets are in full-res (fw, fh) coordinates — pass (fw, fh), NOT half-res (w, h)!
         nav = self._compute_navigation(fire_dets, obs_dets, fw, fh, spatial_3d=spatial_3d)
@@ -3676,6 +3740,7 @@ async def api_estop() -> JSONResponse:
                 runtime.latest_navigation["motor_right_pct"] = 0
                 runtime._push_log("estop", "Manual E-STOP latched — all drive motors halted.")
             runtime.stm32.trigger_estop()
+        send_telegram_alert("estop", "E-stop pressed", detail="All drive motors halted.")
 
     await asyncio.to_thread(_latch_estop)
     snap = await asyncio.to_thread(runtime.status_snapshot)

@@ -8,6 +8,7 @@
  *   - Operator control dashboards (`ws://.../ws?role=operator` & REST `/api/*`)
  */
 
+import fs from "node:fs";
 import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -28,6 +29,22 @@ const MAX_CHAT_MESSAGES = 120;
 const MAX_ALERTS = 40;
 const MAX_USED_NONCES = 2000;
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
+// Telegram alerts: the server forwards fire / blanket / E-stop alerts to the
+// Cloudflare function, which holds the bot token. Off unless PYRO_ALERT_KEY is set.
+// Contract: WEB APP (PRANAV)/AI ASSISTANT (ABHI)/telegram/TELEGRAM-ALERTS.md
+// `npm run telegram:setup` saves the key in WEB APP (PRANAV)/.pyro-telegram.json (git-ignored).
+const TELEGRAM_SAVED = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, "../../.pyro-telegram.json"), "utf8"));
+  } catch {
+    return {};
+  }
+})();
+const TELEGRAM_ALERT_URL =
+  process.env.PYRO_TELEGRAM_URL || TELEGRAM_SAVED.url || "https://pyrobot.pages.dev/api/telegram-alert";
+const TELEGRAM_ALERT_KEY = process.env.PYRO_ALERT_KEY || TELEGRAM_SAVED.alertKey || "";
+const TELEGRAM_LEVELS = new Set(["fire", "deploy", "clear", "estop"]);
+const TELEGRAM_REPEAT_MS = 30_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_MJPEG_CLIENTS = 16;
 const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 20;
@@ -430,7 +447,28 @@ export function createPyroBackend(options = {}) {
       state.alerts.splice(0, state.alerts.length - MAX_ALERTS);
     }
     broadcastToOperators({ type: "alert", alert });
+    forwardAlertToTelegram(alert);
     return alert;
+  }
+
+  const telegramLastSent = new Map();
+  function forwardAlertToTelegram(alert) {
+    if (!TELEGRAM_ALERT_KEY || !TELEGRAM_LEVELS.has(alert.level)) return;
+    // Don't spam the group: the same alert at most once every 30 s.
+    const key = `${alert.level}:${alert.code || alert.title}`;
+    const now = Date.now();
+    if (now - (telegramLastSent.get(key) || 0) < TELEGRAM_REPEAT_MS) return;
+    telegramLastSent.set(key, now);
+    fetch(TELEGRAM_ALERT_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-pyro-alert-key": TELEGRAM_ALERT_KEY },
+      body: JSON.stringify({ alert, simulator: Boolean(state.roverInfo?.isSimulator) }),
+      signal: AbortSignal.timeout(8000),
+    })
+      .then(async (res) => {
+        if (!res.ok) console.warn(`[telegram] alert not sent (${res.status}): ${(await res.text()).slice(0, 200)}`);
+      })
+      .catch((err) => console.warn(`[telegram] alert not sent: ${err.message}`));
   }
 
   function appendChat(entry) {

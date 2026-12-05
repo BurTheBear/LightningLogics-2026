@@ -23,6 +23,7 @@ Run: `npm install`, then `npm run dev` → http://localhost:3000
 The site is a **static export** (`output: "export"` in `next.config.ts`): `npm run build` writes static assets to `out/`. Keep every page static (no server-only API routes, cookies, or `revalidate`) so static export stays clean.
 - Local deploy: `npx wrangler login` once, then `npm run deploy`.
 - Dashboard build: root directory `WEB APP (PRANAV)`, build command `npm run build`, output directory `out`.
+- `functions/` holds Cloudflare Pages Functions (run on Cloudflare only, not part of the Next export). `functions/api/telegram-alert.js` sends PyroBot alerts to the Telegram group; setup in `AI ASSISTANT (ABHI)/telegram/TELEGRAM-ALERTS.md`.
 
 ## Pages & Live Hardware Integration
 - `/` **is Shreyansh's 3D Showcase** (`hero-site/`: Vite + Three.js + GSAP + Lenis "Meet Pyro" 14-part studio showcase, `/connect.html`, `/talk.html`). **Edit directly in `hero-site/`.** `npm run dev` / `npm run build` run `scripts/build-site.mjs`, building it into `public/` (git-ignored) and adding the Dashboard link. After changing `hero-site/`, run `npm run build` and commit both `hero-site/` and `hero-built/`. Pyro Connect server: `hero-site/server/index.mjs` (`cd hero-site && npm run server` or `npm run pair`). Test suite: `cd hero-site && npm test` (**`160/160` passing**). No sign-in: all CTAs go straight to `/dashboard`; `/sign-in` and `/sign-up` redirect via `public/_redirects`.
