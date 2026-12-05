@@ -1208,9 +1208,11 @@ class PyroBotVisionRuntime:
                 if self._battery_cache.get("measured") and bat_v is not None and float(bat_v) < 6.45:
                     tgt_l, tgt_r = 0.0, 0.0
 
-                # Immediate halt when target is exact stop (0, 0) for safety; smooth ramp when accelerating/turning
+                # Immediate halt when target is exact stop (0, 0) or direct manual joystick (zero ramp delay on turns!)
                 if tgt_l == 0.0 and tgt_r == 0.0:
                     self._smooth_lr = [0.0, 0.0]
+                elif manual_active:
+                    self._smooth_lr = [tgt_l, tgt_r]
                 else:
                     for idx, tgt in enumerate((tgt_l, tgt_r)):
                         cur = self._smooth_lr[idx]
@@ -2817,6 +2819,37 @@ async def api_mjpeg_stream(annotated: int = 0) -> StreamingResponse:
     )
 
 
+def _mix_freenove_manual_drive(throttle: float, steer: float, speed_limit: float) -> tuple[int, int]:
+    """
+    Calibrated Freenove 4WD manual joystick mixer (shared by /ws/control and /api/drive).
+    4WD skid-steer left/right pivots must overcome 4-wheel lateral tire scrub (~65% PWM minimum),
+    so pure left/right commands boost cleanly past breakaway torque even at Slow/Normal presets.
+    """
+    if abs(throttle) < 0.08 and abs(steer) < 0.08:
+        return 0, 0
+    # Pure or near-pure left/right turn -> crisp anti-stall tank pivot (65%..100%)
+    if abs(steer) >= 0.12 and abs(throttle) < 0.35:
+        base_turn = _clamp(0.62 + 0.38 * speed_limit, 0.65, 1.0)
+        mag = int(round(_clamp(base_turn * (0.78 + 0.22 * abs(steer)), 0.64, 1.0) * 100))
+        if steer > 0:
+            return mag, -mag   # Turn RIGHT (left forward, right reverse)
+        return -mag, mag       # Turn LEFT  (left reverse, right forward)
+
+    # Straight or diagonal curving drive with full 1.0 steering authority
+    left_raw = _clamp(throttle + steer, -1.0, 1.0)
+    right_raw = _clamp(throttle - steer, -1.0, 1.0)
+    left_pct = int(round(left_raw * speed_limit * 100))
+    right_pct = int(round(right_raw * speed_limit * 100))
+    cap = int(round(speed_limit * 100))
+    if abs(left_pct) > 0 and abs(left_pct) < 34:
+        left_pct = 34 if left_pct > 0 else -34
+    if abs(right_pct) > 0 and abs(right_pct) < 34:
+        right_pct = 34 if right_pct > 0 else -34
+    left_pct = int(_clamp(left_pct, -max(cap, 34), max(cap, 34)))
+    right_pct = int(_clamp(right_pct, -max(cap, 34), max(cap, 34)))
+    return left_pct, right_pct
+
+
 @ui.app.websocket("/ws/control")
 async def ws_control_zero_lag(websocket: WebSocket) -> None:
     """Zero-RTT WebSocket joystick & instant E-STOP/brake channel for Web & iOS controllers."""
@@ -2851,8 +2884,7 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                     steer = float(_clamp(float(body.get("steer", 0.0)), -1.0, 1.0))
                     speed_limit = float(_clamp(float(body.get("speed_limit", runtime.speed_limit)), 0.15, 1.0))
                     duration_ms = int(_clamp(float(body.get("duration_ms", 350)), 0, 2000))
-                    left_pct = int(round(_clamp((throttle + steer * 0.75) * speed_limit, -1.0, 1.0) * 100))
-                    right_pct = int(round(_clamp((throttle - steer * 0.75) * speed_limit, -1.0, 1.0) * 100))
+                    left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
                     runtime._manual_drive_lr = (left_pct, right_pct)
                     runtime._manual_drive_until = time.monotonic() + (duration_ms / 1000.0) if (left_pct or right_pct) else 0.0
                     if left_pct == 0 and right_pct == 0:
@@ -2881,8 +2913,7 @@ async def api_manual_drive(request: Request) -> JSONResponse:
         steer = float(_clamp(float(body.get("steer", 0.0)), -1.0, 1.0))
         speed_limit = float(_clamp(float(body.get("speed_limit", runtime.speed_limit)), 0.15, 1.0))
         duration_ms = int(_clamp(float(body.get("duration_ms", 650)), 0, 2000))
-        left_pct = int(round(_clamp((throttle + steer * 0.75) * speed_limit, -1.0, 1.0) * 100))
-        right_pct = int(round(_clamp((throttle - steer * 0.75) * speed_limit, -1.0, 1.0) * 100))
+        left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
         runtime._manual_drive_lr = (left_pct, right_pct)
         runtime._manual_drive_until = time.monotonic() + (duration_ms / 1000.0) if (left_pct != 0 or right_pct != 0) else 0.0
         runtime.latest_navigation["motor_left_pct"] = left_pct

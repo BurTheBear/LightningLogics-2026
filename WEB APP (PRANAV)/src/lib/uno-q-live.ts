@@ -122,7 +122,7 @@ export type UnoQCommandResult = {
   data?: Record<string, unknown>;
 };
 
-export const PUBLIC_UNOQ_TUNNEL_URL = "https://90a182fe1ca81db0-108-35-187-185.serveousercontent.com";
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://irrigation-cingular-bedrooms-alot.trycloudflare.com";
 export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
 
 export function getDefaultUnoQUrl(): string {
@@ -156,6 +156,11 @@ export function getSavedUnoQUrl(): string {
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY);
     if (saved && saved.trim()) {
       const clean = saved.trim().replace(/\/+$/, "");
+      // Automatically discard stale ephemeral tunnel URLs cached in localStorage so browsers connect immediately!
+      const isEphemeralTunnel = /\.(trycloudflare\.com|serveousercontent\.com|lhr\.life|pinggy-free\.link|pinggy\.net)/i.test(clean);
+      if (isEphemeralTunnel && clean !== PUBLIC_UNOQ_TUNNEL_URL) {
+        return saveUnoQUrl(PUBLIC_UNOQ_TUNNEL_URL);
+      }
       // Avoid stale http://127.0.0.1 or plain LAN http:// when loaded from an HTTPS website
       const isHttpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
       if (isHttpsPage && clean.startsWith("http://") && !clean.includes("127.0.0.1") && !clean.includes("localhost")) {
