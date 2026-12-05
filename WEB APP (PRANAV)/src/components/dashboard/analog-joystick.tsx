@@ -54,6 +54,7 @@ export function AnalogJoystick({
   const padRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const loopRef = useRef<number | null>(null);
+  const draggingRef = useRef(false);
   const vecRef = useRef<{ throttle: number; steer: number }>({ throttle: 0, steer: 0 });
   const speedRef = useRef<number>(speedLimit);
 
@@ -132,6 +133,7 @@ export function AnalogJoystick({
   );
 
   const stopNow = useCallback(() => {
+    draggingRef.current = false;
     if (loopRef.current) {
       window.clearInterval(loopRef.current);
       loopRef.current = null;
@@ -316,11 +318,12 @@ export function AnalogJoystick({
         onPointerDown={(e) => {
           if (!isReady) return;
           e.currentTarget.setPointerCapture(e.pointerId);
+          draggingRef.current = true;
           setDragging(true);
           updateFromClientXY(e.clientX, e.clientY);
         }}
         onPointerMove={(e) => {
-          if (!dragging || !isReady) return;
+          if (!draggingRef.current || !isReady) return;
           updateFromClientXY(e.clientX, e.clientY);
         }}
         onPointerUp={(e) => {

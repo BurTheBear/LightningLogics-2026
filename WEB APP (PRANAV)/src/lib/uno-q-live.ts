@@ -122,7 +122,7 @@ export type UnoQCommandResult = {
   data?: Record<string, unknown>;
 };
 
-export const PUBLIC_UNOQ_TUNNEL_URL = "https://90a182fe1ca81db0-108-35-187-185.serveousercontent.com";
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://60b43b4159c2559a-108-35-187-185.serveousercontent.com";
 export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
 
 export function getDefaultUnoQUrl(): string {
