@@ -440,23 +440,23 @@ export function UnoQStudio() {
   return (
     <div ref={scrollWrapRef} className="h-full overflow-y-auto bg-app">
       <div className="mx-auto flex max-w-[1380px] flex-col gap-5 p-5 md:p-6">
-        {/* UNO Q Connection Header Bar */}
-        <section className="unoq-reveal flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+        {/* UNO Q Connection Header Bar — iOS FlameBackdrop + Liquid Glass pills */}
+        <section className="unoq-reveal ios-flame-hero flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-white/[0.12] bg-surface p-5">
           <div className="flex flex-wrap items-center gap-2.5">
             <span
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium",
-                online ? "border-brand/50 bg-brand/15 text-ink" : "border-line bg-fill text-ink-2",
+                "ios-hero-badge",
+                online ? "border-brand/55" : "border-white/[0.15]",
               )}
             >
               {online ? <Wifi className="size-3.5 text-brand" /> : <WifiOff className="size-3.5 text-ink-3" />}
               {online ? "Arduino UNO Q Online" : "UNO Q Offline"}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-fill px-3 py-1 text-[12px] text-ink-2">
+            <span className="ios-hero-badge text-[12px] text-ink-2">
               <Camera className="size-3.5 text-brand" />
               {status?.camera_source || "Waiting for UNO Q USB camera"}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-fill px-3 py-1 text-[12px] text-ink-2">
+            <span className="ios-hero-badge text-[12px] text-ink-2">
               <Cpu className="size-3.5 text-brand" />
               STM32 Bridge: {safety?.stm32_bridge_connected ? `Connected (arm ${safety.arm_angle_deg}°)` : "Standby"}
             </span>

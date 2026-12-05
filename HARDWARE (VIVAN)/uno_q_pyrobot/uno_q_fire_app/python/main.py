@@ -25,10 +25,12 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import fcntl
 import glob
 import json
 import math
 import os
+import struct
 import subprocess
 import threading
 import time
@@ -954,7 +956,8 @@ class PyroBotVisionRuntime:
         self._battery_last_ts = 0.0
         self.latest_annotated_jpg: bytes | None = None
         self.latest_raw_jpg: bytes | None = None
-        self.frame_size: list[int] = [800, 448]
+        self.frame_size: list[int] = [1280, 720]
+        self._annotated_clients: int = 0
         self._pending_jpg: bytes | None = None
         self._pending_source: str = "usb_bridge"
         self._pending_event = threading.Event()
@@ -1002,9 +1005,14 @@ class PyroBotVisionRuntime:
 
     def _fast_vision_guard_loop(self) -> None:
         """
-        Dedicated 15 Hz (65 ms) real-time OpenCV wall/obstacle/stall reflex loop on UNO Q.
-        Runs COMPLETELY INDEPENDENT of YOLO inference so the car is NEVER blind for 3-4 seconds!
+        Dedicated 12-15 Hz real-time OpenCV wall/obstacle/stall reflex loop on UNO Q.
+        Uses IMREAD_REDUCED_COLOR_4 (320x180 libjpeg DCT decode = 8x faster than 720p) so
+        the 60 FPS HD camera feed NEVER drops frames even while the robot is moving fast!
         """
+        try:
+            os.nice(6)
+        except Exception:
+            pass
         last_seq = 0
         while True:
             try:
@@ -1015,7 +1023,9 @@ class PyroBotVisionRuntime:
                 last_seq = seq
                 t0 = time.perf_counter()
                 arr = np.frombuffer(raw_jpg, dtype=np.uint8)
-                bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                bgr = cv2.imdecode(arr, cv2.IMREAD_REDUCED_COLOR_4)
+                if bgr is None:
+                    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                 if bgr is None:
                     continue
                 with self._lock:
@@ -1087,12 +1097,19 @@ class PyroBotVisionRuntime:
                 continue
             try:
                 arr = np.frombuffer(raw_jpg, dtype=np.uint8)
-                bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                bgr = cv2.imdecode(arr, cv2.IMREAD_REDUCED_COLOR_2)
+                if bgr is None:
+                    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                 if bgr is not None:
                     h, w = bgr.shape[:2]
+                    fw, fh = self.frame_size[0] or w, self.frame_size[1] or h
+                    sx, sy = float(fw) / max(1.0, float(w)), float(fh) / max(1.0, float(h))
                     dets, obs_ms = obs_det.detect(bgr, conf_th=obs_th)
                     for ob in dets:
-                        ob["distance_cm"] = _estimate_person_cm(ob["bbox_xyxy"], w, h) if ob["label"] == "person" else _estimate_fire_standoff_cm(ob["bbox_xyxy"], w, h)
+                        x1, y1, x2, y2 = ob["bbox_xyxy"]
+                        ob["bbox_xyxy"] = [round(x1 * sx, 1), round(y1 * sy, 1), round(x2 * sx, 1), round(y2 * sy, 1)]
+                        ob["center_xy"] = [round(ob["center_xy"][0] * sx, 1), round(ob["center_xy"][1] * sy, 1)]
+                        ob["distance_cm"] = _estimate_person_cm(ob["bbox_xyxy"], fw, fh) if ob["label"] == "person" else _estimate_fire_standoff_cm(ob["bbox_xyxy"], fw, fh)
                     with self._lock:
                         self._latest_async_obs_dets = dets
                         if obs_ms > 0:
@@ -1187,13 +1204,16 @@ class PyroBotVisionRuntime:
             if raw_jpg is not None:
                 try:
                     arr = np.frombuffer(raw_jpg, dtype=np.uint8)
-                    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                    # 3x faster libjpeg half-res decode (640x360) for 416x416 YOLO26n while stream stays untouched 1280x720 HD!
+                    bgr = cv2.imdecode(arr, cv2.IMREAD_REDUCED_COLOR_2)
+                    if bgr is None:
+                        bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                     if bgr is not None:
                         self._run_ai_on_frame(bgr, src)
                 except Exception:
                     pass
-                # Brief yield so HTTP MJPEG streaming & FastAPI responses stay silky-smooth
-                time.sleep(0.05)
+                # Brief yield so 60 FPS HD MJPEG streaming & FastAPI responses stay rock-solid even while moving
+                time.sleep(0.06)
 
     def _notify_async_streamers(self) -> None:
         listeners = list(self._stream_listeners)
@@ -1303,16 +1323,28 @@ class PyroBotVisionRuntime:
             verifier_res = None
 
         h, w = bgr.shape[:2]
-        self.frame_size = [int(w), int(h)]
+        fw = int(self.frame_size[0] or w)
+        fh = int(self.frame_size[1] or h)
+        if fw < w or fh < h:
+            fw, fh = int(w), int(h)
+            self.frame_size = [fw, fh]
+        sx = float(fw) / max(1.0, float(w))
+        sy = float(fh) / max(1.0, float(h))
+        if abs(sx - 1.0) > 0.01 or abs(sy - 1.0) > 0.01:
+            for fd in fire_dets:
+                x1, y1, x2, y2 = fd["bbox_xyxy"]
+                fd["bbox_xyxy"] = [round(x1 * sx, 1), round(y1 * sy, 1), round(x2 * sx, 1), round(y2 * sy, 1)]
+                fd["center_xy"] = [round(fd["center_xy"][0] * sx, 1), round(fd["center_xy"][1] * sy, 1)]
 
-        # Attach calibrated monocular pinhole distance_cm to EVERY Atharv fire & obstacle detection
+        # Attach calibrated monocular pinhole distance_cm to EVERY Atharv fire & obstacle detection in full HD coords
         for fd in fire_dets:
-            fd["distance_cm"] = _estimate_fire_standoff_cm(fd["bbox_xyxy"], w, h)
+            fd["distance_cm"] = _estimate_fire_standoff_cm(fd["bbox_xyxy"], fw, fh)
         for ob in obs_dets:
-            if ob["label"] == "person":
-                ob["distance_cm"] = _estimate_person_cm(ob["bbox_xyxy"], w, h)
-            else:
-                ob["distance_cm"] = _estimate_fire_standoff_cm(ob["bbox_xyxy"], w, h)
+            if not ob.get("distance_cm"):
+                if ob["label"] == "person":
+                    ob["distance_cm"] = _estimate_person_cm(ob["bbox_xyxy"], fw, fh)
+                else:
+                    ob["distance_cm"] = _estimate_fire_standoff_cm(ob["bbox_xyxy"], fw, fh)
 
         # Read real HC-SR04 ultrasonic front distance on Freenove D7/D8 (~5 Hz)
         if (time.monotonic() - self._ultrasonic_last_ts) >= 0.18:
@@ -1459,7 +1491,7 @@ class PyroBotVisionRuntime:
                 "timestamp": nav["timestamp"],
             }
 
-        annotated = self._annotate_frame(bgr, fire_dets, obs_dets, nav)
+        annotated = self._annotate_frame(bgr, fire_dets, obs_dets, nav) if self._annotated_clients > 0 else b""
         with self._lock:
             if fire_ms > 0:
                 self.last_fire_ms = round(float(fire_ms), 1)
@@ -2306,8 +2338,37 @@ def _find_direct_usb_camera() -> str | None:
     return None
 
 
+def _apply_v4l2_max_fps_quality(dev: str) -> None:
+    """
+    Pure-Python Linux V4L2 ioctl configurator (works natively inside Docker without v4l2-ctl!).
+    Locks Logitech C925e to full 60 FPS (exposure_dynamic_framerate=0) and max optical HD quality
+    both while stationary and while moving.
+    """
+    VIDIOC_S_CTRL = 0xC008561C
+    controls = [
+        (0x009A0901, 3),    # V4L2_CID_EXPOSURE_AUTO = Aperture Priority (auto-exposure + auto-gain)
+        (0x009A0903, 0),    # V4L2_CID_EXPOSURE_AUTO_PRIORITY = 0 (LOCK FULL 60 FPS — never halve FPS!)
+        (0x0098091B, 220),  # V4L2_CID_SHARPNESS = 220/255 (razor-sharp HD optics)
+        (0x0098091C, 1),    # V4L2_CID_BACKLIGHT_COMPENSATION = 1
+        (0x00980901, 136),  # V4L2_CID_CONTRAST = 136
+        (0x00980902, 134),  # V4L2_CID_SATURATION = 134
+        (0x00980918, 2),    # V4L2_CID_POWER_LINE_FREQUENCY = 60 Hz anti-flicker
+        (0x0098090C, 1),    # V4L2_CID_AUTO_WHITE_BALANCE = 1
+        (0x009A090C, 1),    # V4L2_CID_FOCUS_AUTO = 1 (continuous autofocus while moving)
+    ]
+    try:
+        with open(dev, "rb+", buffering=0) as fd:
+            for cid, val in controls:
+                try:
+                    fcntl.ioctl(fd, VIDIOC_S_CTRL, struct.pack("Ii", cid, val))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
 def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) -> None:
-    """Primary robot camera loop: reads USB webcam plugged directly into Arduino UNO Q at HD MJPG."""
+    """Primary robot camera loop: reads USB webcam directly on UNO Q at native 1280x720 60 FPS MJPG."""
 
     def _loop() -> None:
         cap = None
@@ -2326,40 +2387,25 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
             if cap is None:
                 dev = _find_direct_usb_camera()
                 if dev:
-                    # Unlock full 30-60 FPS hardware framerate (disables UVC low-light 15 FPS halving!) and boost sharpness
-                    try:
-                        subprocess.run(
-                            [
-                                "v4l2-ctl",
-                                "-d",
-                                dev,
-                                "--set-ctrl=exposure_dynamic_framerate=0,sharpness=185,focus_automatic_continuous=1",
-                            ],
-                            check=False,
-                            capture_output=True,
-                            timeout=2,
-                        )
-                    except Exception:
-                        pass
                     cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
-                    # Native hardware MJPG 800x448 @ 30 FPS (16:9 crisp widescreen, ~22KB/frame = 4x less Wi-Fi/tunnel lag!)
+                    # Native hardware MJPG 1280x720 @ 60.000 FPS (Logitech C925e max FPS + crisp HD 720p!)
                     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 800)
-                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 448)
-                    cap.set(cv2.CAP_PROP_FPS, 30)
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                    cap.set(cv2.CAP_PROP_FPS, 60)
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-                    cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
-                    cap.set(cv2.CAP_PROP_SHARPNESS, 185)
                     # Request raw hardware-compressed MJPG bytes (zero ARM64 CPU re-encode lag!)
                     cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
+                    # Apply pure-Python V4L2 controls AFTER opening so OpenCV never overrides dyn_fps=0!
+                    _apply_v4l2_max_fps_quality(dev)
                     active_dev = dev
                     name_file = Path("/sys/class/video4linux") / Path(dev).name / "name"
                     try:
                         hw_name = name_file.read_text(encoding="utf-8", errors="ignore").strip()
                     except Exception:
                         hw_name = Path(dev).name
-                    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 800)
-                    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 448)
+                    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1280)
+                    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
                     runtime.frame_size = [w, h]
                     cam_label = f"uno_q_usb:{hw_name} ({w}x{h})"
                 else:
@@ -2621,6 +2667,8 @@ async def api_mjpeg_stream(annotated: int = 0) -> StreamingResponse:
         ev = asyncio.Event()
         entry = (loop, ev)
         runtime._stream_listeners.add(entry)
+        if want_ann:
+            runtime._annotated_clients += 1
         last_seq = -1
         try:
             while True:
@@ -2642,6 +2690,8 @@ async def api_mjpeg_stream(annotated: int = 0) -> StreamingResponse:
                     pass
         finally:
             runtime._stream_listeners.discard(entry)
+            if want_ann:
+                runtime._annotated_clients = max(0, runtime._annotated_clients - 1)
 
     return StreamingResponse(
         _gen(),

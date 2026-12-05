@@ -368,13 +368,58 @@ html {
   outline-offset: 2px;
 }
 
-/* iOS FlameBackdrop ambient mesh rising subtly behind the top bar into #02070A midnight */
+/* iOS FlameBackdrop ambient mesh (exact match to SwiftUI FlameBackdrop MeshGradient in Theme.swift) */
+@keyframes iosFlameDrift {
+  0%, 100% {
+    background-position: 50% 0%, 24% 8%, 78% 10%;
+  }
+  50% {
+    background-position: 54% 4%, 18% 2%, 82% 4%;
+  }
+}
+
 .obsidian-stage {
   background-color: #02070a;
   background-image:
-    radial-gradient(58% 42% at 50% -10%, rgba(232, 69, 44, 0.19) 0%, rgba(110, 20, 8, 0.14) 40%, transparent 82%),
-    radial-gradient(42% 32% at 18% -4%, rgba(255, 180, 94, 0.10) 0%, transparent 72%),
-    radial-gradient(44% 34% at 84% -6%, rgba(2, 151, 222, 0.11) 0%, transparent 76%);
+    radial-gradient(75% 46% at 50% -6%, rgba(232, 69, 44, 0.34) 0%, rgba(110, 20, 8, 0.24) 40%, rgba(2, 7, 10, 0) 78%),
+    radial-gradient(48% 34% at 24% 0%, rgba(255, 180, 94, 0.18) 0%, transparent 70%),
+    radial-gradient(50% 36% at 78% -2%, rgba(252, 115, 77, 0.22) 0%, transparent 72%);
+  animation: iosFlameDrift 14s ease-in-out infinite;
+}
+
+.ios-flame-hero {
+  position: relative;
+  overflow: hidden;
+  background-image:
+    linear-gradient(180deg, rgba(2, 7, 10, 0) 25%, rgba(20, 24, 28, 0.72) 78%, rgba(20, 24, 28, 1) 100%),
+    radial-gradient(72% 85% at 50% 0%, rgba(232, 69, 44, 0.44) 0%, rgba(110, 20, 8, 0.36) 44%, rgba(2, 7, 10, 0) 84%),
+    radial-gradient(46% 65% at 28% 12%, rgba(255, 180, 94, 0.28) 0%, transparent 72%),
+    radial-gradient(48% 65% at 74% 14%, rgba(252, 115, 77, 0.32) 0%, transparent 74%);
+}
+
+.ios-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 9999px;
+  padding: 0.32rem 0.85rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+
+.ios-hero-title {
+  font-family: var(--font-display);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  color: #f5f5f7;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
 }
 
 /* Liquid Glass floating bar */

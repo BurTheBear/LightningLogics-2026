@@ -1009,11 +1009,19 @@ export function AssistantChat() {
 
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           {empty ? (
-            <div className="mx-auto flex min-h-full max-w-[780px] flex-col justify-center px-6 py-12">
-              <PyroPresence mood={mood} stream={mic.stream} lang={lang} />
-              <h2 className="mt-3 text-balance text-center font-display text-[clamp(2rem,3.4vw,2.65rem)] font-normal leading-[1.15] tracking-[-0.025em] text-ink">
-                {t.greet(user.firstName)}
-              </h2>
+            <div className="ios-flame-hero mx-auto flex min-h-full max-w-[820px] flex-col justify-center rounded-[22px] px-6 py-12">
+              <div className="flex flex-col items-center">
+                <div className="mb-4 rounded-[32px] border border-ember/30 bg-ember/15 p-3 shadow-[0_14px_40px_-8px_rgba(232,69,44,0.65)] backdrop-blur-xl">
+                  <PyroPresence mood={mood} stream={mic.stream} lang={lang} />
+                </div>
+                <span className="ios-hero-badge mb-3">
+                  <span className={cn("size-2 rounded-full", unoqLive ? "bg-ok" : isSample ? "bg-ember" : "bg-ink-3")} />
+                  {unoqLive ? "Live · Arduino UNO Q" : isSample ? "Sample preview" : "Ready"}
+                </span>
+                <h2 className="ios-hero-title text-balance text-center text-[clamp(2.1rem,4vw,3.15rem)]">
+                  {t.greet(user.firstName)}
+                </h2>
+              </div>
               {proactive && (
                 <div className="mx-auto mt-4 flex max-w-[600px] items-center gap-3 rounded-2xl border border-white/[0.08] bg-fill/45 px-4 py-2.5 text-[13.5px] leading-relaxed text-ink-2 shadow-[inset_0_1px_0_rgba(238,243,246,0.04)]">
                   <p className="min-w-0 flex-1">{brief}</p>

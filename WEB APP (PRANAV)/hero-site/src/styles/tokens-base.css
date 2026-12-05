@@ -7,52 +7,58 @@
 :root {
   color-scheme: dark;
 
-  /* Core dark studio palette */
-  /* PyroBot palette (same as the iOS app and dashboard):
-     60% midnight bg · 30% electric blue (brand: primary buttons, selection) · 10% cantaloupe (flame: fire only) */
+  /* PyroBot iOS App Theme (exact parity with pyrobot app/MyApp/Theme.swift):
+     Apple TV midnight #02070A · Raised panel #14181C · High #1F252B
+     Pyro Blue #0297DE · Flame (#FFB45E -> #FC734D -> #E8452C -> #6E1408)
+     Stop Red #E5484D · OK Green #3DBE8B */
   --bg: #02070A;
-  --surface: #0A1218;
-  --surface-glass: rgba(10, 18, 24, 0.80);
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.18);
-  --hairline-top: rgba(255, 255, 255, 0.09);
+  --surface: #14181C;
+  --surface-high: #1F252B;
+  --surface-glass: rgba(20, 24, 28, 0.78);
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.20);
+  --hairline-top: rgba(255, 255, 255, 0.14);
   --hairline-bottom: rgba(255, 255, 255, 0.12);
-  --surface-pill-hover: rgba(255, 255, 255, 0.045);
-  --surface-pill-active: rgba(255, 255, 255, 0.095);
-  --ink: #F3F4F6;
+  --surface-pill-hover: rgba(255, 255, 255, 0.08);
+  --surface-pill-active: rgba(255, 255, 255, 0.14);
+  --ink: #F5F5F7;
   --ink-bright: #FFFFFF;
-  --ink-muted: #9AA3AE;
+  --ink-muted: #A1A8AE;
 
-  /* Accent: strictly fire alerts, deploy action, thermal hot spots & favicon */
+  /* iOS Flame gradient tokens */
   --flame: #FC734D;
+  --ember: #E8452C;
+  --ember-deep: #6E1408;
+  --amber: #FFB45E;
+  --flame-gradient: linear-gradient(135deg, #FFB45E 0%, #FC734D 52%, #E8452C 100%);
 
-  /* Primary: buttons, selection, active states. Dark text on it (white fails contrast). */
+  /* Primary: buttons, selection, active states */
   --brand: #0297DE;
   --brand-hover: #1BA9EC;
   --on-brand: #02070A;
 
-  /* Functional status & safety hardware colors (phone console checklist & E-stop only) */
-  --safe-ink: #6ee7b7;
-  --amber-ink: #fcd34d;
-  --estop-red: #dc2626;
+  /* Functional status & safety hardware colors */
+  --safe-ink: #3DBE8B;
+  --amber-ink: #FFB45E;
+  --estop-red: #E5484D;
 
-  /* Signal bus schematic & telemetry colors (How It's Built / Data Flow) */
-  --bus-csi: #22d3ee;
-  --bus-ultrasonic: #34d399;
-  --bus-wifi: #0284c7;
+  /* Signal bus schematic & telemetry colors */
+  --bus-csi: #0297DE;
+  --bus-ultrasonic: #3DBE8B;
+  --bus-wifi: #0297DE;
   --bus-pwm: #60a5fa;
-  --bus-power: #fbbf24;
-  --bus-estop: #e11d48;
+  --bus-power: #FFB45E;
+  --bus-estop: #E5484D;
 
-  /* Layout gutter & floating panel elevation */
+  /* Layout gutter & Apple TV floating panel elevation */
   --page-gutter: clamp(1.25rem, 3.2vw, 3rem);
-  --shadow-panel: 0 30px 80px rgba(0, 0, 0, 0.55);
-  --shadow-hud: 0 12px 32px rgba(0, 0, 0, 0.44);
+  --shadow-panel: 0 30px 80px rgba(0, 0, 0, 0.65);
+  --shadow-hud: 0 14px 36px rgba(0, 0, 0, 0.55);
 
-  /* Corner radius by role */
-  --radius-panel: 20px;
-  --radius-card: 12px;
-  --radius-chip: 8px;
+  /* Corner radius matching iOS Radius.card (22px) & Radius.control (14px) */
+  --radius-panel: 22px;
+  --radius-card: 22px;
+  --radius-chip: 14px;
   --radius-pill: 9999px;
 
   /* Spacing scale (4, 8, 12, 16, 24 px + panel padding) */
