@@ -379,9 +379,10 @@ final class PyroStore {
             appendCandidate(paired.unoQBaseURL?.absoluteString)
         }
         appendCandidate(UserDefaults.standard.string(forKey: "pyro.lastUnoQ"))
-        appendCandidate("http://192.168.68.82:7000")
+        appendCandidate("http://10.0.0.24:7000")
         appendCandidate("http://q.local:7000")
-        appendCandidate("https://irrigation-cingular-bedrooms-alot.trycloudflare.com")
+        appendCandidate("http://192.168.68.82:7000")
+        appendCandidate("https://beer-ave-resistant-combines.trycloudflare.com")
         appendCandidate("http://127.0.0.1:7000")
         return ordered
     }
