@@ -29,6 +29,9 @@ export interface PBRTextureSet {
   acrylicSatinNormal: THREE.CanvasTexture;
   rubberStippleNormal: THREE.CanvasTexture;
   rubberStippleRoughness: THREE.CanvasTexture;
+  plaLayerNormal: THREE.CanvasTexture;
+  powerBankMap: THREE.CanvasTexture;
+  ribbedHeatsinkNormal: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -153,12 +156,41 @@ interface FoldedTwillStaticLuts {
 
 interface DrapedTwillStaticLuts {
   pow135Lut: Float32Array;
+  albedoPack32Lut: Uint32Array;
+  albedoR: Uint8Array;
+  albedoG: Uint8Array;
+  albedoB: Uint8Array;
   roughByteLut: Uint8Array;
   roughPack32Lut: Uint32Array;
 }
 
 let cachedFoldedTwillLuts: FoldedTwillStaticLuts | null = null;
 let cachedDrapedTwillLuts: DrapedTwillStaticLuts | null = null;
+
+function sampleCanaryClothRgb(t: number): [number, number, number] {
+  // Vibrant safety canary-yellow woven fire-blanket ramp:
+  // deep weave pore (#a48b10) -> shaded weft (#e4c824) -> canary base (#f6df34) -> warp crown (#ffec52)
+  let r: number;
+  let g: number;
+  let b: number;
+  if (t <= 0.55) {
+    const k = t / 0.55;
+    r = 164 + (228 - 164) * k;
+    g = 139 + (200 - 139) * k;
+    b = 16 + (36 - 16) * k;
+  } else if (t <= 0.80) {
+    const k = (t - 0.55) / 0.25;
+    r = 228 + (246 - 228) * k;
+    g = 200 + (223 - 200) * k;
+    b = 36 + (52 - 36) * k;
+  } else {
+    const k = (t - 0.80) / 0.20;
+    r = 246 + (255 - 246) * k;
+    g = 223 + (236 - 223) * k;
+    b = 52 + (82 - 52) * k;
+  }
+  return [(r + 0.5) | 0, (g + 0.5) | 0, (b + 0.5) | 0];
+}
 
 function getFoldedTwillLuts(): FoldedTwillStaticLuts {
   if (cachedFoldedTwillLuts) return cachedFoldedTwillLuts;
@@ -170,22 +202,14 @@ function getFoldedTwillLuts(): FoldedTwillStaticLuts {
   const albedoB = IS_LITTLE_ENDIAN ? EMPTY_U8 : new Uint8Array(1024);
   const roughByteLut = IS_LITTLE_ENDIAN ? EMPTY_U8 : new Uint8Array(1024);
 
-  // Deeper mineral-umber weave crevices (#695d4c) -> luminous dry unbleached E-glass silica crowns (#f7f3ea)
-  const fCreviceR = 105;
-  const fCreviceG = 93;
-  const fCreviceB = 76;
-  const fSpanR = 247 - fCreviceR;
-  const fSpanG = 243 - fCreviceG;
-  const fSpanB = 234 - fCreviceB;
-  // Calibrated dry E-glass roughness LUT: matte-satin dry silica roving crowns (0.54) vs dead-matte crevices (0.98)
+  // Canary-yellow woven fire-blanket cloth (#f6df34 base, #e4c824-#ffec52 warp/weft shading)
+  // Matte roughness LUT: 1.00 in weave pores -> 0.80 on raised crowns (x 0.86 mat roughness = subtle cloth sheen)
   for (let i = 0; i < 1024; i++) {
     const t = i / 1023;
-    const cr = (fCreviceR + fSpanR * t + 0.5) | 0;
-    const cg = (fCreviceG + fSpanG * t + 0.5) | 0;
-    const cb = (fCreviceB + fSpanB * t + 0.5) | 0;
+    const [cr, cg, cb] = sampleCanaryClothRgb(t);
     albedoPack32Lut[i] = packRgba32(cr, cg, cb);
 
-    const rVal = 0.98 - 0.44 * Math.pow(t, 1.18);
+    const rVal = 1.0 - 0.20 * Math.pow(t, 1.15);
     const rByte = (rVal * 255 + 0.5) | 0;
     roughPack32Lut[i] = GRAY_RGBA32_LUT[rByte];
     if (!IS_LITTLE_ENDIAN) {
@@ -210,20 +234,34 @@ function getFoldedTwillLuts(): FoldedTwillStaticLuts {
 function getDrapedTwillLuts(): DrapedTwillStaticLuts {
   if (cachedDrapedTwillLuts) return cachedDrapedTwillLuts;
   const pow135Lut = buildPowerLut(1.35, 1024);
+  const albedoPack32Lut = new Uint32Array(1024);
   const roughPack32Lut = new Uint32Array(1024);
+  const albedoR = IS_LITTLE_ENDIAN ? EMPTY_U8 : new Uint8Array(1024);
+  const albedoG = IS_LITTLE_ENDIAN ? EMPTY_U8 : new Uint8Array(1024);
+  const albedoB = IS_LITTLE_ENDIAN ? EMPTY_U8 : new Uint8Array(1024);
   const roughByteLut = IS_LITTLE_ENDIAN ? EMPTY_U8 : new Uint8Array(1024);
-  // Dry woven EN 1869 fiberglass roughness: dead-matte crevices (0.99) -> crisp dry mineral silica crests (0.52)
+  // Canary-yellow woven fiberglass/microfiber cloth: matte pores (1.00) -> soft-sheen roving crests (0.78)
   for (let i = 0; i < 1024; i++) {
     const t = i / 1023;
-    const rVal = 0.99 - 0.47 * Math.pow(t, 1.12);
+    const [cr, cg, cb] = sampleCanaryClothRgb(t);
+    albedoPack32Lut[i] = packRgba32(cr, cg, cb);
+
+    const rVal = 1.0 - 0.22 * Math.pow(t, 1.12);
     const rByte = (rVal * 255 + 0.5) | 0;
     roughPack32Lut[i] = GRAY_RGBA32_LUT[rByte];
     if (!IS_LITTLE_ENDIAN) {
+      albedoR[i] = cr;
+      albedoG[i] = cg;
+      albedoB[i] = cb;
       roughByteLut[i] = rByte;
     }
   }
   cachedDrapedTwillLuts = {
     pow135Lut,
+    albedoPack32Lut,
+    albedoR,
+    albedoG,
+    albedoB,
     roughByteLut,
     roughPack32Lut,
   };
@@ -3789,7 +3827,7 @@ function createShieldTextures(
   return wrapShield(entry);
 }
 
-/** 3a. Stowed Folded 14x14" Woven E-Glass Fiberglass Fire Blanket — Authentic 2x2 Diagonal Twill Weave (512x512 desktop / 256x256 mobile tile x2 repeat; zero boot loops, <=4 ms chunked slices) */
+/** 3a. Stowed Folded 14x14" Woven Canary-Yellow Fire Blanket — Authentic 2x2 Diagonal Twill Weave (256x256 desktop / 128x128 mobile tile x3 repeat; zero boot loops, <=4 ms chunked slices) */
 function createFoldedBlanketTextures(
   maxAnisotropy: number,
   tier: TextureTier,
@@ -3814,9 +3852,9 @@ function createFoldedBlanketTextures(
       finalizeTexture(entry.canvases.norm, false, true, maxAnisotropy),
       entry.channelLiveTextures.norm,
     );
-    foldedBlanketMap.repeat.set(2, 2);
-    foldedBlanketRoughness.repeat.set(2, 2);
-    foldedBlanketNormal.repeat.set(2, 2);
+    foldedBlanketMap.repeat.set(3, 3);
+    foldedBlanketRoughness.repeat.set(3, 3);
+    foldedBlanketNormal.repeat.set(3, 3);
     foldedBlanketMap.needsUpdate = true;
     foldedBlanketRoughness.needsUpdate = true;
     foldedBlanketNormal.needsUpdate = true;
@@ -3829,11 +3867,11 @@ function createFoldedBlanketTextures(
     return wrapFolded(cached);
   }
 
-  // Instant hero-boot tiny 1x1 placeholders (<0.05 ms CPU, zero pixel loops, zero Frame-1 mipmaps)
+  // Instant hero-boot tiny 1x1 safety canary-yellow placeholders (<0.05 ms CPU, zero pixel loops, zero Frame-1 mipmaps)
   const entry: DeferredBundleEntry = {
     canvases: {
-      color: makeSolidPlaceholder(1, "#e8e0d2"),
-      rough: makeSolidPlaceholder(1, gray(0.85)),
+      color: makeSolidPlaceholder(1, "#F6DF34"),
+      rough: makeSolidPlaceholder(1, gray(0.90)),
       norm: makeSolidPlaceholder(1, "#8080ff"),
     },
     upgraded: false,
@@ -3849,8 +3887,8 @@ function createFoldedBlanketTextures(
   };
   canvasBundleCache.set(cacheKey, entry);
 
-  // Seamless 512x512 desktop / 128x128 mobile 2x2 broken herringbone E-glass twill tile (repeated 2x2 on GPU = 32 crisp yarn crossings)
-  const FS = resolveTierSize(tier, 512, 128);
+  // Seamless 256x256 desktop / 128x128 mobile 2x2 broken herringbone twill tile (repeated 3x3 on GPU = 48 crisp yarn crossings)
+  const FS = resolveTierSize(tier, 256, 128);
   const fsMask = FS - 1;
   const twillRepeats = 4; // 4 full 2x2 twill cycles = 16 yarns/tile (2 seamless 8-yarn herringbone chevron half-wales; 32 px/yarn desktop, 8 px/yarn mobile)
   const yarnBlocks = twillRepeats * 4;
@@ -4233,9 +4271,9 @@ function createFoldedBlanketTextures(
         st.colorTarget.ctx.putImageData(st.fcImg, 0, 0);
         releaseScratchImageData(st.fcImg);
         const sheenX = st.colorTarget.ctx.createLinearGradient(0, 0, FS, 0);
-        sheenX.addColorStop(0, "rgba(130,114,90,0.025)");
-        sheenX.addColorStop(0.5, "rgba(248,242,230,0.03)");
-        sheenX.addColorStop(1, "rgba(130,114,90,0.025)");
+        sheenX.addColorStop(0, "rgba(184,154,18,0.032)");
+        sheenX.addColorStop(0.5, "rgba(255,244,126,0.055)");
+        sheenX.addColorStop(1, "rgba(184,154,18,0.032)");
         st.colorTarget.ctx.fillStyle = sheenX;
         st.colorTarget.ctx.fillRect(0, 0, FS, FS);
         commitBundleChannelUpgrade(entry, "color", st.colorTarget.canvas, true);
@@ -4274,7 +4312,7 @@ function createFoldedBlanketTextures(
   return wrapFolded(entry);
 }
 
-/** 3b. Deferred Kitchen Draped 14x14" Woven E-Glass Fire Blanket (1024x1024 albedo / 512x512 aux desktop; 256/128 mobile; tiny boot placeholder + resumable <=4 ms slices) */
+/** 3b. Deferred Draped 14x14" Woven Canary-Yellow Fire Blanket (256x256 desktop / 128x128 mobile; tiny boot placeholder + resumable <=4 ms slices) */
 function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
   const cacheKey = `draped-blanket:${tier}`;
   const cached = secondaryCanvasBundleCache.get(cacheKey);
@@ -4283,25 +4321,19 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
   }
 
   const S = 1024;
-  const colorS = resolveTierSize(tier, 1024, 256);
-  const auxS = resolveTierSize(tier, 512, 128);
-  // Native 1:1 512 desktop / 128 mobile 2x2 herringbone E-glass tile -> zero bilinear upscaling blur & zero Nyquist moire
-  const T = resolveTierSize(tier, 512, 128);
+  const colorS = resolveTierSize(tier, 256, 128);
+  const auxS = resolveTierSize(tier, 256, 128);
+  // Crisp mobile-safe 256 desktop / 128 mobile 2x2 herringbone yellow cloth weave tile
+  const T = resolveTierSize(tier, 256, 128);
   const tMask = T - 1;
 
-  const hem = 24;
-  // Centered cleanly on the smooth front skirt face (zero pleat pinching) with generous breathing margin for 1440px/1920px & talk.html crispness
-  const badgeW = 384;
-  const badgeH = 118;
-  const badgeCx = 512;
-  const badgeCy = 886;
-  const badgeRot = 0;
+  const hem = 28;
 
-  // Instant shared 1x1 placeholders (<0.02 ms CPU, zero extra boot canvas or Frame-1 mipmap allocation)
+  // Instant shared 1x1 canary-yellow placeholders (<0.02 ms CPU, zero extra boot canvas or Frame-1 mipmap allocation)
   const entry: DeferredBundleEntry = {
     canvases: {
-      color: makeSolidPlaceholder(1, "#e6dcc9"),
-      rough: makeSolidPlaceholder(1, gray(0.86)),
+      color: makeSolidPlaceholder(1, "#F6DF34"),
+      rough: makeSolidPlaceholder(1, gray(0.90)),
       norm: makeSolidPlaceholder(1, "#8080ff"),
     },
     upgraded: false,
@@ -4343,15 +4375,17 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
     sin3: Float32Array;
     cos3: Float32Array;
     pow135Lut: Float32Array;
+    albedoPack32Lut: Uint32Array;
+    albedoR: Uint8Array;
+    albedoG: Uint8Array;
+    albedoB: Uint8Array;
     roughByteLut: Uint8Array;
     roughPack32Lut: Uint32Array;
     drapedHeight: Float32Array;
     heightRow: number;
     sobelRow: number;
     colorTarget: ReturnType<typeof makeScaledCanvas> | null;
-    colorStep: number;
     normTarget: ReturnType<typeof makeScaledCanvas> | null;
-    normStep: number;
   }
 
   let state: DrapedPipelineState | null = null;
@@ -4415,15 +4449,17 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
           sin3: new Float32Array(T),
           cos3: new Float32Array(T),
           pow135Lut: EMPTY_F32,
+          albedoPack32Lut: new Uint32Array(0),
+          albedoR: EMPTY_U8,
+          albedoG: EMPTY_U8,
+          albedoB: EMPTY_U8,
           roughByteLut: EMPTY_U8,
           roughPack32Lut: new Uint32Array(0),
           drapedHeight: acquireScratchF32(T * T),
           heightRow: 0,
           sobelRow: 0,
           colorTarget: null,
-          colorStep: 0,
           normTarget: null,
-          normStep: 0,
         };
         drapedInitStage = 1;
         if (nowMs() >= sliceDeadlineMs) return false;
@@ -4494,6 +4530,10 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
 
       const drapedLuts = getDrapedTwillLuts();
       st.pow135Lut = drapedLuts.pow135Lut;
+      st.albedoPack32Lut = drapedLuts.albedoPack32Lut;
+      st.albedoR = drapedLuts.albedoR;
+      st.albedoG = drapedLuts.albedoG;
+      st.albedoB = drapedLuts.albedoB;
       st.roughByteLut = drapedLuts.roughByteLut;
       st.roughPack32Lut = drapedLuts.roughPack32Lut;
       return true;
@@ -4597,13 +4637,7 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
       const st = state;
       const { cImg, rImg, nImg } = st;
       if (!cImg || !rImg || !nImg) return true;
-      const baseR = 250;
-      const baseG = 245;
-      const baseB = 234;
-      const cavityR = 102;
-      const cavityG = 90;
-      const cavityB = 72;
-      // Calibrated Sobel gain compensates for 2x2 tiling into 512px aux normal so warp/weft roving shoulders stay razor-crisp
+      // Calibrated Sobel gain keeps woven yellow microfiber/fiberglass warp/weft roving shoulders crisp
       const drapedNormalStrength = T >= 512 ? 8.2 : T >= 256 ? 6.0 : 4.6;
       const cData = cImg.data;
       const rData = rImg.data;
@@ -4622,6 +4656,10 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
         sinWarpPhase,
         cosWeftPhase,
         sinWeftPhase,
+        albedoPack32Lut,
+        albedoR,
+        albedoG,
+        albedoB,
         roughByteLut,
         roughPack32Lut,
         drapedHeight,
@@ -4656,18 +4694,12 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
               ? dWarpTone[col] + (s3v * cosWarpPhase[col] + c3v * sinWarpPhase[col]) * 0.018
               : weftT + (sin3[x] * cosWeftP + cos3[x] * sinWeftP) * 0.018;
 
-            const ao = 1.0 - height;
-            const cavityFactor = 0.36 + 0.64 * height;
-            const waleShift = inRev ? 0.028 : -0.028;
-            const toneMod = 1.0 + (isWarp ? 0.048 + waleShift : -0.048 - waleShift) + microRib + slub;
-            const rgScale = (0.81 + 0.19 * cavityFactor) * toneMod;
-            const bScale = (0.80 + 0.20 * cavityFactor) * toneMod;
-            const rMix = (baseR * height + cavityR * ao) * rgScale;
-            const gMix = (baseG * height + cavityG * ao) * rgScale;
-            const bMix = (baseB * height + cavityB * ao) * bScale;
-            const cr = rMix <= 0 ? 0 : rMix >= 255 ? 255 : (rMix + 0.5) | 0;
-            const cg = gMix <= 0 ? 0 : gMix >= 255 ? 255 : (gMix + 0.5) | 0;
-            const cb = bMix <= 0 ? 0 : bMix >= 255 ? 255 : (bMix + 0.5) | 0;
+            const waleShift = inRev ? 0.024 : -0.024;
+            const toneBias = (isWarp ? 0.052 + waleShift : -0.048 - waleShift) + microRib + slub;
+            let toneT = height * 0.92 + 0.08 + toneBias;
+            if (toneT < 0) toneT = 0;
+            else if (toneT > 1) toneT = 1;
+            const toneIdx = (toneT * 1023 + 0.5) | 0;
 
             let hm = height + microRib;
             if (hm < 0) hm = 0;
@@ -4694,14 +4726,14 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
             const nB = ((invLen * 0.5 + 0.5) * 255 + 0.5) | 0;
 
             if (c32 && r32 && n32) {
-              c32[pIdx] = packRgba32(cr, cg, cb);
+              c32[pIdx] = albedoPack32Lut[toneIdx];
               r32[pIdx] = roughPack32Lut[rIdx];
               n32[pIdx] = (0xff000000 | (nB << 16) | (nG << 8) | nR) >>> 0;
             } else {
               const idx = pIdx * 4;
-              cData[idx] = cr;
-              cData[idx + 1] = cg;
-              cData[idx + 2] = cb;
+              cData[idx] = albedoR[toneIdx];
+              cData[idx + 1] = albedoG[toneIdx];
+              cData[idx + 2] = albedoB[toneIdx];
               cData[idx + 3] = 255;
               const rByte = roughByteLut[rIdx];
               rData[idx] = rByte;
@@ -4733,7 +4765,7 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
     "secondary",
   );
 
-  // Stage 4 (priority 10.3): Resumable ALBEDO (sRGB) composite + mitered twin-stitch hem + sewn cotton-twill PYRO tag
+  // Stage 4 (priority 10.3): Resumable ALBEDO (sRGB) composite + subtle canary-yellow overlock stitched perimeter
   enqueueEntryJob(
     entry,
     `${cacheKey}:color`,
@@ -4748,207 +4780,75 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
       }
       const colorTileCanvas = state.colorTile.canvas;
 
-      if (state.colorStep === 0) {
-        const colorTarget = makeScaledCanvas(colorS, S);
-        state.colorTarget = colorTarget;
-        entry.scratchCanvases.add(colorTarget.canvas);
-        resetScaledCtx(colorTarget.ctx, colorTarget.scale);
-        const { ctx } = colorTarget;
-        drawTiled2x2(ctx, colorTileCanvas, S);
+      const colorTarget = makeScaledCanvas(colorS, S);
+      state.colorTarget = colorTarget;
+      entry.scratchCanvases.add(colorTarget.canvas);
+      resetScaledCtx(colorTarget.ctx, colorTarget.scale);
+      const { ctx } = colorTarget;
+      drawTiled2x2(ctx, colorTileCanvas, S);
 
-        // Subtle macro-fabric sheen across woven sheet
-        const sheen = ctx.createLinearGradient(0, 0, S, S);
-        sheen.addColorStop(0, "rgba(255,252,244,0.045)");
-        sheen.addColorStop(0.5, "rgba(116,98,74,0.035)");
-        sheen.addColorStop(1, "rgba(255,252,244,0.04)");
-        ctx.fillStyle = sheen;
-        ctx.fillRect(0, 0, S, S);
+      // Subtle warm cloth sheen across woven canary-yellow sheet
+      const sheen = ctx.createLinearGradient(0, 0, S, S);
+      sheen.addColorStop(0, "rgba(255,248,148,0.075)");
+      sheen.addColorStop(0.5, "rgba(196,166,18,0.04)");
+      sheen.addColorStop(1, "rgba(255,244,132,0.065)");
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, S, S);
 
-        // Tonal oatmeal EN 1869 folded overlock hem (#d5cab6, 24 px)
-        ctx.fillStyle = "#d5cab6";
-        ctx.fillRect(0, 0, S, hem);
-        ctx.fillRect(0, S - hem, S, hem);
-        ctx.fillRect(0, hem, hem, S - hem * 2);
-        ctx.fillRect(S - hem, hem, hem, S - hem * 2);
+      // Tonal canary-yellow folded overlock perimeter hem (#e6cd26, 28 px virtual)
+      ctx.fillStyle = "#e6cd26";
+      ctx.fillRect(0, 0, S, hem);
+      ctx.fillRect(0, S - hem, S, hem);
+      ctx.fillRect(0, hem, hem, S - hem * 2);
+      ctx.fillRect(S - hem, hem, hem, S - hem * 2);
 
-        // Preserve herringbone E-glass weave softly through the folded hem tape
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, 0, S, hem);
-        ctx.rect(0, S - hem, S, hem);
-        ctx.rect(0, hem, hem, S - hem * 2);
-        ctx.rect(S - hem, hem, hem, S - hem * 2);
-        ctx.clip();
-        ctx.globalAlpha = 0.46;
-        drawTiled2x2(ctx, colorTileCanvas, S);
-        ctx.restore();
-
-        // 45-degree mitered corner hem fold seams (authentic sewn EN 1869 fire-blanket construction)
-        ctx.strokeStyle = "rgba(84, 68, 48, 0.66)";
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(hem, hem);
-        ctx.moveTo(S, 0);
-        ctx.lineTo(S - hem, hem);
-        ctx.moveTo(0, S);
-        ctx.lineTo(hem, S - hem);
-        ctx.moveTo(S, S);
-        ctx.lineTo(S - hem, S - hem);
-        ctx.stroke();
-
-        // Crisp inner tonal seam shadow + twin-row industrial fiberglass lock-stitch border (outer + inner track)
-        ctx.strokeStyle = "rgba(86, 70, 50, 0.64)";
-        ctx.lineWidth = 2.2;
-        ctx.strokeRect(hem + 1, hem + 1, S - hem * 2 - 2, S - hem * 2 - 2);
-
-        for (const inset of [hem - 7, hem - 15]) {
-          // Needle-puncture shadow under-track
-          ctx.strokeStyle = "rgba(54, 40, 26, 0.70)";
-          ctx.lineWidth = 2.6;
-          ctx.setLineDash([8, 6]);
-          ctx.strokeRect(inset + 0.9, inset + 1.3, S - inset * 2, S - inset * 2);
-          // Raised luminous fiberglass lock-stitch thread dashes
-          ctx.strokeStyle = "rgba(255, 252, 244, 0.97)";
-          ctx.lineWidth = 2.0;
-          ctx.strokeRect(inset, inset, S - inset * 2, S - inset * 2);
-        }
-        ctx.setLineDash([]);
-
-        state.colorStep = 1;
-        if (nowMs() >= sliceDeadlineMs) return false;
-      }
-
-      if (!state.colorTarget) return true;
-      const { ctx } = state.colorTarget;
-
-      // Crisp high-contrast sewn cotton-twill tag ("PYRO · 14×14″ EN 1869") on front skirt face
-      ctx.save();
-      ctx.translate(badgeCx, badgeCy);
-      ctx.rotate(badgeRot);
-      const bx = -badgeW / 2;
-      const by = -badgeH / 2;
-
-      // Tactile drop-lip contact shadow + perimeter crease onto E-glass twill weave
-      ctx.fillStyle = "rgba(26, 18, 10, 0.58)";
-      ctx.fillRect(bx + 3.0, by + 4.2, badgeW, badgeH);
-      ctx.strokeStyle = "rgba(42, 30, 18, 0.45)";
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(bx - 0.8, by - 0.8, badgeW + 1.6, badgeH + 1.6);
-
-      // Folded cotton-twill outer stitched welt (#ede4d2) framing pure-ivory label face (#fffdf7)
-      ctx.fillStyle = "#ede4d2";
-      ctx.fillRect(bx, by, badgeW, badgeH);
-      ctx.fillStyle = "#fffdf7";
-      ctx.fillRect(bx + 7, by + 7, badgeW - 14, badgeH - 14);
-
-      // Crisp top-left highlight & bottom-right bevel edge so stitched tag sits proud of fiberglass cloth
-      ctx.strokeStyle = "rgba(255, 254, 250, 0.94)";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(bx + 1, by + badgeH - 1);
-      ctx.lineTo(bx + 1, by + 1);
-      ctx.lineTo(bx + badgeW - 1, by + 1);
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(74, 56, 36, 0.56)";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(bx + badgeW - 1, by + 1);
-      ctx.lineTo(bx + badgeW - 1, by + badgeH - 1);
-      ctx.lineTo(bx + 1, by + badgeH - 1);
-      ctx.stroke();
-
-      // Band-limited soft diagonal cotton-twill rib texture + subtle backing weave (applied under ink so text stays tack-sharp)
+      // Preserve woven yellow thread grain softly through the folded overlock hem tape
       ctx.save();
       ctx.beginPath();
-      ctx.rect(bx, by, badgeW, badgeH);
+      ctx.rect(0, 0, S, hem);
+      ctx.rect(0, S - hem, S, hem);
+      ctx.rect(0, hem, hem, S - hem * 2);
+      ctx.rect(S - hem, hem, hem, S - hem * 2);
       ctx.clip();
-      ctx.strokeStyle = "rgba(132, 114, 90, 0.075)";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (let d = -badgeH; d < badgeW + badgeH; d += 10) {
-        ctx.moveTo(bx + d, by);
-        ctx.lineTo(bx + d - badgeH, by + badgeH);
-      }
-      ctx.stroke();
-      if (colorS >= 512) {
-        ctx.globalCompositeOperation = "multiply";
-        ctx.globalAlpha = 0.025;
-        ctx.translate(-badgeCx, -badgeCy);
-        drawTiled2x2(ctx, colorTileCanvas, S);
-      }
+      ctx.globalAlpha = 0.54;
+      drawTiled2x2(ctx, colorTileCanvas, S);
       ctx.restore();
 
-      // High-contrast industrial oxblood lock-stitch running dashes + recessed needle punctures on folded welt
-      ctx.lineCap = "round";
-      ctx.setLineDash([9, 6]);
-      ctx.strokeStyle = "rgba(36, 18, 12, 0.72)";
-      ctx.lineWidth = 2.6;
-      ctx.strokeRect(bx + 5.3, by + 5.6, badgeW - 9, badgeH - 9);
-      ctx.strokeStyle = "#5c101d";
-      ctx.lineWidth = 2.0;
-      ctx.strokeRect(bx + 4.5, by + 4.5, badgeW - 9, badgeH - 9);
-      ctx.strokeStyle = "rgba(255, 240, 234, 0.36)";
-      ctx.lineWidth = 0.8;
-      ctx.strokeRect(bx + 4.2, by + 4.1, badgeW - 9, badgeH - 9);
-      ctx.setLineDash([]);
-      ctx.lineCap = "butt";
-
-      // Bold #240208 deep-garnet jacquard double border framed cleanly inside lock-stitch margin
-      ctx.strokeStyle = "#240208";
-      ctx.lineWidth = 4.2;
-      ctx.strokeRect(bx + 11, by + 11, badgeW - 22, badgeH - 22);
-      ctx.strokeStyle = "rgba(36, 2, 8, 0.68)";
-      ctx.lineWidth = 2.0;
-      ctx.strokeRect(bx + 17.5, by + 17.5, badgeW - 35, badgeH - 35);
-
-      // Flame-shield emblem centered cleanly in upper band of patch with crisp flanking rules
-      const ecy = by + 38;
-      ctx.strokeStyle = "rgba(36, 2, 8, 0.56)";
+      // Subtle 45-degree mitered corner hem fold creases
+      ctx.strokeStyle = "rgba(148, 122, 14, 0.44)";
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(bx + 32, ecy);
-      ctx.lineTo(-25, ecy);
-      ctx.moveTo(25, ecy);
-      ctx.lineTo(bx + badgeW - 32, ecy);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(hem, hem);
+      ctx.moveTo(S, 0);
+      ctx.lineTo(S - hem, hem);
+      ctx.moveTo(0, S);
+      ctx.lineTo(hem, S - hem);
+      ctx.moveTo(S, S);
+      ctx.lineTo(S - hem, S - hem);
       ctx.stroke();
 
-      ctx.save();
-      ctx.strokeStyle = "#240208";
-      ctx.fillStyle = "#9b1426";
+      // Subtle inner tonal seam shadow + twin-row canary overlock stitched perimeter
+      ctx.strokeStyle = "rgba(144, 118, 14, 0.46)";
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(hem + 1, hem + 1, S - hem * 2 - 2, S - hem * 2 - 2);
+
+      // Fine serged edge whip-stitch accents along outer border
+      ctx.strokeStyle = "rgba(255, 244, 118, 0.72)";
       ctx.lineWidth = 3.2;
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(0, ecy - 14.5);
-      ctx.lineTo(13.5, ecy - 9.0);
-      ctx.lineTo(11.8, ecy + 3.6);
-      ctx.quadraticCurveTo(6.6, ecy + 11.8, 0, ecy + 15.2);
-      ctx.quadraticCurveTo(-6.6, ecy + 11.8, -11.8, ecy + 3.6);
-      ctx.lineTo(-13.5, ecy - 9.0);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, ecy - 8.0);
-      ctx.bezierCurveTo(5.6, ecy - 1.2, 5.8, ecy + 5.0, 0, ecy + 8.2);
-      ctx.bezierCurveTo(-5.8, ecy + 5.0, -5.6, ecy - 1.2, 0, ecy - 8.0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = "#fffdf7";
-      ctx.beginPath();
-      ctx.moveTo(0, ecy - 2.0);
-      ctx.bezierCurveTo(2.2, ecy + 1.0, 2.2, ecy + 4.6, 0, ecy + 5.9);
-      ctx.bezierCurveTo(-2.2, ecy + 4.6, -2.2, ecy + 1.0, 0, ecy - 2.0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      ctx.setLineDash([5, 7]);
+      ctx.strokeRect(4, 4, S - 8, S - 8);
 
-      // Razor-sharp un-squished "PYRO · 14×14″ EN 1869" typography (>18:1 contrast, open counters across all mip levels)
-      ctx.fillStyle = "#240208";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = '800 29px "Archivo", "Segoe UI", system-ui, sans-serif';
-      ctx.fillText("PYRO · 14×14″ EN 1869", 0, by + 83, badgeW - 38);
-      ctx.restore();
+      for (const inset of [hem - 8, hem - 16]) {
+        ctx.strokeStyle = "rgba(132, 108, 12, 0.48)";
+        ctx.lineWidth = 3.0;
+        ctx.setLineDash([10, 7]);
+        ctx.strokeRect(inset + 1.0, inset + 1.4, S - inset * 2, S - inset * 2);
+        ctx.strokeStyle = "rgba(255, 245, 122, 0.92)";
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(inset, inset, S - inset * 2, S - inset * 2);
+      }
+      ctx.setLineDash([]);
 
       const finishedCanvas = state.colorTarget.canvas;
       state.colorTarget = null;
@@ -4960,7 +4860,7 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
     "secondary",
   );
 
-  // Stage 5 (priority 10.4): Resumable ROUGHNESS (linear) composite + twin-row hem stitch + twill patch
+  // Stage 5 (priority 10.4): Resumable ROUGHNESS (linear) composite + subtle overlock hem stitch
   enqueueEntryJob(
     entry,
     `${cacheKey}:rough`,
@@ -4979,34 +4879,20 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
       const { ctx } = roughTarget;
       drawTiled2x2(ctx, state.roughTile.canvas, S);
 
-      ctx.fillStyle = "rgba(220,220,220,0.18)";
+      // Slightly higher-matte folded overlock border tape
+      ctx.fillStyle = "rgba(238,238,238,0.14)";
       ctx.fillRect(0, 0, S, hem);
       ctx.fillRect(0, S - hem, S, hem);
       ctx.fillRect(0, hem, hem, S - hem * 2);
       ctx.fillRect(S - hem, hem, hem, S - hem * 2);
 
-      // Silky twin-row spun-glass hem border stitching (0.64 roughness vs 0.94 hem tape, dash-synced with albedo/normal)
-      ctx.strokeStyle = gray(0.64);
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([8, 6]);
-      ctx.strokeRect(hem - 7, hem - 7, S - (hem - 7) * 2, S - (hem - 7) * 2);
-      ctx.strokeRect(hem - 15, hem - 15, S - (hem - 15) * 2, S - (hem - 15) * 2);
+      // Subtle spun-thread sheen on perimeter overlock stitching (0.76 roughness, dash-synced with albedo/normal)
+      ctx.strokeStyle = gray(0.76);
+      ctx.lineWidth = 2.8;
+      ctx.setLineDash([10, 7]);
+      ctx.strokeRect(hem - 8, hem - 8, S - (hem - 8) * 2, S - (hem - 8) * 2);
+      ctx.strokeRect(hem - 16, hem - 16, S - (hem - 16) * 2, S - (hem - 16) * 2);
       ctx.setLineDash([]);
-
-      // Matte woven cotton-twill patch roughness (0.95) + silkier lock-stitch thread (0.66, dash-synced with albedo/normal)
-      ctx.save();
-      ctx.translate(badgeCx, badgeCy);
-      ctx.rotate(badgeRot);
-      const bx = -badgeW / 2;
-      const by = -badgeH / 2;
-      ctx.fillStyle = gray(0.95);
-      ctx.fillRect(bx, by, badgeW, badgeH);
-      ctx.strokeStyle = gray(0.66);
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([9, 6]);
-      ctx.strokeRect(bx + 4.5, by + 4.5, badgeW - 9, badgeH - 9);
-      ctx.setLineDash([]);
-      ctx.restore();
 
       releaseScratchTile(state.roughTile);
       state.roughTile = null;
@@ -5016,7 +4902,7 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
     "secondary",
   );
 
-  // Stage 6 (priority 10.5): Resumable NORMAL (linear) composite + mitered hem bevel + twin-row stitch micro-relief + stitched patch
+  // Stage 6 (priority 10.5): Resumable NORMAL (linear) composite + mitered hem bevel + subtle overlock stitch relief
   enqueueEntryJob(
     entry,
     `${cacheKey}:norm`,
@@ -5033,89 +4919,50 @@ function ensureDrapedBlanketEntry(tier: TextureTier): DeferredBundleEntry {
         if (nowMs() >= sliceDeadlineMs) return false;
       }
 
-      if (state.normStep === 0) {
-        const normTarget = makeScaledCanvas(auxS, S);
-        state.normTarget = normTarget;
-        entry.scratchCanvases.add(normTarget.canvas);
-        resetScaledCtx(normTarget.ctx, normTarget.scale);
-        const { ctx } = normTarget;
-        drawTiled2x2(ctx, state.normTile.canvas, S);
+      const normTarget = makeScaledCanvas(auxS, S);
+      state.normTarget = normTarget;
+      entry.scratchCanvases.add(normTarget.canvas);
+      resetScaledCtx(normTarget.ctx, normTarget.scale);
+      const { ctx } = normTarget;
+      drawTiled2x2(ctx, state.normTile.canvas, S);
 
-        // Folded overlock hem lip bevel around 24 px perimeter
-        ctx.fillStyle = "rgb(128,84,244)";
-        ctx.fillRect(hem, hem - 3, S - hem * 2, 6);
-        ctx.fillStyle = "rgb(128,172,244)";
-        ctx.fillRect(hem, S - hem - 3, S - hem * 2, 6);
-        ctx.fillStyle = "rgb(172,128,244)";
-        ctx.fillRect(hem - 3, hem, 6, S - hem * 2);
-        ctx.fillStyle = "rgb(84,128,244)";
-        ctx.fillRect(S - hem - 3, hem, 6, S - hem * 2);
+      // Folded overlock hem lip bevel around perimeter
+      ctx.fillStyle = "rgb(128,88,244)";
+      ctx.fillRect(hem, hem - 3, S - hem * 2, 6);
+      ctx.fillStyle = "rgb(128,168,244)";
+      ctx.fillRect(hem, S - hem - 3, S - hem * 2, 6);
+      ctx.fillStyle = "rgb(168,128,244)";
+      ctx.fillRect(hem - 3, hem, 6, S - hem * 2);
+      ctx.fillStyle = "rgb(88,128,244)";
+      ctx.fillRect(S - hem - 3, hem, 6, S - hem * 2);
 
-        // 45-degree mitered corner hem crease normal relief
-        ctx.lineWidth = 2.6;
-        ctx.strokeStyle = "rgb(102,154,246)";
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(hem, hem);
-        ctx.moveTo(S, S);
-        ctx.lineTo(S - hem, S - hem);
-        ctx.stroke();
-        ctx.strokeStyle = "rgb(154,102,246)";
-        ctx.beginPath();
-        ctx.moveTo(S, 0);
-        ctx.lineTo(S - hem, hem);
-        ctx.moveTo(0, S);
-        ctx.lineTo(hem, S - hem);
-        ctx.stroke();
-
-        // Twin-row industrial overlock stitch bead micro-relief + recessed needle dimples along all 4 hem borders
-        ctx.setLineDash([8, 6]);
-        for (const inset of [hem - 7, hem - 15]) {
-          ctx.lineWidth = 2.8;
-          ctx.strokeStyle = "rgb(80,176,244)";
-          ctx.strokeRect(inset - 0.9, inset - 0.9, S - (inset - 0.9) * 2, S - (inset - 0.9) * 2);
-          ctx.strokeStyle = "rgb(176,80,244)";
-          ctx.strokeRect(inset + 0.9, inset + 0.9, S - (inset + 0.9) * 2, S - (inset + 0.9) * 2);
-        }
-        ctx.setLineDash([]);
-
-        state.normStep = 1;
-        if (nowMs() >= sliceDeadlineMs) return false;
-      }
-
-      if (!state.normTarget) {
-        state = null;
-        return true;
-      }
-      const { ctx } = state.normTarget;
-
-      // Crisp sewn cotton-twill patch surface normal with band-limited diagonal weave, raised perimeter bevel & lock-stitch bump dashes
-      ctx.save();
-      ctx.translate(badgeCx, badgeCy);
-      ctx.rotate(badgeRot);
-      const bx = -badgeW / 2;
-      const by = -badgeH / 2;
-      ctx.fillStyle = "rgba(128,128,255,0.90)";
-      ctx.fillRect(bx, by, badgeW, badgeH);
-      ctx.save();
+      // 45-degree mitered corner hem crease normal relief
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = "rgb(104,152,246)";
       ctx.beginPath();
-      ctx.rect(bx, by, badgeW, badgeH);
-      ctx.clip();
-      ctx.strokeStyle = "rgba(154,104,249,0.32)";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (let d = -badgeH; d < badgeW + badgeH; d += 10) {
-        ctx.moveTo(bx + d, by);
-        ctx.lineTo(bx + d - badgeH, by + badgeH);
-      }
+      ctx.moveTo(0, 0);
+      ctx.lineTo(hem, hem);
+      ctx.moveTo(S, S);
+      ctx.lineTo(S - hem, S - hem);
       ctx.stroke();
-      ctx.restore();
-      drawBevelRectNormal(ctx, bx, by, badgeW, badgeH, 46, 4.2);
-      ctx.setLineDash([9, 6]);
-      drawBevelRectNormal(ctx, bx + 4.5, by + 4.5, badgeW - 9, badgeH - 9, 36, 2.8);
+      ctx.strokeStyle = "rgb(152,104,246)";
+      ctx.beginPath();
+      ctx.moveTo(S, 0);
+      ctx.lineTo(S - hem, hem);
+      ctx.moveTo(0, S);
+      ctx.lineTo(hem, S - hem);
+      ctx.stroke();
+
+      // Twin-row overlock stitch micro-relief along perimeter
+      ctx.setLineDash([10, 7]);
+      for (const inset of [hem - 8, hem - 16]) {
+        ctx.lineWidth = 3.0;
+        ctx.strokeStyle = "rgb(84,172,244)";
+        ctx.strokeRect(inset - 1.0, inset - 1.0, S - (inset - 1.0) * 2, S - (inset - 1.0) * 2);
+        ctx.strokeStyle = "rgb(172,84,244)";
+        ctx.strokeRect(inset + 1.0, inset + 1.0, S - (inset + 1.0) * 2, S - (inset + 1.0) * 2);
+      }
       ctx.setLineDash([]);
-      drawBevelRectNormal(ctx, bx + 11, by + 11, badgeW - 22, badgeH - 22, 18, 2.2);
-      ctx.restore();
 
       const finishedCanvas = state.normTarget.canvas;
       state.normTarget = null;
@@ -7013,6 +6860,510 @@ function createRubberStippleTextures(
   return wrapRubber(entry);
 }
 
+/** 4e. FDM 3D-Printed Crimson PLA Horizontal Micro-Layer-Line Normal Map (256x256 desktop / 128x128 mobile, tiny boot placeholder + <=3 ms resumable slices) */
+function createPlaLayerNormal(
+  maxAnisotropy: number,
+  tier: TextureTier,
+): THREE.CanvasTexture {
+  const cacheKey = `pla-layer-normal:${tier}`;
+  const cached = canvasCache.get(cacheKey);
+  if (cached) {
+    const tex = registerLiveTexture(
+      cached.liveTextures,
+      finalizeTexture(cached.canvas, false, true, maxAnisotropy),
+    );
+    tex.repeat.set(2, 5);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // Instant hero-boot tiny 1x1 flat normal placeholder (<0.02 ms, shared THREE.Source)
+  const placeholder = makeSolidPlaceholder(1, "#8080ff");
+  const entry: DeferredCanvasEntry = {
+    canvas: placeholder,
+    upgraded: false,
+    disposed: false,
+    liveTextures: new Set(),
+    scratchCanvases: new Set(),
+    cancelJobs: [],
+  };
+  canvasCache.set(cacheKey, entry);
+
+  const S = resolveTierSize(tier, 256, 128);
+  const mask = S - 1;
+  const layerCount = S >= 256 ? 32 : 16; // 8 px/layer -> band-limited horizontal FDM extrusion beads with zero moire
+  let height: Float32Array | null = null;
+  let target: ReturnType<typeof createScratchCanvas> | null = null;
+  let img: ImageData | null = null;
+  let data32: Uint32Array | null = null;
+  let layerAmp: Float32Array | null = null;
+  let layerPhaseA: Float32Array | null = null;
+  let layerPhaseB: Float32Array | null = null;
+  let sin3x: Float32Array | null = null;
+  let cos3x: Float32Array | null = null;
+  let sin7x: Float32Array | null = null;
+  let cos7x: Float32Array | null = null;
+  let heightRow = 0;
+  let normalRow = 0;
+
+  entry.cleanup = () => {
+    releaseScratchF32(height);
+    releaseScratchImageData(img);
+    height = null;
+    target = null;
+    img = null;
+    data32 = null;
+    layerAmp = null;
+    layerPhaseA = null;
+    layerPhaseB = null;
+    sin3x = null;
+    cos3x = null;
+    sin7x = null;
+    cos7x = null;
+  };
+
+  enqueueEntryJob(entry, `${cacheKey}:build`, 1.8, (sliceDeadlineMs) => {
+    if (entry.disposed) {
+      entry.cleanup?.();
+      return true;
+    }
+
+    if (!height) {
+      height = acquireScratchF32(S * S);
+      const rand = createSeededRandom(0x504c4133);
+      layerAmp = new Float32Array(layerCount);
+      layerPhaseA = new Float32Array(layerCount);
+      layerPhaseB = new Float32Array(layerCount);
+      for (let i = 0; i < layerCount; i++) {
+        // Subtle authentic FDM per-layer extrusion flow variance (±12%)
+        layerAmp[i] = 0.88 + rand() * 0.24;
+        layerPhaseA[i] = rand() * Math.PI * 2;
+        layerPhaseB[i] = rand() * Math.PI * 2;
+      }
+      sin3x = new Float32Array(S);
+      cos3x = new Float32Array(S);
+      sin7x = new Float32Array(S);
+      cos7x = new Float32Array(S);
+      for (let x = 0; x < S; x++) {
+        const u = (x / S) * Math.PI * 2;
+        sin3x[x] = Math.sin(u * 3);
+        cos3x[x] = Math.cos(u * 3);
+        sin7x[x] = Math.sin(u * 7);
+        cos7x[x] = Math.cos(u * 7);
+      }
+      if (nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    const lAmp = layerAmp!;
+    const lPhA = layerPhaseA!;
+    const lPhB = layerPhaseB!;
+    const s3 = sin3x!;
+    const c3 = cos3x!;
+    const s7 = sin7x!;
+    const c7 = cos7x!;
+
+    while (heightRow < S) {
+      const bandEnd = Math.min(S, heightRow + 16);
+      for (let y = heightRow; y < bandEnd; y++) {
+        const g = (y / S) * layerCount;
+        const layerIdx = Math.floor(g) % layerCount;
+        const localY = g - Math.floor(g);
+        // Rounded FDM filament cross-section with crisp concave valley between stacked layers
+        const bead = Math.pow(Math.max(0.0, Math.sin(Math.PI * localY)), 0.56);
+        const amp = lAmp[layerIdx];
+        const ca = Math.cos(lPhA[layerIdx]);
+        const sa = Math.sin(lPhA[layerIdx]);
+        const cb = Math.cos(lPhB[layerIdx]);
+        const sb = Math.sin(lPhB[layerIdx]);
+        const rowOff = y * S;
+        for (let x = 0; x < S; x++) {
+          const ripple =
+            (s3[x] * ca + c3[x] * sa) * 0.042 +
+            (s7[x] * cb + c7[x] * sb) * 0.022;
+          height[rowOff + x] = bead * amp + ripple;
+        }
+      }
+      heightRow = bandEnd;
+      if (heightRow < S && nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    if (!target) {
+      target = createScratchCanvas(S, S, { willReadFrequently: true });
+      entry.scratchCanvases.add(target.canvas);
+      img = acquireScratchImageData(target.ctx, S, S);
+      data32 = IS_LITTLE_ENDIAN ? new Uint32Array(img.data.buffer) : null;
+      if (nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    const data = img!.data;
+    const strengthX = 0.24;
+    const strengthY = 2.4;
+    while (normalRow < S) {
+      const bandEnd = Math.min(S, normalRow + 16);
+      for (let y = normalRow; y < bandEnd; y++) {
+        const prevOff = ((y - 1) & mask) * S;
+        const nextOff = ((y + 1) & mask) * S;
+        const rowOff = y * S;
+        for (let x = 0; x < S; x++) {
+          const xPrev = (x - 1) & mask;
+          const xNext = (x + 1) & mask;
+          const dhdx =
+            (height[prevOff + xNext] + 2 * height[rowOff + xNext] + height[nextOff + xNext] -
+              (height[prevOff + xPrev] + 2 * height[rowOff + xPrev] + height[nextOff + xPrev])) *
+            0.125;
+          const dhdy =
+            (height[nextOff + xPrev] + 2 * height[nextOff + x] + height[nextOff + xNext] -
+              (height[prevOff + xPrev] + 2 * height[prevOff + x] + height[prevOff + xNext])) *
+            0.125;
+          writeNormalPixel(data32, data, rowOff + x, -dhdx * strengthX, dhdy * strengthY);
+        }
+      }
+      normalRow = bandEnd;
+      if (normalRow < S && nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    target.ctx.putImageData(img!, 0, 0);
+    const finishedCanvas = target.canvas;
+    target = null;
+    commitCanvasEntryUpgrade(entry, finishedCanvas, true);
+    entry.cleanup?.();
+    return true;
+  });
+
+  const tex = registerLiveTexture(
+    entry.liveTextures,
+    finalizeTexture(placeholder, false, true, maxAnisotropy),
+  );
+  tex.repeat.set(2, 5);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** 4f. Extruded Dark-Anodized Parallel Ribbed Aluminum Heatsink Normal Map for USB-C Hub (256x256 desktop / 128x128 mobile) */
+function createRibbedHeatsinkNormal(
+  maxAnisotropy: number,
+  tier: TextureTier,
+): THREE.CanvasTexture {
+  const cacheKey = `ribbed-heatsink-normal:${tier}`;
+  const cached = canvasCache.get(cacheKey);
+  if (cached) {
+    return registerLiveTexture(
+      cached.liveTextures,
+      finalizeTexture(cached.canvas, false, true, maxAnisotropy),
+    );
+  }
+
+  const placeholder = makeSolidPlaceholder(1, "#8080ff");
+  const entry: DeferredCanvasEntry = {
+    canvas: placeholder,
+    upgraded: false,
+    disposed: false,
+    liveTextures: new Set(),
+    scratchCanvases: new Set(),
+    cancelJobs: [],
+  };
+  canvasCache.set(cacheKey, entry);
+
+  const S = resolveTierSize(tier, 256, 128);
+  const mask = S - 1;
+  const ribCount = S >= 256 ? 16 : 8; // 16 px/rib -> crisp beveled heatsink flutes with zero aliasing
+  let height: Float32Array | null = null;
+  let target: ReturnType<typeof createScratchCanvas> | null = null;
+  let img: ImageData | null = null;
+  let data32: Uint32Array | null = null;
+  let ribProfile: Float32Array | null = null;
+  let heightRow = 0;
+  let normalRow = 0;
+
+  entry.cleanup = () => {
+    releaseScratchF32(height);
+    releaseScratchImageData(img);
+    height = null;
+    target = null;
+    img = null;
+    data32 = null;
+    ribProfile = null;
+  };
+
+  enqueueEntryJob(entry, `${cacheKey}:build`, 1.9, (sliceDeadlineMs) => {
+    if (entry.disposed) {
+      entry.cleanup?.();
+      return true;
+    }
+
+    if (!height) {
+      height = acquireScratchF32(S * S);
+      ribProfile = new Float32Array(S);
+      for (let x = 0; x < S; x++) {
+        const g = (x / S) * ribCount;
+        const u = g - Math.floor(g);
+        let h: number;
+        if (u < 0.14 || u >= 0.86) {
+          h = 0.0;
+        } else if (u < 0.28) {
+          const k = (u - 0.14) / 0.14;
+          h = k * k * (3 - 2 * k);
+        } else if (u <= 0.72) {
+          h = 1.0;
+        } else {
+          const k = (0.86 - u) / 0.14;
+          h = k * k * (3 - 2 * k);
+        }
+        ribProfile[x] = h;
+      }
+      if (nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    const rProf = ribProfile!;
+    const noise = getSharedNoiseTable(S * 2);
+    const nMask = noise.length - 1;
+    while (heightRow < S) {
+      const bandEnd = Math.min(S, heightRow + 16);
+      for (let y = heightRow; y < bandEnd; y++) {
+        const rowOff = y * S;
+        const grainY = noise[(y + 131) & nMask] * 0.025;
+        for (let x = 0; x < S; x++) {
+          height[rowOff + x] = rProf[x] + grainY;
+        }
+      }
+      heightRow = bandEnd;
+      if (heightRow < S && nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    if (!target) {
+      target = createScratchCanvas(S, S, { willReadFrequently: true });
+      entry.scratchCanvases.add(target.canvas);
+      img = acquireScratchImageData(target.ctx, S, S);
+      data32 = IS_LITTLE_ENDIAN ? new Uint32Array(img.data.buffer) : null;
+      if (nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    const data = img!.data;
+    const strengthX = 4.6;
+    const strengthY = 0.16;
+    while (normalRow < S) {
+      const bandEnd = Math.min(S, normalRow + 16);
+      for (let y = normalRow; y < bandEnd; y++) {
+        const prevOff = ((y - 1) & mask) * S;
+        const nextOff = ((y + 1) & mask) * S;
+        const rowOff = y * S;
+        for (let x = 0; x < S; x++) {
+          const xPrev = (x - 1) & mask;
+          const xNext = (x + 1) & mask;
+          const dhdx =
+            (height[prevOff + xNext] + 2 * height[rowOff + xNext] + height[nextOff + xNext] -
+              (height[prevOff + xPrev] + 2 * height[rowOff + xPrev] + height[nextOff + xPrev])) *
+            0.125;
+          const dhdy =
+            (height[nextOff + xPrev] + 2 * height[nextOff + x] + height[nextOff + xNext] -
+              (height[prevOff + xPrev] + 2 * height[prevOff + x] + height[prevOff + xNext])) *
+            0.125;
+          writeNormalPixel(data32, data, rowOff + x, -dhdx * strengthX, dhdy * strengthY);
+        }
+      }
+      normalRow = bandEnd;
+      if (normalRow < S && nowMs() >= sliceDeadlineMs) return false;
+    }
+
+    target.ctx.putImageData(img!, 0, 0);
+    const finishedCanvas = target.canvas;
+    target = null;
+    commitCanvasEntryUpgrade(entry, finishedCanvas, true);
+    entry.cleanup?.();
+    return true;
+  });
+
+  return registerLiveTexture(
+    entry.liveTextures,
+    finalizeTexture(placeholder, false, true, maxAnisotropy),
+  );
+}
+
+/** 4g. Visible Beige Polycarbonate USB-C Power Bank Map with Translucent-Grey Upper Half & FCC/CE Markings (256x256 desktop / 128x128 mobile) */
+function createPowerBankMap(
+  maxAnisotropy: number,
+  tier: TextureTier,
+): THREE.CanvasTexture {
+  const cacheKey = `power-bank-map:${tier}`;
+  const cached = canvasCache.get(cacheKey);
+  if (cached) {
+    return registerLiveTexture(
+      cached.liveTextures,
+      finalizeTexture(cached.canvas, true, false, maxAnisotropy),
+    );
+  }
+
+  const S = 256;
+  const actualS = resolveTierSize(tier, 256, 128);
+  // Instant hero-boot tiny 1x1 warm alabaster/beige polycarbonate placeholder
+  const placeholder = makeSolidPlaceholder(1, "#DDD0BC");
+  const entry: DeferredCanvasEntry = {
+    canvas: placeholder,
+    upgraded: false,
+    disposed: false,
+    liveTextures: new Set(),
+    scratchCanvases: new Set(),
+    cancelJobs: [],
+  };
+  canvasCache.set(cacheKey, entry);
+
+  let target: ReturnType<typeof makeScaledCanvas> | null = null;
+  entry.cleanup = () => {
+    target = null;
+  };
+
+  enqueueEntryJob(entry, cacheKey, 1.4, () => {
+    if (entry.disposed || entry.upgraded) {
+      target = null;
+      return true;
+    }
+
+    target = makeScaledCanvas(actualS, S);
+    entry.scratchCanvases.add(target.canvas);
+    resetScaledCtx(target.ctx, target.scale);
+    const { ctx } = target;
+
+    // 1. Warm alabaster/beige polycarbonate shell base (#DDD0BC) with gentle pillowed bevel shading
+    const bodyGrad = ctx.createLinearGradient(0, 0, S, 0);
+    bodyGrad.addColorStop(0, "#cbbca6");
+    bodyGrad.addColorStop(0.14, "#ddd0bc");
+    bodyGrad.addColorStop(0.5, "#e6dac8");
+    bodyGrad.addColorStop(0.86, "#ddd0bc");
+    bodyGrad.addColorStop(1, "#c8b9a2");
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(0, 0, S, S);
+
+    // Subtle vertical tonal falloff on lower beige half
+    const lowerShade = ctx.createLinearGradient(0, S * 0.5, 0, S);
+    lowerShade.addColorStop(0, "rgba(255, 250, 240, 0.08)");
+    lowerShade.addColorStop(0.85, "rgba(182, 164, 140, 0.06)");
+    lowerShade.addColorStop(1, "rgba(146, 128, 106, 0.16)");
+    ctx.fillStyle = lowerShade;
+    ctx.fillRect(0, S * 0.5, S, S * 0.5);
+
+    // 2. Subtle frosted translucent-grey upper half housing internal PCB/cell shadow (matches frame_06.jpg)
+    const winX = 10;
+    const winY = 10;
+    const winW = S - 20;
+    const winH = 118;
+    ctx.save();
+    traceRoundedRectPath(ctx, winX, winY, winW, winH, 16);
+    const frostGrad = ctx.createLinearGradient(0, winY, 0, winY + winH);
+    frostGrad.addColorStop(0, "rgba(164, 158, 150, 0.72)");
+    frostGrad.addColorStop(0.28, "rgba(142, 136, 130, 0.84)");
+    frostGrad.addColorStop(0.76, "rgba(134, 129, 123, 0.86)");
+    frostGrad.addColorStop(1, "rgba(162, 154, 142, 0.45)");
+    ctx.fillStyle = frostGrad;
+    ctx.fill();
+
+    // Soft recessed internal cell silhouette behind frosted polycarbonate
+    ctx.clip();
+    const innerCellGrad = ctx.createLinearGradient(winX, winY, winX + winW, winY + winH);
+    innerCellGrad.addColorStop(0, "rgba(92, 88, 84, 0.24)");
+    innerCellGrad.addColorStop(0.5, "rgba(116, 112, 106, 0.10)");
+    innerCellGrad.addColorStop(1, "rgba(78, 74, 70, 0.28)");
+    ctx.fillStyle = innerCellGrad;
+    ctx.fillRect(winX + 8, winY + 14, winW - 16, winH - 22);
+
+    // Subtle frosted transition diffuser line separating translucent upper half & opaque beige lower body
+    const seamGrad = ctx.createLinearGradient(0, winY + winH - 14, 0, winY + winH + 4);
+    seamGrad.addColorStop(0, "rgba(96, 90, 82, 0.22)");
+    seamGrad.addColorStop(0.55, "rgba(221, 208, 188, 0.55)");
+    seamGrad.addColorStop(1, "rgba(221, 208, 188, 0.0)");
+    ctx.fillStyle = seamGrad;
+    ctx.fillRect(winX, winY + winH - 14, winW, 18);
+    ctx.restore();
+
+    // 3. Crisp terracotta / burnt-orange printed FCC / UKCA / CE regulatory icons (frame_06.jpg)
+    const ink = "rgba(184, 92, 56, 0.88)";
+    const inkSoft = "rgba(176, 92, 58, 0.62)";
+    ctx.fillStyle = ink;
+    ctx.strokeStyle = ink;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+
+    // FC (FCC) mark
+    ctx.font = '800 18px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText("FC", 24, 34);
+
+    // UK CA stacked compliance mark
+    ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText("UK", 54, 29);
+    ctx.fillText("CA", 54, 38);
+
+    // CE mark
+    ctx.font = '700 15px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText("CE", 74, 34);
+
+    // Tiny safety caution triangle + crossed WEEE bin + RoHS dot
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(106, 26);
+    ctx.lineTo(114, 40);
+    ctx.lineTo(98, 40);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.strokeRect(122, 28, 9, 11);
+    ctx.beginPath();
+    ctx.moveTo(120, 27);
+    ctx.lineTo(133, 40);
+    ctx.moveTo(133, 27);
+    ctx.lineTo(120, 40);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(146, 34, 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle burnt-orange horizontal accent pill bar beneath regulatory row (visible in frame_06.jpg)
+    ctx.fillStyle = "rgba(190, 96, 58, 0.84)";
+    traceRoundedRectPath(ctx, 24, 48, 86, 5.5, 2.5);
+    ctx.fill();
+
+    // Tiny capacity/model label to the right of pill bar
+    ctx.fillStyle = inkSoft;
+    ctx.font = '600 7.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText("USB-C PD · 20W", 118, 51);
+
+    // 4. Fine horizontal regulatory specification micro-text lines across the frosted panel
+    const specLines = [
+      "MODEL: PB-10K-PD   Li-Polymer 3.85V / 38.5Wh",
+      "USB-C IN: 5V=3A, 9V=2A  OUT: 5V=3A, 9V=2.22A",
+      "USB-A OUT: 5V=3A, 9V=2A, 12V=1.5A  MAX 20W",
+      "TOTAL OUTPUT: 5V=3A MAX   EFFICIENCY LEVEL VI",
+      "CAUTION: DO NOT EXPOSE TO HEAT > 60°C OR CRUSH",
+      "DESIGNED FOR PORTABLE COMPUTING · MADE IN CHINA",
+    ];
+    ctx.font = '500 6.5px "Segoe UI", system-ui, sans-serif';
+    for (let i = 0; i < specLines.length; i++) {
+      ctx.fillStyle = i % 2 === 0 ? "rgba(86, 78, 72, 0.62)" : "rgba(154, 86, 58, 0.50)";
+      ctx.fillText(specLines[i], 24, 65 + i * 9.2, winW - 28);
+    }
+
+    // 5. Subtle molded polycarbonate outer edge highlight & seam shadow
+    ctx.strokeStyle = "rgba(255, 250, 240, 0.34)";
+    ctx.lineWidth = 2;
+    traceRoundedRectPath(ctx, 5, 5, S - 10, S - 10, 18);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(128, 114, 96, 0.24)";
+    ctx.lineWidth = 1.5;
+    traceRoundedRectPath(ctx, 2, 2, S - 4, S - 4, 20);
+    ctx.stroke();
+
+    const finishedCanvas = target.canvas;
+    target = null;
+    commitCanvasEntryUpgrade(entry, finishedCanvas, true);
+    return true;
+  });
+
+  return registerLiveTexture(
+    entry.liveTextures,
+    finalizeTexture(placeholder, true, false, maxAnisotropy),
+  );
+}
+
 /** 5a. Laser-Etched Aerospace Technical Markings for Acrylic Upper & Lower Decks (1024x1024 desktop / 256x256 mobile, tiny boot placeholder + deferred crisp vector etch) */
 export function createAcrylicDeckEtchTexture(
   isUpper: boolean,
@@ -7799,6 +8150,9 @@ export function createPBRTextures(maxAnisotropy = 16): PBRTextureSet {
   let knurledNormal: THREE.CanvasTexture | null = null;
   let acrylicSatinNormal: THREE.CanvasTexture | null = null;
   let rubberStipple: ReturnType<typeof createRubberStippleTextures> | null = null;
+  let plaLayerNormal: THREE.CanvasTexture | null = null;
+  let powerBankMap: THREE.CanvasTexture | null = null;
+  let ribbedHeatsinkNormal: THREE.CanvasTexture | null = null;
 
   const getArduino = () => {
     if (!arduino) {
@@ -7940,6 +8294,27 @@ export function createPBRTextures(maxAnisotropy = 16): PBRTextureSet {
     get rubberStippleRoughness() {
       return getRubberStipple().rubberStippleRoughness;
     },
+    get plaLayerNormal() {
+      if (!plaLayerNormal) {
+        plaLayerNormal = createPlaLayerNormal(anisotropy, tier);
+        created.push(plaLayerNormal);
+      }
+      return plaLayerNormal;
+    },
+    get powerBankMap() {
+      if (!powerBankMap) {
+        powerBankMap = createPowerBankMap(anisotropy, tier);
+        created.push(powerBankMap);
+      }
+      return powerBankMap;
+    },
+    get ribbedHeatsinkNormal() {
+      if (!ribbedHeatsinkNormal) {
+        ribbedHeatsinkNormal = createRibbedHeatsinkNormal(anisotropy, tier);
+        created.push(ribbedHeatsinkNormal);
+      }
+      return ribbedHeatsinkNormal;
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -7956,6 +8331,9 @@ export function createPBRTextures(maxAnisotropy = 16): PBRTextureSet {
       knurledNormal = null;
       acrylicSatinNormal = null;
       rubberStipple = null;
+      plaLayerNormal = null;
+      powerBankMap = null;
+      ribbedHeatsinkNormal = null;
       // Release every unreferenced cached canvas, scratch buffer, typed-array pipeline state, and pending job
       pruneUnreferencedCacheEntries();
     },

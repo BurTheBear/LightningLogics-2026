@@ -9,6 +9,15 @@ import { answerActions, answerSources } from "../src/lib/pyro-actions.ts";
 import { briefing, afterFire, robotEvent } from "../src/lib/pyro-proactive.ts";
 import { noteToRemember, ASKS_WHAT_YOU_REMEMBER, ASKS_TO_FORGET } from "../src/lib/pyro-memory.ts";
 import { rankedVoices } from "../src/lib/pyro-voice.ts";
+import {
+  DEFAULT_FIRE_THRESHOLD_PCT,
+  DEFAULT_TARGET_STANDOFF_CM,
+  LAN_UNOQ_URL,
+  PUBLIC_UNOQ_TUNNEL_URL,
+  buildLiveFireReply,
+  formatUnoQContext,
+  formatUnoQNavAction,
+} from "../src/lib/uno-q-live.ts";
 
 let n = 0;
 const check = (name, fn) => {
@@ -33,7 +42,61 @@ check("training quiz is complete in both languages", () => {
     assert.ok(q.answer >= 0 && q.answer < q.options.en.length);
     assert.ok(q.why.en && q.why.es);
   }
+  const fireQ = QUIZ.find((q) => /20%/.test(q.q.en));
+  assert.ok(fireQ && /0\.25 ft \(7\.62 cm\)/.test(fireQ.why.en), "quiz must state 20% threshold and 0.25 ft (7.62 cm) camera-to-fire stop");
   assert.match(scoreLine("en", QUIZ.length, QUIZ.length), /Perfect/);
+});
+check("UNO Q live telemetry defaults & formatting (20% threshold, 0.25 ft / 7.62 cm stop)", () => {
+  assert.equal(DEFAULT_FIRE_THRESHOLD_PCT, 20);
+  assert.equal(DEFAULT_TARGET_STANDOFF_CM, 7.62);
+  assert.equal(PUBLIC_UNOQ_TUNNEL_URL, "https://beer-ave-resistant-combines.trycloudflare.com");
+  assert.equal(LAN_UNOQ_URL, "http://10.0.0.24:7000");
+  assert.equal(formatUnoQNavAction("TURN_LEFT"), "TURN LEFT");
+  assert.equal(formatUnoQNavAction("TURN_RIGHT"), "TURN RIGHT");
+  assert.equal(formatUnoQNavAction("MOVE_FORWARD"), "MOVE FORWARD");
+  assert.equal(formatUnoQNavAction("FIRE_STANDOFF_HOLD"), "STOPPED 0.25 FT");
+  const sampleSnap = {
+    board: "Qualcomm Arduino UNO Q",
+    camera_source: "/dev/video0",
+    frame_count: 42,
+    fps: 28.4,
+    battery: { measured: true, percent: 84, voltage_v: 7.92, source: "STM32 A1", status: "ok", low_battery: false, note: "" },
+    inference_ms: { fire: 18, obstacle: 22 },
+    fire_model: { name: "PyroBot-Fire-Spotter-YOLO26n.onnx", backend: "onnxruntime", imgsz: 320, classes: { "0": "dangerous_fire" } },
+    obstacle_model: null,
+    available_models: [],
+    config: { conf_threshold: 0.2, deploy_threshold: 0.5, zone: "Grill", motors_armed: true },
+    safety: { manual_stop: false, stm32_bridge_connected: true, stm32_last_error: null },
+    fire_detections: [{ class_id: 0, label: "dangerous_fire", confidence: 0.62, bbox_xyxy: [100, 100, 200, 200], center_xy: [150, 150], area_ratio: 0.05, distance_cm: 24.4, distance_ft: 0.8 }],
+    obstacle_detections: [],
+    navigation: {
+      action: "TURN_LEFT",
+      arrow: "↖",
+      direction_text: "STEER LEFT 12° toward fire (~0.80 ft / 24 cm → stop at 0.25 ft)",
+      motor_left_pct: 12,
+      motor_right_pct: 78,
+      bearing_deg: -12,
+      standoff_cm: 24.4,
+      target_standoff_cm: 7.62,
+      ultrasonic_cm: 25,
+      person_clear: true,
+      obstacle_blocking: false,
+      ready_to_deploy: false,
+      is_dangerous_fire: true,
+      confidence: 0.62,
+      timestamp: new Date().toISOString(),
+    },
+    timestamp: new Date().toISOString(),
+  };
+  const reply = buildLiveFireReply(sampleSnap, "en", "Is there a fire?");
+  assert.match(reply.paragraphs.join(" "), /20%/);
+  assert.match(reply.paragraphs.join(" "), /0\.25 ft \/ 7\.62 cm/);
+  assert.match(reply.status[0].text, /TURN LEFT/);
+  assert.match(reply.status[0].text, /Ultrasonic 25 cm/);
+  const ctx = formatUnoQContext(sampleSnap);
+  assert.match(ctx, /Fire threshold: 20%/);
+  assert.match(ctx, /target 0\.25 ft \/ 7\.62 cm/);
+  assert.match(ctx, /ultrasonic 25 cm/);
 });
 check("answer buttons fit the question", () => {
   const ids = (q, a = "") => answerActions("en", q, a).map((x) => x.id);

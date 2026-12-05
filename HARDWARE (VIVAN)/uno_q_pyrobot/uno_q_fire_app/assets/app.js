@@ -6,7 +6,7 @@ import { initMotionSystem } from "./js/motion-lenis-gsap.js";
 import { initModelManager } from "./js/model-loader-ui.js";
 import { initMovementController } from "./js/movement-control-ui.js";
 
-const POLL_INTERVAL_MS = 220;
+const POLL_INTERVAL_MS = 120;
 const STREAM_RETRY_MS = 1500;
 
 const $ = (id) => document.getElementById(id);

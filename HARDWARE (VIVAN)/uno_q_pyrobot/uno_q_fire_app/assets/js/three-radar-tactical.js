@@ -12,14 +12,14 @@ const COLOR_SMOKE = 0xa8c6d8;
 const COLOR_CANDLE = 0x3fd68f;
 
 const CM_TO_WORLD = 0.01;
-const DEPLOY_RING_CM = 30.5;
+const DEPLOY_RING_CM = 8.23;
 const PERSON_RING_CM = 55;
 const MID_RING_CM = 100;
 const OUTER_RING_CM = 200;
 
 const CAMERA_HFOV_DEG = 70.42;
 const HALF_FOV_RAD = THREE.MathUtils.degToRad(CAMERA_HFOV_DEG * 0.5);
-const DEADBAND_RAD = HALF_FOV_RAD * 0.32; // matches ±32% straight fire pursuit center band
+const DEADBAND_RAD = HALF_FOV_RAD * 0.14; // matches ±14% straight fire pursuit center band
 
 const PATH_SEGMENTS = 64;
 const CHEVRON_COUNT = 8;
@@ -244,8 +244,8 @@ function createFloorStage() {
         // Person safety zone subtle amber floor wash inside 55 cm when triggered
         float personZone = smoothstep(0.57, 0.52, r) * uPersonAlert * (0.14 + 0.06 * sin(uTime * 6.0));
 
-        // Standoff zone subtle ember floor wash inside 1.0 ft (30.5 cm) when fire active
-        float deployZone = smoothstep(0.335, 0.295, r) * uAlertMix * (0.11 + 0.04 * sin(uTime * 4.5));
+        // Standoff zone subtle ember floor wash inside 0.25 ft (7.62 cm / 0.0762 m) when fire active
+        float deployZone = smoothstep(0.102, 0.072, r) * uAlertMix * (0.11 + 0.04 * sin(uTime * 4.5));
 
         vec3 baseCol = mix(uColorGrid, uColorAlert, uAlertMix * 0.25);
         float gridAlpha = (gridLine * 0.095 + dotMask * 0.14 + innerGlow) * radialFade;
@@ -321,7 +321,7 @@ function createFloorStage() {
   });
   group.add(new THREE.LineSegments(bezelGeom, bezelMat));
 
-  // Alignment center deadband rails (±11.3°) inside 70.42° FOV
+  // Alignment center deadband rails (±4.9°) inside 70.42° FOV
   const deadbandPts = [];
   for (const sign of [-1, 1]) {
     const a = sign * DEADBAND_RAD;
@@ -350,7 +350,7 @@ function createFloorStage() {
 
   // Crisp architectural range labels tucked cleanly outside the FOV rails
   const labelSpecs = [
-    { text: "1 FT · 30.5 CM", r: 0.34, deg: 42, dx: 0.14, align: "left", color: "#fc734d", w: 0.36, h: 0.072 },
+    { text: "0.25 FT · 7.62 CM", r: 0.22, deg: 52, dx: 0.15, align: "left", color: "#fc734d", w: 0.42, h: 0.072 },
     { text: "55 CM", r: 0.58, deg: 39, dx: 0.12, align: "left", color: "#f5b952", w: 0.25, h: 0.072 },
     { text: "100 CM", r: 1.03, deg: 37, dx: 0.13, align: "left", color: "#5bc4f5", w: 0.29, h: 0.08 },
     { text: "200 CM", r: 2.02, deg: 36, dx: 0.14, align: "left", color: "#5bc4f5", w: 0.31, h: 0.084 },
@@ -775,7 +775,7 @@ function createTrajectorySystem() {
   endpointRing.visible = false;
   group.add(endpointRing);
 
-  // 1.0 ft AEGIS-DRAG Standoff Lock Ring (counter-rotating segmented ember brackets + subtle 1.0 ft halo ring)
+  // 0.25 ft (7.62 cm) AEGIS-DRAG Standoff Lock Ring (counter-rotating segmented ember brackets + subtle 0.25 ft halo ring)
   const lockGroup = new THREE.Group();
   lockGroup.visible = false;
 
@@ -783,10 +783,10 @@ function createTrajectorySystem() {
   const lockInner = new THREE.Group();
   for (let k = 0; k < 4; k++) {
     const base = (k * Math.PI) / 2 + 0.14;
-    lockOuter.add(buildArcLine(DEPLOY_RING_CM * CM_TO_WORLD + 0.04, base, base + 0.92, 18, COLOR_EMBER, 0.92, 0.022));
-    lockInner.add(buildArcLine(DEPLOY_RING_CM * CM_TO_WORLD - 0.04, base + 0.25, base + 0.82, 14, COLOR_EMBER_HOT, 0.85, 0.022));
+    lockOuter.add(buildArcLine(DEPLOY_RING_CM * CM_TO_WORLD + 0.032, base, base + 0.92, 18, COLOR_EMBER, 0.92, 0.022));
+    lockInner.add(buildArcLine(Math.max(0.04, DEPLOY_RING_CM * CM_TO_WORLD - 0.025), base + 0.25, base + 0.82, 14, COLOR_EMBER_HOT, 0.85, 0.022));
   }
-  // Subtle full-perimeter 1.0 ft (30.5 cm) passive standoff lock halo ring
+  // Subtle full-perimeter 0.25 ft (7.62 cm) passive standoff lock halo ring
   const standoffHaloRing = buildRingLine(DEPLOY_RING_CM * CM_TO_WORLD, 72, COLOR_EMBER_HOT, 0.58, 0.024, false);
   lockGroup.add(lockOuter, lockInner, standoffHaloRing);
   group.add(lockGroup);
@@ -1085,7 +1085,7 @@ function initCanvas2DFallback(container) {
     const isFire = Boolean(nav.is_dangerous_fire) && nav.standoff_cm != null;
     if (isFire && !safety.manual_stop) {
       const bRad = THREE.MathUtils.degToRad(Number(nav.bearing_deg) || 0);
-      const dist = clamp(Number(nav.standoff_cm) || 80, 18, 210);
+      const dist = clamp(Number(nav.standoff_cm) || 80, 3, 210);
       const fx = cx + Math.sin(bRad) * dist * scale;
       const fy = cy - Math.cos(bRad) * dist * scale;
 
@@ -1370,7 +1370,7 @@ export function initTacticalRadar(container) {
     telemetry.bearingDeg = clamp(Number(nav.bearing_deg) || 0, -45, 45);
     telemetry.standoffCm =
       nav.standoff_cm != null && Number.isFinite(Number(nav.standoff_cm))
-        ? clamp(Number(nav.standoff_cm), 14, 230)
+        ? clamp(Number(nav.standoff_cm), 3, 230)
         : null;
     telemetry.isDangerousFire = Boolean(nav.is_dangerous_fire);
     telemetry.throttle = clamp(Number(nav.throttle) || 0, -1, 1);
@@ -1673,7 +1673,7 @@ export function initTacticalRadar(container) {
       } else if (isDetour) {
         // Pronounced S-curve cubic Bezier detour around blocking obstacle
         const dir = action === "AVOID_LEFT" || action === "AI_AVOID_LEFT" ? -1 : 1;
-        const targetDistCm = clamp(smooth.standoffCm - DEPLOY_RING_CM * 0.7, 45, 190);
+        const targetDistCm = clamp(smooth.standoffCm - DEPLOY_RING_CM * 0.7, 18, 190);
         polarToXZ(smooth.bearingDeg, targetDistCm, tmpEndPos);
         const endZ = Math.min(-0.42, tmpEndPos.z);
         const lateralSwing = dir * clamp(0.36 + Math.abs(smooth.steer) * 0.22, 0.34, 0.62);
@@ -1724,7 +1724,7 @@ export function initTacticalRadar(container) {
         }
       } else if (targetHasFire) {
         // Straight forward (MOVE_FORWARD) or curved approach (APPROACH_LEFT / APPROACH_RIGHT)
-        const approachDistCm = clamp(smooth.standoffCm - DEPLOY_RING_CM * 0.78, 22, 195);
+        const approachDistCm = clamp(smooth.standoffCm - DEPLOY_RING_CM * 0.78, 6, 195);
         polarToXZ(smooth.bearingDeg, approachDistCm, tmpEndPos);
 
         const isStraight = action === "MOVE_FORWARD" || Math.abs(smooth.steer) < 0.08;

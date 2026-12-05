@@ -1,61 +1,53 @@
 # Project Notes
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-05_
 
 ## What this project is
-PyroBot: AI kitchen-safety robot for the Gaicom AI Hackathon (team LightningLogics). Pranav owns `WEB APP (PRANAV)/` (Next.js landing page + supervisor/chef dashboard). Read root `AGENTS.md` and `WEB APP (PRANAV)/AGENTS.md` first.
+**PyroBot (`AEGIS-DRAG` Edition):** Autonomous edge-AI kitchen fire & smoke response rover for the Gaicom AI Hackathon (Team LightningLogics — *AI for Local Businesses*). Zero water, zero spill/mop features, **100% passive floor-dragging fire blanket** (zero servo arms, zero SPIKE Prime motors, zero springs, zero gears, zero arm-actuator electronics). Read root `AGENTS.md` and each folder's `AGENTS.md` first.
 
 ## How to run it
-- `cd "WEB APP (PRANAV)" && npm install && npm run dev` → http://localhost:3000
-- Build (static export to `out/`): `npm run build` · Lint: `npm run lint`
-- Deploy: Cloudflare Pages (`npm run deploy`) → pyrobot.pages.dev
+- **UNO Q Live Studio & Bridge (`:7000`):** `python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --deploy --bridge`
+  - Direct Wi-Fi on `Virus`: `http://10.0.0.24:7000` · mDNS: `http://q.local:7000` · Alternate LAN: `http://192.168.68.82:7000`
+  - Public HTTPS/WSS tunnel: `https://beer-ave-resistant-combines.trycloudflare.com`
+- **Next.js 16 Liquid Glass Dashboard (`:3000`):** `cd "WEB APP (PRANAV)" && npm install && npm run dev`
+  - Static export (`out/`): `npm run build` · Lint: `npm run lint` · Cloudflare Pages deploy: `npm run deploy` (`pyrobot.pages.dev`)
+- **3D Showcase + Pyro Connect Server (`:4173` / `:8787`):** `cd "WEB APP (PRANAV)/hero-site" && npm install && npm run dev` · Pairing server: `npm run pair` (`-- --sim` for simulator) · Tests: `npm test` (`160/160` passing)
+- **Native SwiftUI iOS App (`pyrobot app/`):** Open `pyrobot app/Untitled Project.xcodeproj` in Xcode (Swift 6 safe, `UnoQFinder`, `180 ms` live boxes, `/ws/camera`, `/ws/control`)
 
 ## Important files
-- `src/lib/demo-data.ts` – demo users (Dana=Supervisor, Marco/Leo/Priya=Chefs), zones, incidents
-- `src/lib/demo-user.tsx` – DemoUserProvider/useDemoUser (localStorage + useSyncExternalStore)
-- `src/components/dashboard/user-switcher.tsx` – avatar menu to switch demo user
-- `public/_redirects` – /sign-in, /sign-up, /dashboard/team → /dashboard; /dashboard/map → /dashboard/overview
-- `src/components/landing/*` – landing sections (hero, robot-breakdown, demo-steps)
+- `HARDWARE (VIVAN)/uno_q_pyrobot/uno_q_fire_app/sketch/sketch.ino` – STM32U585 Zephyr `K_MUTEX` firmware (`D3–D6` Freenove `FNK0041` motors, `D7/D8` HC-SR04, `D11–D13` RGB LEDs, `A0` 4:1 battery divider, `D2` unoccupied, `650 ms` dead-man watchdog)
+- `HARDWARE (VIVAN)/uno_q_pyrobot/uno_q_fire_app/python/main.py` – On-device `PyroBot-Fire-Spotter-YOLO26n.onnx` (`416px`) + `yolo11s_obstacles_v5.onnx`, `20%` immediate fire-chase threshold, immediate `100%` MAX SPEED (`stm32.set_drive(..., force=True)`), `±100%` opposing tank pivot outside `±14%`, exact `0.25 ft (7.62 cm)` camera-to-fire stop (`6.9–8.3 cm` band, placing the front-mounted `~16.5 cm` yellow fire blanket directly on top of the fire), `5.80 V` battery cutoff, Logitech C925e `1280×720 @ 60 FPS` MJPG zero-copy `/ws/camera` + `/ws/control`, `≤ 70%` CPU cap
+- `AI VISION (ATHARV)/models/PyroBot-Fire-Spotter-YOLO26n.onnx` – Published 45-epoch D-Fire ONNX model (`416px`, `{0: smoke, 1: fire}`) + `vision_train.py`, `vision_detect.py`, `score_vision_frames.py`, `bench_vision_video.py`
+- `WEB APP (PRANAV)/src/lib/demo-data.ts` – 3 profiles (`Guest` default, `Dana Kowalski` = Supervisor, `Priya Shah` = Chef at Grill), kitchen zones, Fire/Smoke-only incidents
+- `WEB APP (PRANAV)/src/lib/data-mode.tsx` – `DataModeProvider` (`Live UNO Q` default vs `Sample` isolated preview mode)
+- `WEB APP (PRANAV)/src/lib/uno-q-live.ts` – UNO Q endpoint discovery (`10.0.0.24:7000`, `q.local:7000`, `192.168.68.82:7000`, Cloudflare tunnel) & live telemetry relay helpers
+- `WEB APP (PRANAV)/src/components/dashboard/shell.tsx` – Apple Liquid Glass × Pyro Obsidian shell, role switcher, Live UNO Q | Sample toggle, telemetry relay strip, global E-STOP
+- `WEB APP (PRANAV)/src/components/dashboard/uno-q-studio.tsx` – Embedded UNO Q AI Studio (`/dashboard/uno-q`), `ZeroLagCamera`, `AnalogJoystick`, `PyroBotTwin3D`
+- `WEB APP (PRANAV)/hero-site/` – Three.js / GSAP / Lenis 3D Showcase (`index.html`), Pyro Connect (`connect.html`), Talk to Pyro (`talk.html`), WebSocket relay (`server/index.mjs`, `uno_q_client.py`, `roverSimulator.mjs`), `160/160` tests
 
 ## Current status
-- No sign-in anywhere; all CTAs go to /dashboard. Dashboard simplified to Assistant, Overview (map+robot+tonight), Incidents, Settings (essentials). Role-aware: chef settings, map highlight, incidents filter. Dashboard colours are white/light blue (`.app-cool` in globals.css), not cream; a teammate added auto dark mode (Shreyansh's palette).
-- Landing page passed taste-skill fixes (contrast, heading scale, buttons, tap size, no-JS labels). ~68 checker FAILs left, mostly by-design scroll stories.
+- **Mechanical & CAD (`AEGIS-DRAG`):** Freenove 4WD Smart Car (`FNK0041`) + Qualcomm Arduino UNO Q (`QRB2210` + `STM32U585`). Purely 3D-printed one-plate `256×256` Bambu Lab X2D AMS Pro red & black body with integrated `2"×3"` USB-C power bank bay, front-facing Logitech C925e mount, top-deck wire/screw holes, and front-mounted yellow passive floor-dragging fire blanket extending `~16.5 cm` ahead of the camera so it lands directly on top of the fire at stop. Zero servo arms, zero SPIKE Prime motors, zero springs, zero gears, zero arm-actuator electronics; ultrasonic pan head removed (`D2` unoccupied).
+- **AI Vision & Pursuit:** `PyroBot-Fire-Spotter-YOLO26n.onnx` + `yolo11s_obstacles_v5.onnx`; **`20%`** immediate fire-chase threshold; always responds & pursues fire even when people are in frame (tracks people for awareness without freezing); immediate `100%` MAX SPEED (`stm32.set_drive(..., force=True)`), `±100%` opposing 4WD tank pivot (`|dx_norm| > 14%`), dead-straight `100%` sprint (`±14%`), stops at exact **`0.25 ft (7.62 cm)`** camera-to-fire (`6.9–8.3 cm` hold band) with calibrated `~X.XX ft (XX cm)` bounding-box distances.
+- **Unified Design & Thermal Cap:** **Apple Liquid Glass × Pyro Obsidian** (`#02070A` / `#14181C` / `#0297DE` / `#FC734D` / `#E5484D`) across UNO Q Studio, Next.js Dashboard (no sign-in; Live UNO Q vs Sample isolation; Guest/Chef/Supervisor roles; full live telemetry relay strip; Abhi's Qwen3 1.7B WebGPU EN/ES assistant), 3D Showcase (`160/160` tests), and Swift 6 iOS app (`UnoQFinder`, `180 ms` live boxes, `/ws/camera`, `/ws/control`). Strict **`≤ 70%` CPU & GPU cap** everywhere (70% ONNX/OpenCV/PyTorch thread cap, 0.70 CUDA memory cap, `/proc/stat` adaptive pacer, WebGL `DPR ≤ 1.5`, ~45 FPS demand/paced rendering, `visibilitychange` + viewport pauses).
 
-## Recent changes
-- 2026-12-02 – iOS polish for judges: launch intro, fire mode (timeline card + arm gauge on Home/Control, glass banner on Events/chat, haptics), skeleton loaders while connecting, staggered rise-in, chat typing dots. New `Motion.swift`. Store now reads `deploying` / `armAngleDeg` and has `firePhase`.
-- 2026-12-02 – **Team decision: the blanket deploys autonomously** (rover, >80% confidence, E-stop blocks it; no person confirms). Docs (AGENTS.md, ROBOT-LINK.md, README, FIRE-TYPE.md), dashboard copy + fire alert (auto-deploys, manual stop only) and iOS copy updated. iOS selected tab icon is now flame red (`Color.ember`).
-- 2026-12-02 – iOS redesign, Apple TV style + a bit of Apple Games: native Liquid Glass tab bar (Pyro chat = separate round button, `TabRole.prominent`), flame `FlameBackdrop` poster heroes, white capsule + glass circle buttons, gradient station tiles. Pieces in `Theme.swift` (f4d48b1). Website: Talk to Pyro bubbles flattened; design-hook ignores added for generated `public/` copies (bb9962a).
-- 2026-12-02 – Merged from `feat/fire-type-guess`: server-side **fire type AI guess** (info only). `hero-site/server/fireType.mjs` (+ worker) runs local SigLIP on 5 camera frames when a fire starts, votes, broadcasts `fire_type`; iOS shows a chip + safety tip on fire events. Docs: `hero-site/FIRE-TYPE.md`. Run `npm run warm-fire-type` once before the demo.
-  - **For Atharv:** standalone stopgap, not a replacement for your detector; your detection JSON is unchanged.
-  - **For Abhi / Vivan:** the only contract change is ONE new optional server→operator message (`fire_type`, ROBOT-LINK.md §5) + `status.fireType`. No firmware / uno_q_client.py change. It never gates deploy/drive/stop.
-- 2026-11-30 – iOS app (pyrobot app/) rebuilt control-first: Home/Control/Events + Pyro chat, real WebSocket link to Pyro Connect server, 'Can't control Pyro right now' toast until rover online, QR quick pair (`npm run pair` in hero-site), red-bar bug fixed (df03ed8..89846c2)
-- 2026-11-30 – Robot link spec: HARDWARE (VIVAN)/ROBOT-LINK.md + root AGENTS.md §5 (572f068)
-- 2026-11-30 – New brand theme everywhere: midnight #02070A 60% / blue #0297DE 30% / cantaloupe #FC734D 10%, dark text on blue (18c75bd, f55b6b8)
-- 2026-11-30 – Deleted TempShreyansh; hero-site/ inside WEB APP (PRANAV) is now the only copy of Shreyansh's site (incl. robot server + tests). Vercel builds only WEB APP (PRANAV)/ (6686ee9)
-- 2026-11-29 – Dashboard simplified: removed Team, Map page, Help, chat history/share/attach, fake export, extra settings (b16d2ba)
-- 2026-11-29 – Dashboard recoloured white/light blue instead of cream (49d6ec1)
-- 2026-11-29 – Demo users + avatar switcher; role-aware views; removed sign-in pages
-- 2026-11-29 – Landing fixes from taste-skill review (commit 08a198b)
-
-## Next steps
-1. Shorten robot breakdown (`h-[760vh]`, ~7.6 screens) to 3–4 screens
-2. Align page edges (nav 44px vs content 120px) on landing
-3. Optional: assistant suggestion chips per chef station
+## Recent milestones
+- **2026-12-05 – Full-stack AEGIS-DRAG & instant-pursuit sync:**
+  - Standardized 100% passive floor-dragging `AEGIS-DRAG` blanket (zero arm motors/servos/SPIKE Prime/springs/gears; one-plate `256×256` Bambu Lab X2D AMS Pro red & black body with `2"×3"` power bank bay & Logitech C925e mount).
+  - Lowered live fire-chase threshold to **`20%`** (immediate chase!) with people-present non-freezing pursuit, immediate `100%` MAX SPEED (`stm32.set_drive(..., force=True)`), `±100%` opposing tank pivots outside `±14%`, exact **`0.25 ft` (`7.62 cm`)** camera-to-fire stop (`6.9–8.3 cm` hold band so the front-mounted `~16.5 cm` yellow fire blanket lands directly on top of the fire), and `5.80 V` safe under-load 2S battery cutoff (`650 ms` Zephyr `K_MUTEX` watchdog).
+  - Upgraded camera transport to hardware Logitech C925e `1280×720 @ 60 FPS` MJPG zero-copy passthrough over 1-credit latest-frame `/ws/camera` + zero-RTT `/ws/control`, reachable on `Virus` Wi-Fi (`10.0.0.24:7000`), `q.local:7000`, `192.168.68.82:7000`, and Cloudflare tunnel (`https://beer-ave-resistant-combines.trycloudflare.com`).
+  - Restored clean **Live UNO Q | Sample** isolation (`DataModeProvider`) + **Guest / Chef / Supervisor** roles + full live telemetry relay strip + Abhi's **Qwen3 1.7B WebGPU EN/ES** bilingual assistant on the Apple Liquid Glass × Pyro Obsidian dashboard.
+  - Verified **`160/160`** tests in `hero-site/`, Swift 6 safety + `180 ms` live boxes + `UnoQFinder` in `pyrobot app/`, and strict **`≤ 70%` CPU & GPU thermal caps** across UNO Q and all WebGL clients.
+  - Published Atharv's 45-epoch `PyroBot-Fire-Spotter-YOLO26n.onnx` & `.pt` plus evaluation/benchmark tooling in `AI VISION (ATHARV)/`.
 
 ## Decisions & gotchas
-- Static export: no middleware/cookies/API routes. Use client state.
-- Teammates push often to main; run `git pull --no-rebase` before commits.
-- `npm install` rewrites package-lock.json locally (27 lines) – don't commit that.
-- taste-skill consistency checker OOMs at 5 widths; use `--quick --widths 1440,390`.
-- Don't touch `AI ASSISTANT (ABHI)/`.
+- Static export (`output: "export"`): no Next.js middleware/cookies/API routes; use client state and direct UNO Q / Pyro Connect WebSockets.
+- Teammates push often to `main`; run `git pull --no-rebase` before commits.
+- Don't commit unrelated `package-lock.json` churn.
+- Keep `AI ASSISTANT (ABHI)/` contracts in sync across hardware, vision, web dashboard, and iOS.
 
 ## User preferences
-- Keep the web app minimal: if staff wouldn't use it, delete it.
-- Brand palette: midnight #02070A bg, electric blue #0297DE primary, cantaloupe #FC734D accent; red only for stop. iOS app is the main priority.
-- No PRs: everything goes straight to main.
-- Ask short clarifying questions for vague/big tasks; plain simple explanations; commit+push small changes to main.
+- Keep the web app clean and role-focused: Guest (default), Chef (Priya — Grill), Supervisor (Dana — full access & E-STOP clear).
+- Brand palette: **Apple Liquid Glass × Pyro Obsidian** (`#02070A` midnight bg, `#14181C` obsidian glass, `#0297DE` electric blue primary, `#FC734D` cantaloupe ember accent, `#E5484D` red strictly for E-STOP).
+- No PRs: commit and push small, verified changes straight to `main`.
 
-## Open issues
-- Atharv's AI VISION folder is empty (only AGENTS.md).
-- Server accepts a manual deploy_blanket without a confirm token (apps always send one).
-- Rover doesn't support goto/patrol/dock yet (apps show 'Pyro can't do that yet').
-- iOS simulator: no Simulator.app GUI; build with CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- and launch com.atreyagroup.pyrobot via simctl; first frame takes ~15s.
+## Open items
+- Rover v2 waypoint actions (`goto` / `patrol` / `dock`) remain roadmap items beyond the core autonomous fire-pursuit and direct `/ws/control` driving modes.

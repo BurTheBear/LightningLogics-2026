@@ -326,7 +326,7 @@ describe("Talk to Pyro — normal hardware, safety & live-status queries", () =>
     }
   });
 
-  it("3b. answerPyroInstant accurately describes passive AEGIS-DRAG (zero actuator motors), 50% fire lock, 1.0 ft stop, and instant E-stop", () => {
+  it("3b. answerPyroInstant accurately describes passive AEGIS-DRAG (zero actuator motors), 20% fire lock, 0.25 ft stop, and instant E-stop", () => {
     const offlineBriefing = buildKitchenContextBriefing(null);
 
     // Passive AEGIS-DRAG blanket mechanics
@@ -341,29 +341,29 @@ describe("Talk to Pyro — normal hardware, safety & live-status queries", () =>
     assert.match(dragReply.text, /passive\s+aegis-?drag/i);
     assert.match(dragReply.text, /pre-spread/i);
     assert.match(dragReply.text, /14×14″.*blanket/i);
-    assert.match(dragReply.text, /50%/);
+    assert.match(dragReply.text, /20%/);
     assert.match(dragReply.text, /zero\s+actuator\s+motors/i);
 
-    // 50% autonomous deployment threshold + 1.0 ft stop
-    const shortThresholdReply = answerPyroInstant("What triggers at 50%?", offlineBriefing);
+    // 20% autonomous deployment threshold + 0.25 ft stop
+    const shortThresholdReply = answerPyroInstant("What triggers at 20%?", offlineBriefing);
     assert.equal(shortThresholdReply.engine, "instant-kb");
     assert.equal(shortThresholdReply.safety, undefined);
-    assertPlainText(shortThresholdReply.text, "Short 50% trigger reply");
-    assert.match(shortThresholdReply.text, /50%/);
-    assert.match(shortThresholdReply.text, /1\.0\s*ft/i);
+    assertPlainText(shortThresholdReply.text, "Short 20% trigger reply");
+    assert.match(shortThresholdReply.text, /20%/);
+    assert.match(shortThresholdReply.text, /0\.25\s*ft/i);
     assert.match(shortThresholdReply.text, /aegis-?drag/i);
     assert.match(shortThresholdReply.text, /Emergency Stop/i);
 
     const thresholdReply = answerPyroInstant(
-      "How does UNO Q track fires at 50% confidence and stop at 1.0 ft?",
+      "How does UNO Q track fires at 20% confidence and stop at 0.25 ft?",
       offlineBriefing,
     );
     assert.equal(thresholdReply.engine, "instant-kb");
     assert.equal(thresholdReply.safety, undefined);
     assert.equal(thresholdReply.suggestedMood, "arm-demo");
-    assertPlainText(thresholdReply.text, "50% autonomous deploy reply");
-    assert.match(thresholdReply.text, /50%/);
-    assert.match(thresholdReply.text, /1\.0\s*ft/i);
+    assertPlainText(thresholdReply.text, "20% autonomous deploy reply");
+    assert.match(thresholdReply.text, /20%/);
+    assert.match(thresholdReply.text, /0\.25\s*ft/i);
     assert.match(thresholdReply.text, /passive\s+aegis-?drag/i);
     assert.match(thresholdReply.text, /14×14″.*fiberglass.*blanket/i);
     assert.match(thresholdReply.text, /Emergency Stop/i);
@@ -380,7 +380,7 @@ describe("Talk to Pyro — normal hardware, safety & live-status queries", () =>
     assert.match(estopReply.text, /Emergency Stop/i);
     assert.match(estopReply.text, /immediately|<15 ms/i);
     assert.match(estopReply.text, /4WD/i);
-    assert.match(estopReply.text, /50%/);
+    assert.match(estopReply.text, /20%/);
 
     // Fire-code honesty: never replaces extinguishers
     const scopeReply = answerPyroInstant(
@@ -399,10 +399,10 @@ describe("Talk to Pyro — normal hardware, safety & live-status queries", () =>
     const demoBriefing = buildKitchenContextBriefing(null);
     assert.match(demoBriefing, /aegis-?drag/i);
     assert.match(demoBriefing, /0 arm motors/i);
-    assert.match(demoBriefing, />50%/i);
+    assert.match(demoBriefing, />20%/i);
     assert.doesNotMatch(demoBriefing, /180°\s*servo\s*arm|arm angle:/i);
     assert.match(WATER_ANSWER, /aegis-?drag/i);
-    assert.match(WATER_ANSWER, /50%/i);
+    assert.match(WATER_ANSWER, /20%/i);
     assert.match(WATER_ANSWER, /0 arm motors/i);
     assert.doesNotMatch(WATER_ANSWER, /180°|80%/i);
     const demoReply = answerPyroInstant("Is the kitchen clear?", demoBriefing);

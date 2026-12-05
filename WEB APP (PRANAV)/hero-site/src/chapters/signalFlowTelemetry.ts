@@ -130,11 +130,11 @@ const SIGNAL_TELEMETRY_BUS_LABELS: Record<ActiveSignalBusId, string> = {
 };
 
 const SIGNAL_BUS_TOOLTIPS: Record<ActiveSignalBusId, string> = {
-  csi: "Logitech C925e elevated webcam mast: on-device UNO Q YOLO26n fire vision (~18\u00A0ms, ≤70% thermal cap); crossing >50% fire confidence locks dead-straight pursuit.",
+  csi: "Logitech C925e elevated webcam mast: on-device UNO Q YOLO26n fire vision (~18\u00A0ms, ≤70% thermal cap); crossing >20% fire confidence locks active 4WD tank-pivot pursuit.",
   ultrasonic:
-    "HC-SR04 fixed front ultrasonic rangefinder: calibrates the 1.0\u00A0ft (30.5\u00A0cm) standoff stop and <26\u00A0cm forward guard with zero moving parts.",
+    "HC-SR04 fixed front ultrasonic rangefinder: calibrates the 0.25\u00A0ft (7.62\u00A0cm) standoff stop and <26\u00A0cm forward patrol guard with zero moving parts.",
   wifi: "Local Wi-Fi WebSockets (/ws/camera & /ws/control <50\u00A0ms): streams live frames, fire confidence, and instant app Emergency Stop override to the line console.",
-  pwm: "STM32U585 4WD PWM bus (D3–D6): symmetric left/right drive glides the 100% passive AEGIS-DRAG floor-dragging 14×14″ fire blanket to 1.0\u00A0ft (30.5\u00A0cm) with 0 arm motors.",
+  pwm: "STM32U585 4WD PWM bus (D3–D6): active 4WD tank-pivot turning and symmetric straight drive glide the 100% passive AEGIS-DRAG floor-dragging 14×14″ fire blanket to 0.25\u00A0ft (7.62\u00A0cm) with 0 arm motors.",
   power:
     "Isolated dual rails: 7.4\u00A0V 2×18650 drive pack + dedicated 2″×3″ 5\u00A0V USB-C power bank bay feeding UNO Q compute brownout-free through the NC Emergency Stop loop.",
   estop:
@@ -158,17 +158,17 @@ const CANONICAL_FLOW_STAGE_COPY: Record<SignalFlowStageKey, SignalFlowCopySpec> 
     title: "Local YOLO26n vision to UNO Q",
     channel: "Logitech C925e + HC-SR04",
     detail:
-      "Dragonwing QRB2210 scores burner frames locally (~18\u00A0ms, ≤70% thermal cap, no cloud) alongside fixed HC-SR04 fusion to lock on at >50% fire confidence.",
+      "Dragonwing QRB2210 scores burner frames locally (~18\u00A0ms, ≤70% thermal cap, no cloud) alongside fixed HC-SR04 fusion to lock on at >20% fire confidence.",
     tooltip:
-      "On-device UNO Q vision over Logitech C925e + fixed HC-SR04 standoff tracking; locks dead-straight pursuit above 50% fire confidence.",
+      "On-device UNO Q vision over Logitech C925e + fixed HC-SR04 standoff tracking; locks active 4WD tank-pivot pursuit above 20% fire confidence.",
   },
   actuation: {
-    title: "Autonomous >50% AEGIS-DRAG pass",
+    title: "Autonomous >20% AEGIS-DRAG pass",
     channel: "STM32U585 4WD PWM (0 arm motors)",
     detail:
-      "Above 50% confidence, symmetric 4WD PWM drives to 1.0\u00A0ft (30.5\u00A0cm) standoff and glides the 100% passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket across the fire with 0 arm motors.",
+      "Above 20% confidence, active 4WD tank-pivot turning and symmetric straight PWM drive to 0.25\u00A0ft (7.62\u00A0cm) standoff and glide the 100% passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket across the fire with 0 arm motors.",
     tooltip:
-      "Autonomous STM32 4WD PWM gliding the 100% passive AEGIS-DRAG floor-dragging 14×14″ fire blanket to 1.0\u00A0ft (30.5\u00A0cm) standoff (0 arm motors).",
+      "Autonomous STM32 4WD PWM gliding the 100% passive AEGIS-DRAG floor-dragging 14×14″ fire blanket to 0.25\u00A0ft (7.62\u00A0cm) standoff (0 arm motors).",
   },
   telemetry: {
     title: "Sub-50\u00A0ms Wi-Fi & app E-stop",
@@ -222,7 +222,7 @@ function resolveSignalFlowStepCopy(
   const combined = `${step.title} ${step.channel} ${step.detail}`;
   const hasLegacyTerms = LEGACY_FLOW_COPY_RE.test(combined);
   const missingKeySpec =
-    (stageKey === "vision" && !/50%/.test(step.detail)) ||
+    (stageKey === "vision" && !/20%/.test(step.detail)) ||
     (stageKey === "actuation" && !/aegis-?drag|passive/i.test(combined)) ||
     (stageKey === "telemetry" && !/(emergency\s*stop|e-?stop)/i.test(combined)) ||
     (stageKey === "safety" && !/(emergency\s*stop|e-?stop)/i.test(combined));
@@ -804,7 +804,7 @@ export function createSignalFlowTelemetryController(
         safety.className = "data-flow-safety";
         safety.textContent = formatTelemetryText(
           LEGACY_FLOW_COPY_RE.test(step.safetyLoop)
-            ? "Autonomous >50% AEGIS-DRAG fire lock with instant hardware Emergency Stop override."
+            ? "Autonomous >20% AEGIS-DRAG fire lock with instant hardware Emergency Stop override."
             : step.safetyLoop,
         );
         copy.appendChild(safety);
@@ -1053,9 +1053,9 @@ export function createSignalFlowTelemetryController(
           ? "0.0\u00A0V, 0.0\u00A0W, E-stop open"
           : "7.42\u00A0V DC, 10.2\u00A0W";
       case "csi":
-        return `720p MJPG, ~${Math.round(state.inferenceMs || 18)}\u00A0ms, >50% lock`;
+        return `720p MJPG, ~${Math.round(state.inferenceMs || 18)}\u00A0ms, >20% lock`;
       case "ultrasonic":
-        return `40\u00A0kHz, ${Math.round(state.standoffCm || 42)}\u00A0cm, 1.0\u00A0ft stop`;
+        return `40\u00A0kHz, ${Math.round(state.standoffCm || 42)}\u00A0cm, 0.25\u00A0ft stop`;
       case "wifi":
         return "UNO Q, <50\u00A0ms WS, E-stop live";
       case "estop":
@@ -1065,7 +1065,7 @@ export function createSignalFlowTelemetryController(
       case "pwm":
         return state.manualStop
           ? "0.0\u00A0V, 4WD drive cut"
-          : "4WD PWM, AEGIS-DRAG, >50% lock";
+          : "4WD PWM, AEGIS-DRAG, >20% lock";
     }
   };
 

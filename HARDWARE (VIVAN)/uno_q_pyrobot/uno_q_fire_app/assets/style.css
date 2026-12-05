@@ -1535,6 +1535,95 @@ body > .engineering-grid {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+/* Direct 4WD Manual Drive & 100% Tank-Pivot D-Pad */
+.manual-drive-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(10, 14, 18, 0.68);
+  border: 1px solid rgba(2, 151, 222, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.manual-drive-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.manual-drive-head .label {
+  margin-bottom: 0;
+}
+
+.drive-link-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(2, 151, 222, 0.14);
+  border: 1px solid rgba(2, 151, 222, 0.36);
+  color: #46beff;
+}
+
+.drive-link-tag[data-status="ws"] {
+  background-color: rgba(61, 190, 139, 0.15);
+  border-color: rgba(61, 190, 139, 0.44);
+  color: #7df5ae;
+}
+
+.drive-pad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    ". fwd ."
+    "left stop right"
+    ". rev .";
+  gap: 7px;
+}
+
+.drive-btn {
+  padding: 9px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  justify-content: center;
+}
+
+.drive-btn-fwd { grid-area: fwd; }
+.drive-btn-left { grid-area: left; }
+.drive-btn-stop {
+  grid-area: stop;
+  border-color: rgba(252, 115, 77, 0.38);
+  color: #ffa184;
+}
+.drive-btn-right { grid-area: right; }
+.drive-btn-rev { grid-area: rev; }
+
+.drive-btn.is-active,
+.drive-btn:active:not(:disabled) {
+  background-color: var(--brand);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: var(--text-on-bright);
+  box-shadow: 0 0 16px rgba(2, 151, 222, 0.45);
+}
+
+.drive-btn-stop.is-active,
+.drive-btn-stop:active:not(:disabled) {
+  background-color: var(--ember);
+  border-color: var(--ember);
+  color: var(--text-on-bright);
+}
+
 .toggle {
   display: flex;
   align-items: center;

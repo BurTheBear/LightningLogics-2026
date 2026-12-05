@@ -253,11 +253,11 @@ function normalizeSpecOverviewRow(spec: EngineeringSpecRow): {
   if (spec.id === "suppression" && !/aegis-?drag|passive|pre-spread/i.test(`${value} ${detail}`)) {
     value = "AEGIS-DRAG 14×14″ (35.5\u00A0cm) passive floor-dragging fiberglass fire blanket";
     detail =
-      "Mounted flat on the passive AEGIS-DRAG rear carrier frame (0 arm motors) for dry smothering of small, contained pan fires at 1.0\u00A0ft (30.5\u00A0cm) standoff with zero water and no spill cleanup.";
-  } else if (spec.id === "safety" && !/50%/i.test(`${value} ${detail}`)) {
-    value = "Autonomous >50% fire lock + hardwired NC E-stop";
+      "Mounted flat on the passive AEGIS-DRAG carrier frame (0 arm motors) for dry smothering of small, contained pan fires at an exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire stop so the front yellow fire blanket covers the fire directly, with zero water and no spill cleanup.";
+  } else if (spec.id === "safety" && !/20%/i.test(`${value} ${detail}`)) {
+    value = "Autonomous >20% fire lock + hardwired NC E-stop";
     detail =
-      "Drives dead-straight to 1.0\u00A0ft (30.5\u00A0cm) standoff once on-device fire confidence exceeds 50% (0 arm motors); physical mushroom E-stop and <15\u00A0ms app E-stop cut 4WD drive power immediately.";
+      "Tracks with active 4WD tank-pivot turning to an exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire stop once on-device fire confidence exceeds 20% (0 arm motors) so the front yellow fire blanket covers the fire directly; physical mushroom E-stop and <15\u00A0ms app E-stop cut 4WD drive power immediately.";
   }
 
   return {
@@ -415,7 +415,7 @@ function renderBannerMetadata(
     ["Envelope", "296×242×305\u00A0mm"],
     ["Mass", totalMassLabel],
     ["Parts", `${partCount}\u00A0subsystems`],
-    ["Deploy", "AEGIS-DRAG (0 arm motors, >50% lock)"],
+    ["Deploy", "AEGIS-DRAG (0 arm motors, >20% lock)"],
   ];
   const nodes: HTMLSpanElement[] = [];
   for (const [key, value] of pairs) {

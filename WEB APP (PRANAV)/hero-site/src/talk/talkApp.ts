@@ -34,10 +34,10 @@ const MAX_HISTORY_TURNS = 24;
 const MAX_INPUT_HEIGHT_PX = 112;
 
 const WELCOME_MESSAGE =
-  "Hi — I’m Pyro. Ask me how my passive AEGIS-DRAG floor-dragging fire blanket works with zero actuator motors, what triggers at 50% fire confidence, or any kitchen pan-fire safety question.";
+  "Hi — I’m Pyro. Ask me how my passive AEGIS-DRAG floor-dragging fire blanket works with zero actuator motors, what triggers at 20% fire confidence, or any kitchen pan-fire safety question.";
 
 const ARM_TOPIC_RE =
-  /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|50%|1\.0\s*ft|30\.5\s*cm|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
+  /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|20%|0\.25\s*ft|7\.62\s*cm|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
 
 const PART_QUERY_ALIASES: Readonly<Record<string, string>> = {
   arm: "blanket-arm",

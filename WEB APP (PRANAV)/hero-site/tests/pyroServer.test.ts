@@ -261,7 +261,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
     );
     assert.match(indexHtml, /Connect your Pyro/i);
     assert.match(indexHtml, /autonomous/i);
-    assert.match(indexHtml, /50%/i);
+    assert.match(indexHtml, /20%/i);
     assert.match(indexHtml, /aegis-?drag/i);
 
     // Main-page demo must NOT have stations or supervisor role
@@ -513,7 +513,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
     }
   });
 
-  it("3. Autonomously triggers passive AEGIS-DRAG floor-drag smothering on pan fire (>50% confidence) without human confirmation token or arm servos", async () => {
+  it("3. Autonomously triggers passive AEGIS-DRAG floor-drag smothering on pan fire (>35% confidence) without human confirmation token or arm servos", async () => {
     const backend = createPyroBackend({ host: "127.0.0.1", port: 0, deadmanTimeoutMs: 400 });
     const { port } = await backend.start();
     const code = backend.getPairingCode();
@@ -546,7 +546,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       });
       assert.equal(simStart.status, 200);
 
-      // Confirm initial active pan fire (>50% confidence, AEGIS-DRAG ready, deployProgress 0) + live camera frame
+      // Confirm initial active pan fire (>35% confidence, AEGIS-DRAG ready, deployProgress 0) + live camera frame
       const [frameMsg, initialFireMsg] = await Promise.all([
         waitForWsMessage(ws, (m) => m.type === "camera_frame" && typeof m.data === "string"),
         waitForWsMessage(
@@ -557,7 +557,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
             return (
               t.fireActive === true &&
               typeof t.confidence === "number" &&
-              t.confidence > 50 &&
+              t.confidence > 35 &&
               t.blanketLoaded === true
             );
           },
@@ -566,7 +566,7 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       ]);
       assert.ok(String(frameMsg.data).length > 200, "Expected non-empty base64 camera frame");
       const initTel = initialFireMsg.telemetry as PyroTelemetry;
-      assert.ok((initTel.confidence ?? 0) > 50, `Expected fire confidence > 50, got ${initTel.confidence}`);
+      assert.ok((initTel.confidence ?? 0) > 35, `Expected fire confidence > 35, got ${initTel.confidence}`);
       assert.ok((initTel.peakTempC ?? 0) > 400, `Expected peakTempC > 400, got ${initTel.peakTempC}`);
       assert.equal(initTel.deployProgress, 0);
       assert.equal(initTel.passiveDragReady, true);

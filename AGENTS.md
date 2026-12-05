@@ -17,43 +17,48 @@ Every decision should answer: **"How does this help a real local restaurant?"**
 **Official name:** PyroBot (use this in the pitch, the web app title, and anything judges see).
 **Short, informal name:** Pyro (fine in chat, the AI assistant's voice, and UI copy like "Pyro is checking the grill").
 
+An autonomous edge-AI fire-response rover for restaurant kitchens that **detects and smothers small, contained kitchen fires & smoke** — with **zero water**, **zero fragile arm actuators**, and a unified multi-platform control suite for staff. (Fire & smoke only — no spill cleanup / no mopper.)
 
-An AI safety robot for restaurant kitchens that **finds and handles fires and spills**, plus a web app for staff to control it.
+**The problem:** Small restaurants have busy, crowded kitchens. Grease and pan fires cause injuries, damaged food, health-code shutdowns, and lost revenue. Small businesses can't afford a full-time safety monitor.
 
-**The problem:** Small restaurants have busy, crowded kitchens. Grease fires and floor spills cause injuries, damaged food, health-code issues, and lost money. Small businesses can't afford a full-time safety person.
-
-**Our solution has 4 connected parts:**
+**Our solution has 5 connected parts (Apple Liquid Glass × Pyro Obsidian `#02070A` / `#14181C` / `#0297DE` / `#FC734D` / `#E5484D`):**
 
 | Part | What it does |
 |---|---|
-| **Robot (hardware)** | Small **car-style robot** (four-wheel rover, not a round Roomba) that drives around the kitchen. Has a **robotic arm with a fire blanket** that it lays over small fires (no water), a **detector** (fire / smoke / spill sensors), and a **mopper** to clean spills. |
-| **AI vision** | Camera + AI model that spots fires, smoke, and spills, and tells the robot where to go. |
-| **Web app** | Dashboard for the **restaurant supervisor** and the **chefs**. Each role has different settings for configuring the bot (zones, schedules, alerts, sensitivity, etc.). |
-| **AI assistant** | Chat/voice assistant that connects the robot and the web app — staff can ask it things like "Is the kitchen clear?" or "Send the bot to station 3." |
+| **Robot (hardware — `AEGIS-DRAG`)** | **Freenove 4WD Smart Car (`FNK0041`)** powered by a **Qualcomm Arduino UNO Q** (`QRB2210` Linux MPU + `STM32U585` Zephyr MCU via `Arduino_RouterBridge`). Purely 3D-printed one-plate `256×256` Bambu Lab X2D AMS Pro red & black body with an integrated **`2"×3"` USB-C power bank bay**, front-facing **Logitech Webcam C925e** mount, top-deck wire/screw holes, and a **100% passive floor-dragging yellow woven fiberglass fire blanket (`AEGIS-DRAG`)** extending `~16.5 cm` ahead of the camera so stopping at `0.25 ft (7.62 cm)` places it directly on top of the fire. **ZERO servo arms, ZERO SPIKE Prime motors, ZERO springs, ZERO gears, ZERO arm-actuator electronics** (ultrasonic pan head removed; `D2` unoccupied). |
+| **On-device AI vision & autonomous pursuit** | Runs **`PyroBot-Fire-Spotter-YOLO26n.onnx`** (`416px`, `{0: smoke, 1: fire}`) + **`yolo11s_obstacles_v5.onnx`** (real-time people & obstacle tracking) locally on the UNO Q. Immediately chases fire at **`20%` confidence** (always moves & pursues fire even when people are visible — logs people for awareness without freezing), drives immediately at **100% MAX SPEED** (`stm32.set_drive(..., force=True)` with zero ramp/slew lag), executes **`±100%` opposing 4WD tank-pivot turns** when off-center (`|dx_norm| > 14%`), sprints dead-straight at `100%` when centered (`±14%`), and stops at **exact `0.25 ft` (`7.62 cm`)** camera-to-fire (`6.9–8.3 cm` hold band — landing the front-mounted yellow fire blanket directly on top of the fire) with calibrated `~X.XX ft (XX cm)` bounding-box distances. |
+| **UNO Q Live Studio + Web App** | On-board UNO Q Studio (`:7000`) + Next.js 16 Apple Liquid Glass × Pyro Obsidian Dashboard (`WEB APP (PRANAV)/`) with full live telemetry relay strip, **Guest / Chef / Supervisor** roles, **Live UNO Q vs Sample** isolation, embedded UNO Q AI Studio, analog `/ws/control` joystick, global E-STOP, and the WebGL/Three.js/GSAP/Lenis 3D Showcase + Pyro Connect (`hero-site/`, `160/160` passing tests). |
+| **AI assistant (EN/ES)** | Abhi's in-browser **Qwen3 1.7B WebGPU** bilingual (**English & Spanish**) chat/voice assistant with deterministic fire-safety guardrails (never water on grease fires, clear 911/evacuation guidance) and live UNO Q telemetry integration. |
+| **Native iOS app** | SwiftUI iPhone controller (`pyrobot app/`, Swift 6 safe) with `UnoQFinder` discovery, `180 ms` live detection boxes, zero-copy `/ws/camera`, zero-RTT `/ws/control`, QR pairing (`pyrobot://pair`), and supervisor-gated E-STOP recovery. |
 
-> ⚠️ Safety note for agents: real fire suppression is dangerous. Keep the fire-blanket arm for **small, contained demo fires** only (e.g. a pan fire), never suggest replacing real extinguishers or hood/sprinkler systems, and always keep a manual stop (E-stop) that halts the arm. **The blanket deploys autonomously**: above 80% fire confidence the rover lays it on its own, no person has to confirm (team decision, Dec 2). The robot does **not** spray water — water makes grease fires worse.
+> ⚠️ **Safety & thermal invariants for every agent:**
+> - **Small, contained demo fires only:** never suggest replacing certified UL-300 hood suppression, fire extinguishers, sprinklers, or calling 911. **Zero water**, ever — water flashes burning grease into explosive splatter.
+> - **100% passive `AEGIS-DRAG` suppression:** zero servo arms, zero SPIKE Prime motors, zero springs, zero gears, zero arm-actuator electronics.
+> - **Verified `FNK0041` STM32 safety:** `D3=Right Dir (LOW=fwd)`, `D4=Left Dir (HIGH=fwd)`, `D5=Right PWM`, `D6=Left PWM`, `D7=HC-SR04 TRIG`, `D8=HC-SR04 ECHO`, `D11/12/13=RGB LEDs`, `A0=4:1 2S 18650 Battery Divider`, `D2` unoccupied; **`5.80 V`** safe under-load battery cutoff; **`650 ms`** Zephyr `K_MUTEX` dead-man motor watchdog; latched hardware/software E-STOP.
+> - **Strict `≤ 70%` CPU & GPU thermal cap everywhere:** `70%` ONNX/OpenCV/PyTorch thread cap, `0.70` CUDA memory cap, `/proc/stat` adaptive pacer on UNO Q, and WebGL `DPR ≤ 1.5`, ~45 FPS demand/paced rendering, plus `visibilitychange` + viewport pauses across all web 3D views.
 
 ## 3. Team & folder map
 
 ```
 LightningLogics-2026/
-├── HARDWARE (VIVAN)/          → Vivan + Shreyansh · robot code & hardware notes
-├── AI VISION (ATHARV)/        → Atharv · camera + fire/smoke/spill detection
-├── WEB APP (PRANAV)/          → Pranav · Next.js web app (supervisor & chef dashboards)
-│   └── AI ASSISTANT (ABHI)/   → Abhi · AI assistant + shared APIs/message formats
-└── PRESENTATION (ABHI)/       → Abhi · pitch deck, demo script, video
+├── HARDWARE (VIVAN)/          → Vivan + Shreyansh · UNO Q app, STM32 firmware, AEGIS-DRAG CAD & hardware docs
+├── AI VISION (ATHARV)/        → Atharv · YOLO26n fire/smoke models, training, benchmarks & inference tools
+├── WEB APP (PRANAV)/          → Pranav · Next.js 16 Liquid Glass dashboard + hero-site/ 3D showcase & Pyro Connect
+│   └── AI ASSISTANT (ABHI)/   → Abhi · Qwen3 EN/ES assistant + shared APIs/message contracts
+├── pyrobot app/               → Pranav · Native SwiftUI iOS app (Swift 6 safe, /ws/camera, /ws/control, UnoQFinder)
+└── PRESENTATION (ABHI)/       → Abhi (+ Shreyansh) · pitch deck, demo script, demo video
 ```
 
 | Folder | Owner(s) | What goes here |
 |---|---|---|
-| [`HARDWARE (VIVAN)/`](HARDWARE%20%28VIVAN%29/AGENTS.md) | **Vivan**, **Shreyansh** | Robot code (motors, sensors, fire-blanket arm, mopper), wiring, parts list, hardware notes |
-| [`AI VISION (ATHARV)/`](AI%20VISION%20%28ATHARV%29/AGENTS.md) | **Atharv** | Camera code, fire/smoke/spill detection models, datasets, training, image processing |
-| [`WEB APP (PRANAV)/`](WEB%20APP%20%28PRANAV%29/AGENTS.md) | **Pranav** | Next.js frontend + web app (supervisor & chef dashboards, settings, UI) |
-| [`WEB APP (PRANAV)/AI ASSISTANT (ABHI)/`](WEB%20APP%20%28PRANAV%29/AI%20ASSISTANT%20%28ABHI%29/AGENTS.md) | **Abhi** | The AI assistant that links the robot and the web app; shared message formats/APIs between parts |
+| [`HARDWARE (VIVAN)/`](HARDWARE%20%28VIVAN%29/AGENTS.md) | **Vivan**, **Shreyansh** | Arduino UNO Q App Lab app (`uno_q_fire_app/`), STM32U585 `sketch.ino`, USB webcam bridge, `AEGIS_DRAG_SYSTEM.md`, `ROBOT-LINK.md`, wiring & CAD notes |
+| [`AI VISION (ATHARV)/`](AI%20VISION%20%28ATHARV%29/AGENTS.md) | **Atharv** | `PyroBot-Fire-Spotter-YOLO26n.onnx` & `.pt`, training/export (`vision_train.py`), inference (`vision_detect.py`), scoring/benchmarks, reports |
+| [`WEB APP (PRANAV)/`](WEB%20APP%20%28PRANAV%29/AGENTS.md) | **Pranav** | Next.js 16 Liquid Glass dashboard (Guest / Chef / Supervisor, Live UNO Q vs Sample, UNO Q AI Studio) + `hero-site/` (Three.js/GSAP/Lenis 3D showcase & Pyro Connect server) |
+| [`WEB APP (PRANAV)/AI ASSISTANT (ABHI)/`](WEB%20APP%20%28PRANAV%29/AI%20ASSISTANT%20%28ABHI%29/AGENTS.md) | **Abhi** | Qwen3 1.7B WebGPU EN/ES assistant specs, fire-safety guardrails, and shared API/message contracts across parts |
 | [`PRESENTATION (ABHI)/`](PRESENTATION%20%28ABHI%29/AGENTS.md) | **Abhi** (+ Shreyansh's demo video) | Pitch deck, demo script, **Shreyansh's demo video**, judging notes |
-| `pyrobot app/` | **Pranav** | iPhone app (Xcode / SwiftUI) to control PyroBot: Home, Control, Events, Pyro chat. Talks to the robot through the Pyro Connect server (see §5) |
+| `pyrobot app/` | **Pranav** | Native SwiftUI iPhone app (Swift 6 safe): Home, Control, Events, Pyro chat, `UnoQFinder`, `180 ms` live boxes, `/ws/camera`, `/ws/control` |
 
-**Deploys:** the live website on Vercel is built **only from `WEB APP (PRANAV)/`**, the folder Vercel recognizes as the project. Anything the site needs (including Shreyansh's 3D homepage, in `WEB APP (PRANAV)/hero-site/`) must live inside it.
+**Deploys:** the live website on Vercel / Cloudflare Pages is built **only from `WEB APP (PRANAV)/`**. Anything the site needs (including Shreyansh's 3D homepage in `WEB APP (PRANAV)/hero-site/`) must live inside it.
 
 **Shreyansh's demo video goes in `PRESENTATION (ABHI)/`** (not `HARDWARE (VIVAN)/`), even though he also works on hardware.
 
@@ -65,32 +70,34 @@ The assistant lives **inside** the web app folder, but it's Abhi's area: Pranav'
 Work out which folder a task belongs to from **what it's about**, even if the user doesn't name a folder. Then work only in that folder.
 
 ```
-                       ┌─ motors / sensors / arm / mop / wiring ──────► HARDWARE (VIVAN)/
-                       ├─ camera / detection / model / dataset ───────► AI VISION (ATHARV)/
-   new task ──► what's ┼─ page / dashboard / UI / settings / CSS ─────► WEB APP (PRANAV)/
-   it about?           ├─ assistant / chatbot / voice / API / connect ► WEB APP (PRANAV)/AI ASSISTANT (ABHI)/
-                       ├─ slides / pitch / demo video / judges ───────► PRESENTATION (ABHI)/
-                       ├─ more than one of these ─────────────────────► integration (rule 2)
-                       └─ not sure ───────────────────────────────────► ask the user first
+                       ┌─ motors / sensors / AEGIS-DRAG / UNO Q / CAD ─► HARDWARE (VIVAN)/
+                       ├─ camera / detection / ONNX / YOLO / dataset ──► AI VISION (ATHARV)/
+   new task ──► what's ┼─ page / dashboard / UI / settings / 3D site ──► WEB APP (PRANAV)/
+   it about?           ├─ assistant / chatbot / voice / API / connect ─► WEB APP (PRANAV)/AI ASSISTANT (ABHI)/
+                       ├─ iPhone / Xcode / SwiftUI / UnoQFinder ───────► pyrobot app/
+                       ├─ slides / pitch / demo video / judges ────────► PRESENTATION (ABHI)/
+                       ├─ more than one of these ──────────────────────► integration (rule 2)
+                       └─ not sure ────────────────────────────────────► ask the user first
 ```
 
 | If the task mentions… | Route to |
 |---|---|
-| motors, wheels, driving, robotic arm, fire blanket, gripper, mop, servo, Arduino, ESP32, Raspberry Pi GPIO, sensors (temp, flame, smoke, moisture), battery, wiring, firmware, robot movement | `HARDWARE (VIVAN)/` |
-| camera, video feed, image, detection, YOLO / OpenCV / model, training, dataset, labeling, "is that a fire/spill?", confidence, frames | `AI VISION (ATHARV)/` |
-| page, dashboard, UI, button, login, roles (supervisor / chef), settings screen, React, Next.js, CSS, animation, frontend, charts, notifications on screen | `WEB APP (PRANAV)/` |
-| assistant, chatbot, voice, LLM prompt, "connect X to Y", API between robot and web app, message format, end-to-end flow | `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/` |
+| motors, 4WD chassis (`FNK0041`), passive `AEGIS-DRAG` fire blanket, CAD / Bambu Lab 3D print, `2"×3"` power bank bay, STM32U585, Arduino UNO Q, HC-SR04 ultrasonic, `5.80 V` battery divider, `650 ms` watchdog, wiring, firmware, robot movement | `HARDWARE (VIVAN)/` |
+| camera capture, Logitech C925e, video feed, detection, `YOLO26n` / `yolo11s_obstacles_v5` / ONNX / OpenCV, training, D-Fire dataset, labeling, confidence, false alarms | `AI VISION (ATHARV)/` |
+| page, dashboard, Liquid Glass UI, roles (Guest / Chef / Supervisor), Live vs Sample switch, settings, React, Next.js, Tailwind, `hero-site/` Three.js/GSAP/Lenis, charts, notifications | `WEB APP (PRANAV)/` |
+| assistant, Qwen3 EN/ES chatbot, voice, LLM prompt, safety guardrails, "connect X to Y", API between robot and web app, message format, end-to-end flow | `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/` |
+| iPhone, iOS, SwiftUI, Swift 6, Xcode, `UnoQFinder`, QR pairing | `pyrobot app/` |
 | slides, pitch, deck, demo script, video, judges, story, branding for the pitch | `PRESENTATION (ABHI)/` |
 
 **Examples**
 
 | Someone asks… | Goes to | Why |
 |---|---|---|
-| "Make the robot turn left when it sees a wall" | `HARDWARE (VIVAN)/` | robot movement |
+| "Tune the `±100%` opposing tank pivot when fire is off-center" | `HARDWARE (VIVAN)/` | robot movement |
 | "The model thinks orange plates are fire" | `AI VISION (ATHARV)/` | detection accuracy |
-| "Add a settings page where chefs pick their station" | `WEB APP (PRANAV)/` | UI + chef role |
-| "Let the supervisor ask the bot 'is the kitchen clear?'" | `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/` | assistant |
-| "Show a live alert on the dashboard when a spill is found" | `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/` (message format) + `WEB APP (PRANAV)/` (alert UI) | integration — touches 2 parts |
+| "Add a settings card where chefs pick their station" | `WEB APP (PRANAV)/` | UI + chef role |
+| "Let the supervisor ask the bot 'is the kitchen clear?' in Spanish" | `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/` | bilingual assistant |
+| "Show a live alert on the dashboard when fire exceeds 20%" | `WEB APP (PRANAV)/AI ASSISTANT (ABHI)/` (message format) + `WEB APP (PRANAV)/` (alert UI) | integration — touches 2 parts |
 | "Make slide 3 explain the cost of kitchen fires" | `PRESENTATION (ABHI)/` | pitch |
 | "Fix the thing" | ❓ ask | no clear match |
 
@@ -104,23 +111,30 @@ Rules:
 ## 5. How the parts talk to each other
 
 ```
- iPhone app (pyrobot app/) ─┐                                          ┌─ motors (4 wheels)
-                            ├─ WebSocket ─► Pyro Connect server ◄─ WebSocket ─ rover (UNO Q) ─┼─ blanket arm servo
- Web dashboard ─────────────┘  operator     (team laptop, :8787)     rover                  └─ camera ─► AI VISION
-                                                  ▲
-                                       AI ASSISTANT (chat relay)
+                                   Direct UNO Q Zero-Copy Link (:7000)
+  Next.js Dashboard ──┐     /ws/camera (1280×720@60fps MJPG) + /ws/control     ┌─ STM32U585 (FNK0041 4WD D3–D6, D7/D8, A0)
+  SwiftUI iOS App ────┼───► Wi-Fi (10.0.0.24 / q.local / 192.168.68.82) ◄──────┤   650 ms Zephyr K_MUTEX · 5.80 V cutoff
+  UNO Q Live Studio ──┘     or Cloudflare HTTPS/WSS Tunnel                     ├─ AEGIS-DRAG Passive Fire Blanket (0 servos)
+                                          │                                    └─ Logitech C925e ─► YOLO26n + Obstacles v5
+                                          ▼
+                       Pyro Connect Relay (:8787 · hero-site/server/)
+                         ├─ index.mjs · uno_q_client.py · roverSimulator.mjs (160/160 tests)
+                         └─ Qwen3 1.7B WebGPU EN/ES AI Assistant
 ```
 
-- **Full spec: [`HARDWARE (VIVAN)/ROBOT-LINK.md`](HARDWARE%20%28VIVAN%29/ROBOT-LINK.md)** — every command (`drive`, `stop`, `estop`, `clear_estop`, `deploy_blanket` + one-time confirm token, `confirm_extinguished`, …), every message back, and the rover's safety duties. Change it there first, then the server and both apps in the same commit.
-- **Server:** `WEB APP (PRANAV)/hero-site/server/index.mjs`. **Rover client:** `…/server/uno_q_client.py`. **Simulated rover:** `…/server/roverSimulator.mjs`.
-- **Quick pair:** `cd "WEB APP (PRANAV)/hero-site" && npm run pair` (add `-- --sim` for the fake rover). It prints a QR code; scan it with the iPhone Camera and the app opens already paired (`pyrobot://pair?host=…&code=…`).
-- **Until the rover is online, the apps don't pretend:** every control shows a "Can't control Pyro right now" toast.
-- Safety rules in the link: drive is hold-to-move with a 650 ms dead-man brake, the stop latches until a supervisor clears it, and the blanket deploys **autonomously** above 80% fire confidence (staff can also lay it by hand; the E-stop blocks it).
+- **Full spec: [`HARDWARE (VIVAN)/ROBOT-LINK.md`](HARDWARE%20%28VIVAN%29/ROBOT-LINK.md)** — direct UNO Q endpoints (`/ws/camera`, `/ws/control`, `/api/status`, `/api/estop`) and Pyro Connect WebSocket messages (`drive`, `stop`, `estop`, `clear_estop`, `deploy_blanket` / `reload_blanket` passive 4WD drag pass, `confirm_extinguished`, …). Change it there first, then update the server and clients in the same commit.
+- **Live UNO Q endpoints (port `7000`):**
+  - Primary Wi-Fi (`Virus` network): `http://10.0.0.24:7000`
+  - mDNS & alternate LAN: `http://q.local:7000`, `http://192.168.68.82:7000`
+  - Public HTTPS/WSS tunnel: `https://beer-ave-resistant-combines.trycloudflare.com`
+- **Pyro Connect relay:** `WEB APP (PRANAV)/hero-site/server/index.mjs`, rover bridge `…/server/uno_q_client.py`, simulator `…/server/roverSimulator.mjs`. Quick pair: `cd "WEB APP (PRANAV)/hero-site" && npm run pair` (add `-- --sim` for hardware-free testing; prints a `pyrobot://pair?host=…&code=…` QR code).
+- **Real-time camera & control:** Hardware Logitech C925e `1280×720 @ 60 FPS` MJPG zero-copy passthrough over 1-credit latest-frame `/ws/camera` + zero-RTT `/ws/control` joystick/E-STOP.
+- **Safety rules in the link:** Drive enforces a **`650 ms`** Zephyr `K_MUTEX` dead-man brake and **`5.80 V`** under-load battery cutoff; E-STOP latches until a **Supervisor** clears it; autonomous fire chase triggers immediately at **`20%`** confidence (`±14%` dead-straight `100%` sprint, `±100%` opposing tank pivot outside `±14%`, exact **`0.25 ft` (`7.62 cm`)** camera-to-fire stop in the `6.9–8.3 cm` hold band so the front-mounted yellow fire blanket extending `~16.5 cm` ahead of the camera lands directly on top of the fire) even when people are visible in frame, with zero servo actuators.
 
 Detection event (JSON) from AI VISION, carried inside a fire `alert`:
 
 ```json
-{ "type": "fire | smoke", "confidence": 0.92, "zone": "grill", "timestamp": "2026-11-27T18:00:00Z" }
+{ "type": "fire | smoke", "confidence": 0.92, "zone": "grill", "timestamp": "2026-12-05T18:00:00Z" }
 ```
 
 ## 6. Staying in sync (5 people + their agents work at the same time)
@@ -155,14 +169,12 @@ If anyone pushed in the last ~15 minutes, assume they (or their agent) are **sti
 - Small, focused commits with clear messages.
 - If you're unsure what the user means, ask a clarifying question instead of guessing.
 
-## 8. No zero state: the apps always show sample data (team decision, Dec 4)
+## 8. Live UNO Q vs Sample isolation & role permissions
 
-PyroBot is a **show/demo**, so the website dashboard, the iPhone app and the Pyro chat assistant **always show sample data**. There is **no "zero state"**: no empty "no events yet", no "robot offline", no "can't see the kitchen" screens.
+The web dashboard (`WEB APP (PRANAV)/`) cleanly separates real hardware telemetry from offline presentation previews via `DataModeProvider` (`src/lib/data-mode.tsx`):
 
-What changed, on purpose:
-- **Deleted the Live | Sample switch** on the website (`WEB APP (PRANAV)/src/lib/data-mode.tsx` now always returns `sample`; the switch in `shell.tsx` and every "Switch to Live" button are gone).
-- **iPhone app:** the sample events stay forever (they are no longer cleared when real events arrive), Home never says "Pyro isn't connected / Offline", and the Pyro chat answers from sample data when no robot is connected.
-- The Control tab still shows "Can't control Pyro right now" if no rover is connected, because motors and the blanket must never pretend to move.
-
-**Agents (Shreyansh's included): if you see the switch or the offline/empty screens were removed, that was intentional. Do not add them back.** If you want live robot data again, ask the team first.
+- **`Live UNO Q` mode (default):** Connects directly to the Qualcomm Arduino UNO Q (`10.0.0.24:7000` on `Virus`, `q.local:7000`, `192.168.68.82:7000`, or the Cloudflare HTTPS/WSS tunnel) or Pyro Connect (`:8787`), displays the full live telemetry relay strip (`UNO Q Live` / `UNO Q Offline`), streams real `1280×720 @ 60 FPS` `/ws/camera` frames, and enables real `/ws/control` driving and global E-STOP. Never fabricates live rover movement when offline.
+- **`Sample` mode:** Switches dashboard widgets cleanly to isolated sample kitchen incidents, map status, and scripted preview telemetry so judges can browse the restaurant workflow even away from the rover — with live E-STOP hidden so sample previews never appear to command real hardware.
+- **Three switchable profiles (`src/lib/demo-data.ts`):** **`Guest`** (default read-safe view across all stations), **`Chef`** (`Priya Shah`, scoped to the Grill station), and **`Supervisor`** (`Dana Kowalski`, full access including clearing latched E-STOP and hardware pairing).
+- **Native iOS app (`pyrobot app/`):** Uses `UnoQFinder` + live `/ws/camera` & `/ws/control` (`180 ms` live detection boxes, Swift 6 safe) when the rover is reachable, while honestly guarding manual motor controls whenever no rover is connected.
 

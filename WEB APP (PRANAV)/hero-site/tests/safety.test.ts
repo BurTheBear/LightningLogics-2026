@@ -551,10 +551,10 @@ describe("PyroBot safety & product invariants", () => {
     );
   });
 
-  it("12. Enforces the autonomous >=50% passive AEGIS-DRAG safety contract, zero water/electrical misuse, and immediate hardware/app E-Stop override", () => {
+  it("12. Enforces the autonomous >=20% passive AEGIS-DRAG safety contract, zero water/electrical misuse, and immediate hardware/app E-Stop override", () => {
     const rootDir = fileURLToPath(new URL("..", import.meta.url));
 
-    // 1. Hardware component specs must declare autonomous 50% passive AEGIS-DRAG & hardware E-Stop override.
+    // 1. Hardware component specs must declare autonomous 20% passive AEGIS-DRAG & hardware E-Stop override.
     const blanketArm = COMPONENT_BY_ID.get("blanket-arm");
     const fireBlanket = COMPONENT_BY_ID.get("fire-blanket");
     const unoQ = COMPONENT_BY_ID.get("arduino-uno-q");
@@ -564,20 +564,20 @@ describe("PyroBot safety & product invariants", () => {
     const armCopy = `${blanketArm.name} ${blanketArm.description} ${blanketArm.spec}`;
     assert.match(armCopy, /aegis-?drag/i);
     assert.match(armCopy, /passive/i);
-    assert.match(armCopy, /50\s*%/);
+    assert.match(armCopy, /20\s*%/);
     assert.match(armCopy, /zero\s+(?:actuators?|motors?|motorized\s+arms?)/i);
 
     const unoCopy = `${unoQ.description} ${unoQ.spec} ${unoQ.interfaceSpec}`;
-    assert.match(unoCopy, /50\s*%/);
-    assert.match(unoCopy, /1\.0\s*ft|30\.5\s*cm/i);
+    assert.match(unoCopy, /20\s*%/);
+    assert.match(unoCopy, /0\.25\s*ft|7\.62\s*cm/i);
     assert.match(unoCopy, /e-?stop|emergency\s*stop/i);
 
     const stopCopy = `${manualStop.description} ${manualStop.spec} ${manualStop.interfaceSpec}`;
     assert.match(stopCopy, /override/i);
     assert.match(stopCopy, /hardwired/i);
-    assert.match(stopCopy, /50\s*%/);
+    assert.match(stopCopy, /20\s*%/);
 
-    // 2. Story specs (including BUILD_STAGES) must enforce autonomous 50% passive AEGIS-DRAG, 1.0 ft stop, zero water, and hardware + app E-Stop override.
+    // 2. Story specs (including BUILD_STAGES) must enforce autonomous 20% passive AEGIS-DRAG, 0.25 ft stop, zero water, and hardware + app E-Stop override.
     const storySafetyCorpus = [
       HERO_COPY.lead,
       WHAT_IS_PYRO.lead,
@@ -593,8 +593,8 @@ describe("PyroBot safety & product invariants", () => {
 
     assert.match(
       storySafetyCorpus,
-      /(?:>|at|above|exceeds?|passes?|locks?\s+on\s+at)\s*50\s*%/i,
-      "Expected story specs to state the 50% fire-confidence autonomous lock threshold",
+      /(?:>|at|above|exceeds?|passes?|locks?\s+on\s+at)\s*20\s*%/i,
+      "Expected story specs to state the 20% fire-confidence autonomous lock threshold",
     );
     assert.match(
       storySafetyCorpus,
@@ -603,8 +603,8 @@ describe("PyroBot safety & product invariants", () => {
     );
     assert.match(
       storySafetyCorpus,
-      /1\.0\s*ft|30\.5\s*cm/i,
-      "Expected story specs to specify the 1.0 ft (30.5 cm) calibrated standoff stop",
+      /0\.25\s*ft|7\.62\s*cm/i,
+      "Expected story specs to specify the 0.25 ft (7.62 cm) calibrated camera-to-fire stop",
     );
     assert.match(
       storySafetyCorpus,
@@ -653,38 +653,38 @@ describe("PyroBot safety & product invariants", () => {
       );
     }
 
-    // 3. Assistant runtime enforces the strictly >50% auto-deploy threshold boundary and hardware/app E-Stop contract.
-    for (const conf of [50.1, 85.0]) {
+    // 3. Assistant runtime enforces the strictly >20% auto-deploy threshold boundary and hardware/app E-Stop contract.
+    for (const conf of [20.1, 85.0]) {
       const aboveAlert = formatFireAlertReply("Grill, pan 2", conf);
-      assert.match(aboveAlert, /above\s*50\s*%/i);
+      assert.match(aboveAlert, /above\s*20\s*%/i);
       assert.match(aboveAlert, /aegis-?drag/i);
-      assert.match(aboveAlert, /1\.0\s*ft|30\.5\s*cm/i);
+      assert.match(aboveAlert, /0\.25\s*ft|7\.62\s*cm/i);
       assert.match(aboveAlert, /auto(?:matic(?:ally)?|-?deploy)/i);
       assert.match(aboveAlert, /e-?stop/i);
     }
 
-    for (const conf of [49.5, 49.9, 50.0]) {
+    for (const conf of [19.5, 19.9, 20.0]) {
       const belowAlert = formatFireAlertReply("Grill, pan 2", conf);
-      assert.match(belowAlert, /below\s*50\s*%/i);
+      assert.match(belowAlert, /below\s*20\s*%/i);
       assert.doesNotMatch(belowAlert, /automatically\s+locking/i);
     }
 
     const autoPolicyRes = processRobotQuery("Does Pyro deploy automatically?", INITIAL_SIM_STATE);
     assert.equal(autoPolicyRes.robotCommand, undefined);
     assert.deepEqual(autoPolicyRes.nextState, INITIAL_SIM_STATE);
-    assert.match(autoPolicyRes.reply, /50\s*%/);
+    assert.match(autoPolicyRes.reply, /20\s*%/);
     assert.match(autoPolicyRes.reply, /aegis-?drag/i);
     assert.match(autoPolicyRes.reply, /14×14″/);
     assert.match(autoPolicyRes.reply, /no\s+human\s+permission\s+required/i);
     assert.match(autoPolicyRes.reply, /app\s+(?:emergency\s+stop|e-?stop)/i);
     assert.match(autoPolicyRes.reply, /hardwired[\w\s-]*(?:e-?stop|kill\s+switch)/i);
 
-    // 4. index.html reflects autonomous 50% passive AEGIS-DRAG deploy, 1.0 ft stop, zero water, instant E-Stop override, and Reassemble -> In Action order.
+    // 4. index.html reflects autonomous 20% passive AEGIS-DRAG deploy, 0.25 ft stop, zero water, instant E-Stop override, and Reassemble -> In Action order.
     const indexHtml = readFileSync(path.join(rootDir, "index.html"), "utf8");
     assert.match(
       indexHtml,
-      /autonomous(?:ly)?[\s\S]{0,180}50\s*%|50\s*%[\s\S]{0,180}autonomous(?:ly)?/i,
-      "Expected index.html to describe autonomous deployment above 50% fire confidence",
+      /autonomous(?:ly)?[\s\S]{0,180}20\s*%|20\s*%[\s\S]{0,180}autonomous(?:ly)?/i,
+      "Expected index.html to describe autonomous deployment above 20% fire confidence",
     );
     assert.match(
       indexHtml,

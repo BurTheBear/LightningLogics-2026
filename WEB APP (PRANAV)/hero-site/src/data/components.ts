@@ -43,7 +43,7 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "AEGIS-DRAG frame",
     subsystem: "Passive drag carrier",
     description:
-      "Rigid fixed-geometry passive floor-dragging carrier frame bolted to the Freenove 4WD Smart Car (FNK0041) that holds the pre-spread 14×14″ fiberglass blanket flush to the floor plane for autonomous 50%-lock deployment with zero motorized arms, zero actuator motors, and zero mechanical linkages.",
+      "Rigid fixed-geometry passive floor-dragging carrier frame bolted to the Freenove 4WD Smart Car (FNK0041) that holds the pre-spread 14×14″ yellow fiberglass blanket flush to the floor plane for autonomous 20%-lock deployment with zero motorized arms, zero actuator motors, and zero mechanical linkages.",
     spec: "100% passive floor-drag carrier frame, zero actuators, <5\u00A0s manual reset",
     massG: "96\u00A0g",
     material: "Rigid anodized 6061 aluminum rail and stainless deck fasteners",
@@ -62,8 +62,8 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "Arduino UNO Q",
     subsystem: "On-device AI compute",
     description:
-      "Pairs a Dragonwing QRB2210 ARM64 Linux MPU and STM32U585 Zephyr MCU to run local YOLO26n fire detection at a 50% threshold with dead-straight pursuit, 1.0\u00A0ft (30.5\u00A0cm) calibrated standoff braking, sub-50\u00A0ms WebSockets, instant hardware E-stop override, and a 70% CPU thermal cap.",
-    spec: "Dragonwing QRB2210 + STM32U585, 50% fire lock, 1.0\u00A0ft (30.5\u00A0cm) stop, ≤70% CPU cap",
+      "Pairs a Dragonwing QRB2210 ARM64 Linux MPU and STM32U585 Zephyr MCU to run local YOLO26n fire detection at a 20% threshold with active 4WD tank-pivot turning, exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire braking so the front yellow fire blanket covers the fire directly, sub-50\u00A0ms WebSockets, instant hardware E-stop override, and a 70% CPU thermal cap.",
+    spec: "Dragonwing QRB2210 + STM32U585, 20% fire lock, 0.25\u00A0ft (7.62\u00A0cm) stop, ≤70% CPU cap",
     massG: "42\u00A0g",
     material: "Matte black FR-4 PCB with shielded Qualcomm SoC and STM32U585",
     interfaceSpec: "USB-C UVC, Arduino_RouterBridge RPC, /ws/camera & /ws/control (<50\u00A0ms)",
@@ -81,7 +81,7 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "Logitech C925e",
     subsystem: "Optical fire perception",
     description:
-      "Forward-elevated Logitech C925e 720p MJPG webcam mounted at 16.0\u00A0cm mast height with 70.42° horizontal FOV for local YOLO26n fire detection, calibrated 1.0\u00A0ft (30.5\u00A0cm) distance estimation, and sub-50\u00A0ms /ws/camera streaming even with people in view.",
+      "Forward-elevated Logitech C925e 720p MJPG webcam mounted at 16.0\u00A0cm mast height with 70.42° horizontal FOV for local YOLO26n fire detection, calibrated 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire distance estimation, and sub-50\u00A0ms /ws/camera streaming even with people in view.",
     spec: "Logitech C925e 720p MJPG, 16.0\u00A0cm mast, 78° DFOV (70.42° HFOV), <50\u00A0ms /ws/camera",
     massG: "68\u00A0g",
     material: "HD glass optic, matte ABS housing, and rigid mast riser",
@@ -100,7 +100,7 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "Ultrasonic head",
     subsystem: "Standoff and bumper guard",
     description:
-      "Fixed front-facing 40\u00A0kHz HC-SR04 ultrasonic rangefinder on pins D7 and D8 that fuses 75%-weighted range into the 1.0\u00A0ft (30.5\u00A0cm) fire standoff stop and enforces a hard 26\u00A0cm forward collision guard with zero moving parts.",
+      "Fixed front-facing 40\u00A0kHz HC-SR04 ultrasonic rangefinder on pins D7 and D8 that fuses 80%-weighted range into the exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire stop so the front yellow fire blanket covers the fire directly, and enforces a hard 26\u00A0cm forward patrol collision guard with zero moving parts.",
     spec: "HC-SR04 40\u00A0kHz fixed mount, 180\u00A0ms poll, <26\u00A0cm forward guard",
     massG: "21\u00A0g",
     material: "Dual aluminum ultrasonic transducers and fixed acrylic bracket",
@@ -119,8 +119,8 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "Manual E-stop",
     subsystem: "Fail-safe override",
     description:
-      "Hardwired red mushroom switch that provides immediate hardware E-stop override of autonomous 50%-threshold fire pursuit by cutting 4WD drive power in hardware alongside the <15\u00A0ms /ws/control latch and 650\u00A0ms MCU dead-man watchdog.",
-    spec: "Ø40\u00A0mm mushroom, hardwired NC override of 50% auto-pursuit (<15\u00A0ms latch)",
+      "Hardwired red mushroom switch that provides immediate hardware E-stop override of autonomous 20%-threshold fire pursuit by cutting 4WD drive power in hardware alongside the <15\u00A0ms /ws/control latch and 650\u00A0ms MCU dead-man watchdog.",
+    spec: "Ø40\u00A0mm mushroom, hardwired NC override of 20% auto-pursuit (<15\u00A0ms latch)",
     massG: "58\u00A0g",
     material: "High-impact ABS collar and silver normally closed contacts",
     interfaceSpec: "Hardwired NC series power cutout + latched STM32 E-STOP RPC",
@@ -233,8 +233,8 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "TT motors",
     subsystem: "4WD symmetric propulsion",
     description:
-      "Four 1:48 geared DC motors driven by symmetric left-and-right PWM inside the ±32% dead-straight corridor with 65–68% anti-stall pivot torque and proportional braking to halt cleanly at 1.0\u00A0ft (30.5\u00A0cm).",
-    spec: "4×\u00A01:48 geared DC, symmetric L==R straight pursuit, ≥65% anti-stall pivot",
+      "Four 1:48 geared DC motors combining symmetric left-and-right straight drive inside ±14% with forward arc-steering and ≥80% active 4WD tank-pivot turning plus proportional braking to halt cleanly at 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire.",
+    spec: "4×\u00A01:48 geared DC, active 4WD tank-pivot turning (≥80% PWM), 0.25\u00A0ft stop",
     massG: "116\u00A0g (4×\u00A029\u00A0g)",
     material: "Polycarbonate gearbox and brushed DC can",
     interfaceSpec: "FNK0041 D3/D4 dir + D5/D6 PWM, 650\u00A0ms MCU dead-man watchdog",
@@ -252,7 +252,7 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "4WD wheels",
     subsystem: "Floor traction",
     description:
-      "Four Ø65\u00A0mm Freenove 4WD ribbed rubber tires on yellow five-spoke rims delivering steady traction to drag the passive AEGIS-DRAG fire blanket cleanly across kitchen floors and halt accurately at 1.0\u00A0ft (30.5\u00A0cm).",
+      "Four Ø65\u00A0mm Freenove 4WD ribbed rubber tires on yellow five-spoke rims delivering steady traction to position the front yellow passive AEGIS-DRAG fire blanket directly over kitchen flames and halt accurately at 0.25\u00A0ft (7.62\u00A0cm).",
     spec: "4×\u00A0Ø65\u00A0mm ribbed rubber, Freenove 5-spoke rim, high-grip drag tread",
     massG: "136\u00A0g (4×\u00A034\u00A0g)",
     material: "Ribbed rubber tread and yellow ABS rim",
@@ -271,7 +271,7 @@ export const ROBOT_COMPONENTS: RobotComponentMeta[] = [
     shortLabel: "RGB bar and IR",
     subsystem: "Status and edge guidance",
     description:
-      "Front RGB status LEDs on pins D11 through D13 and underside three-channel IR tracker signaling clear standby, 50%-locked fire pursuit, calibrated 1.0\u00A0ft standoff hold, and fast-blink E-stop states.",
+      "Front RGB status LEDs on pins D11 through D13 and underside three-channel IR tracker signaling clear standby, 20%-locked fire pursuit, exact 0.25\u00A0ft camera-to-fire stop hold, and fast-blink E-stop states.",
     spec: "D11–D13 RGB status indicators, 8×\u00A0WS2812B bar, 3-channel underside IR",
     massG: "22\u00A0g",
     material: "Black FR-4 PCB, RGB LEDs, and underside IR diodes",

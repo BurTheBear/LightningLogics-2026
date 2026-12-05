@@ -228,7 +228,7 @@ struct Pairing: Codable, Equatable {
 
 /// Finds the Arduino UNO Q on ANY Wi-Fi: the robot's address changes per network
 /// (192.168.68.82 is only Shreyansh's Wi-Fi), so we scan the phone's own subnet on port 7000.
-enum UnoQFinder {
+nonisolated enum UnoQFinder {
     /// The phone's Wi-Fi IPv4 address, e.g. "192.168.1.23" (en0 = Wi-Fi on iPhone).
     static func phoneWiFiAddress() -> String? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
@@ -519,8 +519,10 @@ final class RobotSocket {
 
 // MARK: - Live camera (same system as the website's ZeroLagCamera)
 //
-// The UNO Q sends one JPEG per WebSocket message on /ws/camera. After we show a frame we
-// send "n" back, so at most 2 frames are ever on the way: no backlog, no growing delay.
+// The UNO Q sends one JPEG per WebSocket message on /ws/camera under strict 1-credit
+// latest-frame flow control. We send the "k" credit ack immediately on frame receipt so
+// the next frame's network transit overlaps with off-main-thread JPEG decoding, while a
+// single-slot drop-oldest decoder ensures only the latest frame renders (zero queue buildup).
 // All of this runs OFF the main thread (@concurrent) so the screen never stutters.
 
 /// A camera picture that is already decoded, ready to draw.
@@ -542,7 +544,13 @@ nonisolated enum CameraStream {
     static func decode(_ data: Data) -> CameraPicture? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let img = CGImageSourceCreateImageAtIndex(
-                src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+                src,
+                0,
+                [
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceShouldCache: true,
+                ] as CFDictionary
+              )
         else { return nil }
         return CameraPicture(image: img)
     }
@@ -558,13 +566,109 @@ nonisolated enum CameraStream {
         }
     }
 
-    /// Streams /ws/camera until it drops. Returns true if at least one frame arrived.
+    /// Single-slot drop-oldest off-main-thread JPEG decoder.
+    /// Overwrites any unread older JPEG immediately so there is zero queue buildup
+    /// and only the newest frame is decoded and rendered.
+    nonisolated private final class LatestFrameDecoder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var latestJPEG: Data?
+        private var isDecoding = false
+        private var finished = false
+        private var decodeTask: Task<Void, Never>?
+        private let onFrame: @Sendable (CameraPicture) async -> Void
+        private let onDecoded: (@Sendable () -> Void)?
+
+        init(
+            onFrame: @escaping @Sendable (CameraPicture) async -> Void,
+            onDecoded: (@Sendable () -> Void)? = nil
+        ) {
+            self.onFrame = onFrame
+            self.onDecoded = onDecoded
+        }
+
+        func submit(_ jpeg: Data) {
+            var shouldStart = false
+            lock.lock()
+            if !finished {
+                latestJPEG = jpeg
+                if !isDecoding {
+                    isDecoding = true
+                    shouldStart = true
+                }
+            }
+            lock.unlock()
+
+            if shouldStart {
+                let task = Task.detached(priority: .userInitiated) { [weak self] in
+                    await self?.drainLoop()
+                }
+                lock.lock()
+                if finished {
+                    lock.unlock()
+                    task.cancel()
+                } else if isDecoding {
+                    decodeTask = task
+                    lock.unlock()
+                } else {
+                    lock.unlock()
+                }
+            }
+        }
+
+        func finish() {
+            lock.lock()
+            finished = true
+            latestJPEG = nil
+            let task = decodeTask
+            decodeTask = nil
+            lock.unlock()
+            task?.cancel()
+        }
+
+        private func isFinished() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished
+        }
+
+        private func popLatest() -> Data? {
+            lock.lock()
+            defer { lock.unlock() }
+            if finished {
+                isDecoding = false
+                latestJPEG = nil
+                decodeTask = nil
+                return nil
+            }
+            if let jpeg = latestJPEG {
+                latestJPEG = nil
+                return jpeg
+            }
+            isDecoding = false
+            decodeTask = nil
+            return nil
+        }
+
+        private func drainLoop() async {
+            while !Task.isCancelled, let jpeg = popLatest() {
+                guard let picture = CameraStream.decode(jpeg) else { continue }
+                if isFinished() || Task.isCancelled { return }
+                onDecoded?()
+                await onFrame(picture)
+            }
+        }
+    }
+
+    /// Streams /ws/camera until it drops. Returns true if at least one frame decoded.
     @concurrent
     static func runSocket(_ url: URL, onFrame: @escaping @Sendable (CameraPicture) async -> Void) async -> Bool {
         let task = URLSession.shared.webSocketTask(with: url)
         task.maximumMessageSize = 8 * 1024 * 1024
         task.resume()
         let clock = Clock()
+        let decoder = LatestFrameDecoder(onFrame: onFrame) {
+            clock.tick()
+        }
         // Give up if the first frame takes > 2.5 s (tunnel blocks WebSockets) or frames stop for 3 s.
         let watchdog = Task.detached {
             while !Task.isCancelled {
@@ -578,20 +682,23 @@ nonisolated enum CameraStream {
         }
         defer {
             watchdog.cancel()
+            decoder.finish()
             task.cancel(with: .goingAway, reason: nil)
         }
         await withTaskCancellationHandler {
             while !Task.isCancelled {
                 guard let message = try? await task.receive() else { break }
-                guard case .data(let jpeg) = message else { continue }
-                if let picture = decode(jpeg) {
-                    clock.tick()
-                    await onFrame(picture)
+                guard case .data(let jpeg) = message, !jpeg.isEmpty else { continue }
+                // Send "k" credit ack immediately on frame receipt to overlap next-frame transit with decode.
+                task.send(.string("k")) { error in
+                    if error != nil {
+                        task.cancel(with: .goingAway, reason: nil)
+                    }
                 }
-                // "Ready for the next one" (credit back to the robot, like the website).
-                try? await task.send(.string("n"))
+                decoder.submit(jpeg)
             }
         } onCancel: {
+            decoder.finish()
             task.cancel(with: .goingAway, reason: nil)
         }
         return clock.status().frames > 0
@@ -600,16 +707,14 @@ nonisolated enum CameraStream {
     nonisolated private final class MJPEGDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let lock = NSLock()
         private var buffer = Data()
-        private var latestJPEG: Data?
-        private var isDecoding = false
         private var finished = false
         private var continuation: CheckedContinuation<Void, Never>?
-        private let onFrame: @Sendable (CameraPicture) async -> Void
+        private let decoder: LatestFrameDecoder
         private let soi = Data([0xFF, 0xD8])
         private let eoi = Data([0xFF, 0xD9])
 
         init(onFrame: @escaping @Sendable (CameraPicture) async -> Void) {
-            self.onFrame = onFrame
+            self.decoder = LatestFrameDecoder(onFrame: onFrame)
             self.buffer.reserveCapacity(256 * 1024)
         }
 
@@ -633,9 +738,9 @@ nonisolated enum CameraStream {
             finished = true
             let cont = continuation
             continuation = nil
-            latestJPEG = nil
             buffer.removeAll(keepingCapacity: false)
             lock.unlock()
+            decoder.finish()
             cont?.resume()
         }
 
@@ -654,13 +759,13 @@ nonisolated enum CameraStream {
         }
 
         nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            var extracted: Data?
             lock.lock()
             guard !finished else {
                 lock.unlock()
                 return
             }
             buffer.append(data)
-            var extracted: Data?
             // Keep only the NEWEST complete frame in the buffer; drop older ones (no lag build-up).
             if let end = buffer.range(of: eoi, options: .backwards),
                let start = buffer.range(of: soi, options: .backwards, in: buffer.startIndex..<end.lowerBound) {
@@ -672,45 +777,10 @@ nonisolated enum CameraStream {
             } else if buffer.count > 2_000_000 {
                 buffer.removeAll(keepingCapacity: true)
             }
-
-            var shouldStartDecode = false
-            if let jpeg = extracted {
-                latestJPEG = jpeg
-                if !isDecoding {
-                    isDecoding = true
-                    shouldStartDecode = true
-                }
-            }
             lock.unlock()
 
-            if shouldStartDecode {
-                Task.detached(priority: .userInitiated) { [weak self] in
-                    await self?.drainDecodeLoop()
-                }
-            }
-        }
-
-        private func popNextJPEG() -> Data? {
-            lock.lock()
-            defer { lock.unlock() }
-            if finished {
-                isDecoding = false
-                latestJPEG = nil
-                return nil
-            }
-            if let jpeg = latestJPEG {
-                latestJPEG = nil
-                return jpeg
-            }
-            isDecoding = false
-            return nil
-        }
-
-        private func drainDecodeLoop() async {
-            while let jpeg = popNextJPEG() {
-                if let picture = CameraStream.decode(jpeg) {
-                    await onFrame(picture)
-                }
+            if let jpeg = extracted {
+                decoder.submit(jpeg)
             }
         }
 

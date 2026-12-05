@@ -87,7 +87,9 @@ struct VisionDetection: Equatable {
     var formattedDistance: String? {
         guard let cm = distanceCm, cm.isFinite, cm > 0 else { return nil }
         let ft = cm / 30.48
-        return String(format: "~%.1f ft (%.0f cm)", ft, cm)
+        return cm < 30.0
+            ? String(format: "~%.2f ft (%.2f cm)", ft, cm)
+            : String(format: "~%.2f ft (%.0f cm)", ft, cm)
     }
 
     var readableLabel: String {
@@ -159,6 +161,24 @@ enum DriveSpeed: String, CaseIterable, Identifiable {
 enum Sensitivity: String, CaseIterable, Identifiable {
     case low = "Low", medium = "Medium", high = "High"
     var id: String { rawValue }
+
+    /// Fire detection confidence threshold sent to Arduino UNO Q (`conf_threshold`):
+    /// Low = 35%, Medium (default) = 20%, High = 15%.
+    var threshold: Double {
+        switch self {
+        case .low: 0.35
+        case .medium: 0.20
+        case .high: 0.15
+        }
+    }
+
+    var percentLabel: String {
+        switch self {
+        case .low: "35%"
+        case .medium: "20%"
+        case .high: "15%"
+        }
+    }
 }
 
 enum StaffRole: String, CaseIterable, Identifiable {
@@ -233,7 +253,11 @@ final class PyroStore {
     var personClear = true
     var obstacleBlocking = false
     var standoffCm: Double?
+    var ultrasonicCm: Double?
     var bearingDeg: Double?
+    var navAction = ""
+    var motorLeftPct = 0
+    var motorRightPct = 0
     var movementGuidance = ""
     var triangulatedPoseSummary: String?
     var externalCamConnected = false
@@ -281,7 +305,7 @@ final class PyroStore {
         Incident(kind: .stop, place: "Prep line", date: .now.addingTimeInterval(-60 * 60 * 5),
                  note: "Person stepped into the path. Pyro held still until they moved.", isSample: true),
         Incident(kind: .fire, place: "Grill", date: .now.addingTimeInterval(-60 * 60 * 26),
-                 note: "Small kitchen fire. Pyro dragged its passive AEGIS-DRAG fire blanket over it to smother the flames.", isSample: true),
+                 note: "Small kitchen fire. Pyro placed its passive AEGIS-DRAG front yellow fire blanket directly on top of the flames to smother them.", isSample: true),
         Incident(kind: .smoke, place: "Pass", date: .now.addingTimeInterval(-60 * 60 * 52),
                  note: "Burnt toast smoke near the pass. Cleared on its own.", isSample: true),
     ]
@@ -450,11 +474,97 @@ final class PyroStore {
 
     var kitchenIsClear: Bool { isSampleMode || !fireActive }
 
-    /// Calibrated approximate standoff distance from camera to active fire, formatted as `~X.X ft (XX cm)`.
+    /// Calibrated approximate camera-to-fire standoff distance (target stop: 0.25 ft / 7.62 cm, placing the front yellow fire blanket directly on top of the fire), formatted as `~0.25 ft (7.62 cm)`.
     var formattedStandoff: String? {
         guard let cm = standoffCm, cm.isFinite, cm > 0 else { return nil }
         let ft = cm / 30.48
-        return String(format: "~%.1f ft (%.0f cm)", ft, cm)
+        return cm < 30.0
+            ? String(format: "~%.2f ft (%.2f cm)", ft, cm)
+            : String(format: "~%.2f ft (%.0f cm)", ft, cm)
+    }
+
+    /// Best live front distance in cm (fire standoff while tracking fire, else live HC-SR04 ultrasonic).
+    var liveDistanceCm: Double? {
+        if let cm = standoffCm, cm.isFinite, cm > 0 { return cm }
+        if let u = ultrasonicCm, u.isFinite, u > 0 { return u }
+        return nil
+    }
+
+    /// Calibrated live front distance formatted as `~0.25 ft (7.62 cm)`.
+    var formattedLiveDistance: String? {
+        guard let cm = liveDistanceCm else { return nil }
+        let ft = cm / 30.48
+        return cm < 30.0
+            ? String(format: "~%.2f ft (%.2f cm)", ft, cm)
+            : String(format: "~%.2f ft (%.0f cm)", ft, cm)
+    }
+
+    /// Live differential-drive motor command percentages (`L:+60% R:+60%`).
+    var formattedMotorLR: String {
+        func signed(_ pct: Int) -> String { pct > 0 ? "+\(pct)%" : "\(pct)%" }
+        return "L:\(signed(motorLeftPct)) R:\(signed(motorRightPct))"
+    }
+
+    /// Live horizontal fire/target bearing formatted as `14° L`, `18° R`, or `0° CTR`.
+    var formattedBearing: String? {
+        guard let deg = bearingDeg, deg.isFinite else { return nil }
+        let rounded = Int(deg.rounded())
+        if rounded == 0 { return "0° CTR" }
+        return rounded < 0 ? "\(abs(rounded))° L" : "\(rounded)° R"
+    }
+
+    /// Concise live navigation action label relayed from Arduino UNO Q.
+    var readableNavAction: String {
+        if isSampleMode { return "SAMPLE · CLEAR" }
+        if !canControl { return link == .connecting ? "SEARCHING" : "STANDBY" }
+        if manualStop { return "E-STOP HALT" }
+        switch navAction.uppercased() {
+        case "TURN_LEFT": return "TURN LEFT"
+        case "TURN_RIGHT": return "TURN RIGHT"
+        case "MOVE_FORWARD": return "MOVE FORWARD"
+        case "FIRE_STANDOFF_HOLD": return "STOPPED 0.25 FT"
+        case "DRAG_BLANKET_READY": return "BLANKET ON FIRE · 0.25 FT"
+        case "YELLOW_BLANKET_SMOTHER": return "YELLOW BLANKET SMOTHER"
+        case "BACK_UP_SLIGHTLY": return "BACK UP → 0.25 FT"
+        case "ESTOP_HALT": return "E-STOP HALT"
+        case "PATROL_CLEAR": return "CLEAR · READY"
+        case "AI_PATROL_CRUISE": return "MOVE FORWARD"
+        case "AI_PIVOT_LEFT": return "TURN LEFT"
+        case "AI_PIVOT_RIGHT": return "TURN RIGHT"
+        case "AI_ESCAPE_REVERSE": return "ESCAPE REVERSE"
+        case "AI_DARK_LENS_HOLD": return "LENS DARK · HOLD"
+        case "IGNORE_SAFE_FLAME": return "SAFE FLAME · HOLD"
+        case "INSPECT_SMOKE_LEFT": return "SMOKE · TURN LEFT"
+        case "INSPECT_SMOKE_RIGHT": return "SMOKE · TURN RIGHT"
+        case "MONITOR_SMOKE": return "MONITOR SMOKE"
+        case "AWAITING_MODEL": return "AWAITING MODEL"
+        case "WAITING_FOR_CAMERA": return "WAITING CAMERA"
+        case "":
+            if firePhase == .inRange { return "STOPPED 0.25 FT" }
+            return fireActive ? "TRACKING FIRE" : "CLEAR · READY"
+        default:
+            return navAction.replacingOccurrences(of: "_", with: " ").uppercased()
+        }
+    }
+
+    /// SF Symbol representing the live navigation / turning action.
+    var navActionSymbol: String {
+        if isSampleMode { return "sparkles" }
+        if !canControl { return "wifi.slash" }
+        if manualStop { return "hand.raised.fill" }
+        switch navAction.uppercased() {
+        case "TURN_LEFT", "AI_PIVOT_LEFT", "INSPECT_SMOKE_LEFT": return "arrow.turn.up.left"
+        case "TURN_RIGHT", "AI_PIVOT_RIGHT", "INSPECT_SMOKE_RIGHT": return "arrow.turn.up.right"
+        case "MOVE_FORWARD", "AI_PATROL_CRUISE": return "arrow.up"
+        case "BACK_UP_SLIGHTLY", "AI_ESCAPE_REVERSE": return "arrow.down"
+        case "FIRE_STANDOFF_HOLD": return "flame.fill"
+        case "DRAG_BLANKET_READY", "YELLOW_BLANKET_SMOTHER": return "shield.lefthalf.filled"
+        case "ESTOP_HALT": return "stop.fill"
+        case "IGNORE_SAFE_FLAME": return "flame"
+        case "MONITOR_SMOKE": return "smoke.fill"
+        default:
+            return firePhase == .inRange ? "flame.fill" : "checkmark.shield.fill"
+        }
     }
 
     /// Passive AEGIS-DRAG fire-handling progression. Drives "fire mode" across the app.
@@ -465,8 +575,15 @@ final class PyroStore {
 
     var firePhase: FirePhase {
         guard !isSampleMode, canControl else { return .none }
+        let action = navAction.uppercased()
+        if action == "YELLOW_BLANKET_SMOTHER" {
+            return .inRange
+        }
         if fireActive {
-            if let cm = standoffCm, cm.isFinite, cm > 0, cm <= 45.0 {
+            if action == "FIRE_STANDOFF_HOLD" || action == "DRAG_BLANKET_READY" {
+                return .inRange
+            }
+            if let cm = standoffCm, cm.isFinite, cm > 0, cm <= 9.5 {
                 return .inRange
             }
             return .spotted
@@ -668,7 +785,11 @@ final class PyroStore {
         personClear = true
         obstacleBlocking = false
         standoffCm = nil
+        ultrasonicCm = nil
         bearingDeg = nil
+        navAction = ""
+        motorLeftPct = 0
+        motorRightPct = 0
         movementGuidance = ""
         smokeActive = false
     }
@@ -720,7 +841,7 @@ final class PyroStore {
                     }
                     consecutiveFailures = 0
                     guard applied else { return }
-                    try? await Task.sleep(for: .milliseconds(350))
+                    try? await Task.sleep(for: .milliseconds(180))
                 } catch {
                     if Task.isCancelled { return }
                     consecutiveFailures += 1
@@ -744,7 +865,7 @@ final class PyroStore {
                         return true
                     }
                     guard shouldContinue else { return }
-                    // Keep polling paired statusURL with bounded backoff so custom Cloudflare/HTTPS tunnels self-recover.
+                    // Keep polling paired statusURL with bounded 1.0–3.0 s backoff so custom Cloudflare/HTTPS tunnels self-recover.
                     let backoffSeconds = consecutiveFailures < 3 ? 1 : min(3, consecutiveFailures)
                     try? await Task.sleep(for: .seconds(backoffSeconds))
                 }
@@ -787,7 +908,8 @@ final class PyroStore {
 
     private func doubleValue(_ raw: Any?) -> Double? {
         if raw is Bool { return nil }
-        return (raw as? NSNumber)?.doubleValue
+        guard let value = (raw as? NSNumber)?.doubleValue, value.isFinite else { return nil }
+        return value
     }
 
     private func parseDetections(_ raw: Any?) -> [VisionDetection] {
@@ -797,6 +919,7 @@ final class PyroStore {
             let conf = doubleValue(item["confidence"]) ?? 0.0
             let box = (item["bbox_xyxy"] as? [Any])?.compactMap { doubleValue($0) }
             let distCm = doubleValue(item["distance_cm"])
+                ?? doubleValue(item["distance_ft"]).map { $0 * 30.48 }
             return VisionDetection(label: label, confidence: conf, bbox: box?.count == 4 ? box : nil, distanceCm: distCm)
         }
     }
@@ -863,10 +986,19 @@ final class PyroStore {
             sceneVerifier = nil
         }
 
-        fireDetections = parseDetections(json["fire_detections"])
-        obstacleDetections = parseDetections(json["obstacle_detections"])
+        let parsedFireDetections = parseDetections(json["fire_detections"])
+        if parsedFireDetections != fireDetections {
+            fireDetections = parsedFireDetections
+        }
+        let parsedObstacleDetections = parseDetections(json["obstacle_detections"])
+        if parsedObstacleDetections != obstacleDetections {
+            obstacleDetections = parsedObstacleDetections
+        }
         if let size = (json["frame_size"] as? [Any])?.compactMap({ doubleValue($0) }), size.count == 2, size[0] > 0, size[1] > 0 {
-            detectionFrameSize = CGSize(width: size[0], height: size[1])
+            let nextSize = CGSize(width: size[0], height: size[1])
+            if nextSize != detectionFrameSize {
+                detectionFrameSize = nextSize
+            }
         }
 
         if let safety = json["safety"] as? [String: Any] {
@@ -876,6 +1008,8 @@ final class PyroStore {
                 manualStop = serverStop
             }
         }
+        let topUltrasonic = doubleValue(json["ultrasonic_cm"])
+            ?? doubleValue((json["spatial_3d"] as? [String: Any])?["ultrasonic_cm"])
         if let nav = json["navigation"] as? [String: Any] {
             let isFire = nav["is_dangerous_fire"] as? Bool ?? false
             let newPersonClear = nav["person_clear"] as? Bool ?? true
@@ -914,15 +1048,22 @@ final class PyroStore {
                 )
             }
 
+            let rawAction = (nav["action"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             fireActive = isFire
             personClear = newPersonClear
             obstacleBlocking = newObstacleBlocking
             smokeActive = hasSmoke
+            navAction = rawAction
             standoffCm = doubleValue(nav["standoff_cm"])
+            ultrasonicCm = doubleValue(nav["ultrasonic_cm"]) ?? topUltrasonic
             bearingDeg = doubleValue(nav["bearing_deg"])
+            motorLeftPct = doubleValue(nav["motor_left_pct"]).map { Int($0.rounded()) } ?? 0
+            motorRightPct = doubleValue(nav["motor_right_pct"]).map { Int($0.rounded()) } ?? 0
             if let conf = doubleValue(nav["confidence"]) { confidence = conf * 100.0 }
-            roverStatus = (nav["action"] as? String)?.lowercased()
+            roverStatus = rawAction.isEmpty ? nil : rawAction.lowercased()
             movementGuidance = directionText
+        } else if let topUltrasonic {
+            ultrasonicCm = topUltrasonic
         }
         if wasOffline && !isSampleMode {
             show(Toast(title: "Arduino UNO Q connected", detail: "Auto-connected directly to PyroBot."))
@@ -1138,8 +1279,8 @@ final class PyroStore {
                 }
             case "sensitivity":
                 let lvl = (extra["level"] as? String) ?? "medium"
-                let th = lvl == "high" ? 0.35 : (lvl == "low" ? 0.65 : 0.50)
-                sendUnoQPost("api/config", body: ["conf_threshold": th])
+                let matched = Sensitivity.allCases.first { $0.rawValue.lowercased() == lvl } ?? .medium
+                sendUnoQPost("api/config", body: ["conf_threshold": matched.threshold])
             case "goto":
                 let rawZone = (extra["zone"] as? String) ?? "Kitchen"
                 let label = rawZone.capitalized
@@ -1493,6 +1634,17 @@ final class PyroStore {
         batteryPct = doubleValue(t["batteryPct"]).map { Int($0.rounded()) }
         batteryVoltageV = doubleValue(t["batteryV"]) ?? doubleValue(t["battery_v"])
         standoffCm = doubleValue(t["standoffCm"]) ?? doubleValue(t["standoff_cm"])
+        ultrasonicCm = doubleValue(t["ultrasonicCm"]) ?? doubleValue(t["ultrasonic_cm"])
+        bearingDeg = doubleValue(t["bearingDeg"]) ?? doubleValue(t["bearing_deg"])
+        if let action = (t["navAction"] as? String) ?? (t["action"] as? String) {
+            navAction = action.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let left = doubleValue(t["motorLeftPct"]) ?? doubleValue(t["motor_left_pct"]) {
+            motorLeftPct = Int(left.rounded())
+        }
+        if let right = doubleValue(t["motorRightPct"]) ?? doubleValue(t["motor_right_pct"]) {
+            motorRightPct = Int(right.rounded())
+        }
         fireActive = newFireActive
         confidence = doubleValue(t["confidence"])
     }
@@ -1717,7 +1869,7 @@ final class PyroStore {
         }
 
         if t.contains("blanket") || t.contains("aegis") || t.contains("put out") || t.contains("extinguish") {
-            return "PyroBot uses the 100% passive AEGIS-DRAG floor-dragging fiberglass fire blanket — zero arm motors. Drive Pyro across a small floor fire to drag the blanket over the flames and starve them of oxygen, or say 'stop' anytime to halt the wheels."
+            return "PyroBot uses the 100% passive AEGIS-DRAG front yellow fiberglass fire blanket — zero arm motors. It chases fire at a 20% threshold (Medium default) and stops at exact 0.25 ft (7.62 cm) camera-to-fire, placing the front yellow fire blanket directly on top of small floor fires to starve them of oxygen. Say 'stop' anytime to halt the wheels."
         }
         if t.contains("spill") || t.contains("mop") {
             return "I only handle fire and smoke. Spills are still a job for the team."

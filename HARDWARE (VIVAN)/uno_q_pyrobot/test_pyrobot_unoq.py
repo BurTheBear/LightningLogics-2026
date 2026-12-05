@@ -359,7 +359,7 @@ class TestLocalOnnxModels(unittest.TestCase):
         self.assertEqual(det.names, EXPECTED_FIRE_CLASSES)
 
         frame = _make_synthetic_test_image(640, 480)
-        dets, ms = det.detect(frame, conf_th=0.35)
+        dets, ms = det.detect(frame, conf_th=0.20)
         self.assertIsInstance(dets, list)
         self.assertGreater(ms, 0.0)
         self._assert_detection_schema(dets, set(EXPECTED_FIRE_CLASSES.values()), 640, 480)
@@ -373,7 +373,7 @@ class TestLocalOnnxModels(unittest.TestCase):
         self.assertEqual(det.names, EXPECTED_FIRE_CLASSES)
 
         frame = _make_synthetic_test_image(640, 480)
-        dets, ms = det.detect(frame, conf_th=0.35)
+        dets, ms = det.detect(frame, conf_th=0.20)
         self.assertIsInstance(dets, list)
         self.assertGreater(ms, 0.0)
         self._assert_detection_schema(dets, set(EXPECTED_FIRE_CLASSES.values()), 640, 480)
@@ -460,70 +460,72 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertEqual(unoq_main._categorize_unified_label("chair_obstacle"), ("obstacle", "furniture_obstacle"))
 
     def test_01_dangerous_fire_far_left_turns_left(self) -> None:
-        # cx = 100 -> dx_norm = -0.6875 (< -0.36)
+        # cx = 100 -> dx_norm = -0.6875 (< -0.14) -> full ±100% opposing tank pivot
         fire = [_make_det("dangerous_fire", [60, 180, 140, 260], confidence=0.88)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "TURN_LEFT")
-        self.assertLess(nav["steer"], 0.0)
-        self.assertLess(nav["motor_left_pct"], nav["motor_right_pct"])
+        self.assertEqual(nav["steer"], -1.0)
+        self.assertEqual(nav["motor_left_pct"], -100)
+        self.assertEqual(nav["motor_right_pct"], 100)
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
         self.assertTrue(nav["person_clear"])
 
     def test_02_dangerous_fire_far_right_turns_right(self) -> None:
-        # cx = 540 -> dx_norm = +0.6875 (> +0.36)
+        # cx = 540 -> dx_norm = +0.6875 (> +0.14) -> full ±100% opposing tank pivot
         fire = [_make_det("dangerous_fire", [500, 180, 580, 260], confidence=0.86)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "TURN_RIGHT")
-        self.assertGreater(nav["steer"], 0.0)
-        self.assertGreater(nav["motor_left_pct"], nav["motor_right_pct"])
+        self.assertEqual(nav["steer"], 1.0)
+        self.assertEqual(nav["motor_left_pct"], 100)
+        self.assertEqual(nav["motor_right_pct"], -100)
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
 
     def test_03_dangerous_fire_slightly_right_and_far_drives_dead_straight(self) -> None:
-        # cx = 400 -> dx_norm = +0.25 (within ±0.32 dead-straight symmetric pursuit band); far -> > 1.0 ft
-        fire = [_make_det("dangerous_fire", [360, 170, 440, 250], confidence=0.84)]
+        # cx = 352 -> dx_norm = +0.10 (within ±0.14 dead-straight symmetric pursuit band); far -> > 0.25 ft
+        fire = [_make_det("dangerous_fire", [312, 170, 392, 250], confidence=0.84)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "MOVE_FORWARD")
-        self.assertGreater(nav["throttle"], 0.0)
+        self.assertEqual(nav["throttle"], 1.0)
         self.assertEqual(nav["steer"], 0.0)
-        self.assertGreater(nav["motor_left_pct"], 0)
-        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
+        self.assertEqual(nav["motor_left_pct"], 100)
+        self.assertEqual(nav["motor_right_pct"], 100)
         self.assertGreater(nav["standoff_cm"], unoq_main.DEPLOY_MAX_CM)
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
 
     def test_03b_dangerous_fire_slightly_left_and_far_drives_dead_straight(self) -> None:
-        # cx = 240 -> dx_norm = -0.25 (within ±0.32 dead-straight symmetric pursuit band)
-        fire = [_make_det("dangerous_fire", [200, 170, 280, 250], confidence=0.84)]
+        # cx = 288 -> dx_norm = -0.10 (within ±0.14 dead-straight symmetric pursuit band)
+        fire = [_make_det("dangerous_fire", [248, 170, 328, 250], confidence=0.84)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "MOVE_FORWARD")
-        self.assertGreater(nav["throttle"], 0.0)
+        self.assertEqual(nav["throttle"], 1.0)
         self.assertEqual(nav["steer"], 0.0)
-        self.assertGreater(nav["motor_left_pct"], 0)
-        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
+        self.assertEqual(nav["motor_left_pct"], 100)
+        self.assertEqual(nav["motor_right_pct"], 100)
         self.assertFalse(nav["ready_to_deploy"])
 
     def test_04_dangerous_fire_centered_and_far_moves_forward(self) -> None:
-        # cx = 320 -> dx_norm = 0.0; bw=80, y2=260 -> far (> 36 cm)
+        # cx = 320 -> dx_norm = 0.0; bw=80, y2=260 -> far (> 16 cm) -> FULL 100% MAX SPEED!
         fire = [_make_det("dangerous_fire", [280, 180, 360, 260], confidence=0.91)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "MOVE_FORWARD")
-        self.assertGreater(nav["throttle"], 0.0)
-        self.assertGreater(nav["motor_left_pct"], 0)
-        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
+        self.assertEqual(nav["throttle"], 1.0)
+        self.assertEqual(nav["motor_left_pct"], 100)
+        self.assertEqual(nav["motor_right_pct"], 100)
         self.assertGreater(nav["standoff_cm"], unoq_main.DEPLOY_MAX_CM)
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
 
     def test_05_dangerous_fire_centered_optimal_standoff_holds_passive_drag(self) -> None:
-        # cx = 320, bw = 280, y2 = 455 -> standoff ~29.1 cm (exact 1.0 ft stop band [24, 36] cm)
-        fire = [_make_det("dangerous_fire", [180, 220, 460, 455], confidence=0.93)]
+        # cx = 320, bw = 524, y2 = 460 -> standoff ~8.22 cm (exact 0.25 ft from car nose -> yellow blanket on fire!)
+        fire = [_make_det("dangerous_fire", [38, 40, 602, 460], confidence=0.93)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "FIRE_STANDOFF_HOLD")
@@ -540,12 +542,12 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertNotIn("arm_angle_deg", nav)
 
     def test_05b_five_second_fire_confirmation_safety_hold(self) -> None:
-        """Passive AEGIS-DRAG standoff must hold in CONFIRMING_FIRE for 5.0s, then DRAG_BLANKET_READY (zero servo)."""
+        """Passive AEGIS-DRAG standoff honors explicit 5.0s confirmation hold, then DRAG_BLANKET_READY (zero servo)."""
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
         rt.manual_stop = False
         rt.fire_confirm_seconds = 5.0
-        rt.deploy_threshold = 0.50
+        rt.deploy_threshold = 0.20
         rt.obstacle_detector = None
         rt.scene_verifier = None
 
@@ -555,15 +557,15 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
             imgsz = 416
             names = {0: "smoke", 1: "fire"}
 
-            def detect(self, bgr, conf_th=0.50):
+            def detect(self, bgr, conf_th=0.20):
                 return [
                     {
                         "class_id": 1,
                         "label": "fire",
                         "confidence": 0.92,
-                        "bbox_xyxy": [180.0, 220.0, 460.0, 455.0],
-                        "center_xy": [320.0, 337.5],
-                        "area_ratio": 0.21,
+                        "bbox_xyxy": [38.0, 40.0, 602.0, 460.0],
+                        "center_xy": [320.0, 250.0],
+                        "area_ratio": 0.72,
                     }
                 ], 12.0
 
@@ -631,9 +633,9 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertEqual(r3["fire_detections"][0]["bbox_xyxy"], [200.0, 200.0, 400.0, 400.0])
 
     def test_06_dangerous_fire_too_close_backs_up_slightly(self) -> None:
-        # Verify the `< 24 cm` (DEPLOY_MIN_CM) navigation branch directly.
+        # Verify the `< 7.6 cm` (DEPLOY_MIN_CM) navigation branch directly.
         fire = [_make_det("dangerous_fire", [40, 40, 600, 475], confidence=0.95)]
-        with mock.patch.object(unoq_main, "_estimate_fire_standoff_cm", return_value=18.0):
+        with mock.patch.object(unoq_main, "_estimate_fire_standoff_cm", return_value=6.2):
             nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "BACK_UP_SLIGHTLY")
@@ -643,8 +645,8 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertFalse(nav["ready_to_deploy"])
         self.assertTrue(nav["is_dangerous_fire"])
 
-    def test_06b_standoff_estimator_reaches_under_24cm_on_landscape(self) -> None:
-        # Both portrait and 640x480/1280x720 landscape frames cleanly reach < DEPLOY_MIN_CM (24 cm) for very close flames.
+    def test_06b_standoff_estimator_reaches_under_min_cm_on_landscape(self) -> None:
+        # Both portrait and 640x480/1280x720 landscape frames cleanly reach < DEPLOY_MIN_CM (7.6 cm) for very close flames.
         portrait_fire = [_make_det("dangerous_fire", [10, 10, 390, 635], confidence=0.95, frame_w=400, frame_h=640)]
         nav_portrait = self.rt._compute_navigation(portrait_fire, [], 400, 640)
         self.assertEqual(nav_portrait["action"], "BACK_UP_SLIGHTLY")
@@ -654,6 +656,10 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertLess(min_landscape_cm, unoq_main.DEPLOY_MIN_CM)
         min_hd_cm = unoq_main._estimate_fire_standoff_cm([0.0, 0.0, 1280.0, 720.0], 1280, 720)
         self.assertLess(min_hd_cm, unoq_main.DEPLOY_MIN_CM)
+        # Ultrasonic fusion accepts 2.5 cm and respects 3.0 cm clamp floor
+        ultra_floor_cm = unoq_main._estimate_fire_standoff_cm([0.0, 0.0, 640.0, 480.0], 640, 480, ultrasonic_cm=2.5)
+        self.assertGreaterEqual(ultra_floor_cm, 3.0)
+        self.assertLess(ultra_floor_cm, unoq_main.DEPLOY_MIN_CM)
 
     def test_07_benign_birthday_candle_ignored(self) -> None:
         candle = [_make_det("safe_candle_or_flame", [260, 200, 380, 360], confidence=0.89, class_id=1)]
@@ -676,25 +682,25 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertEqual(nav_c["motor_left_pct"], 0)
         self.assertEqual(nav_c["motor_right_pct"], 0)
 
-        # Left smoke -> INSPECT_SMOKE_LEFT with anti-stall pivot torque (>= 65%)
+        # Left smoke -> INSPECT_SMOKE_LEFT with strong 95-100% opposing pivot torque
         smoke_left = [_make_det("smoke", [40, 120, 160, 260], confidence=0.70, class_id=2)]
         nav_l = self.rt._compute_navigation(smoke_left, [], self.W, self.H)
         self.assertEqual(nav_l["action"], "INSPECT_SMOKE_LEFT")
         self.assertFalse(nav_l["ready_to_deploy"])
         self.assertFalse(nav_l["is_dangerous_fire"])
         self.assertLess(nav_l["steer"], 0.0)
-        self.assertLessEqual(nav_l["motor_left_pct"], -65)
-        self.assertGreaterEqual(nav_l["motor_right_pct"], 65)
+        self.assertLessEqual(nav_l["motor_left_pct"], -95)
+        self.assertGreaterEqual(nav_l["motor_right_pct"], 95)
 
-        # Right smoke -> INSPECT_SMOKE_RIGHT with anti-stall pivot torque (>= 65%)
+        # Right smoke -> INSPECT_SMOKE_RIGHT with strong 95-100% opposing pivot torque
         smoke_right = [_make_det("smoke", [480, 120, 600, 260], confidence=0.71, class_id=2)]
         nav_r = self.rt._compute_navigation(smoke_right, [], self.W, self.H)
         self.assertEqual(nav_r["action"], "INSPECT_SMOKE_RIGHT")
         self.assertFalse(nav_r["ready_to_deploy"])
         self.assertFalse(nav_r["is_dangerous_fire"])
         self.assertGreater(nav_r["steer"], 0.0)
-        self.assertGreaterEqual(nav_r["motor_left_pct"], 65)
-        self.assertLessEqual(nav_r["motor_right_pct"], -65)
+        self.assertGreaterEqual(nav_r["motor_left_pct"], 95)
+        self.assertLessEqual(nav_r["motor_right_pct"], -95)
 
     def test_09_person_in_frame_never_freezes_fire_pursuit(self) -> None:
         # Invariant: PyroBot keeps pursuing/deploying on dangerous fire even when a person is in frame!
@@ -819,7 +825,7 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         self.assertIn(nav["action"], VALID_MOVEMENT_ACTIONS | {"CONFIRMING_FIRE"})
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertTrue(nav["passive_drag_mode"])
-        self.assertEqual(nav["target_standoff_cm"], 30.5)
+        self.assertEqual(nav["target_standoff_cm"], 7.62)
 
         self.assertIsNotNone(rt.latest_annotated_jpg)
         self.assertGreater(len(rt.latest_annotated_jpg), 1000)
@@ -877,8 +883,8 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
 
         snap = rt.status_snapshot()
         self.assertEqual(snap["board"], "Qualcomm Arduino UNO Q")
-        self.assertEqual(snap["config"]["conf_threshold"], 0.50)
-        self.assertEqual(snap["config"]["deploy_threshold"], 0.50)
+        self.assertEqual(snap["config"]["conf_threshold"], 0.20)
+        self.assertEqual(snap["config"]["deploy_threshold"], 0.20)
         self.assertTrue(snap["safety"]["passive_drag_mode"])
         self.assertNotIn("arm_angle_deg", snap["safety"])
         self.assertNotIn("blanket_loaded", snap["safety"])
@@ -1134,12 +1140,160 @@ class TestAuditBugRegressionsAndPassiveDrag(unittest.TestCase):
         self.assertEqual(rt.fire_hold_seconds, 0.0)
 
     def test_bug18_and_bug20_deadband_and_verifier_none(self) -> None:
-        self.assertAlmostEqual(unoq_main.CENTER_DEADBAND_NORM, 0.32, places=3)
+        self.assertAlmostEqual(unoq_main.CENTER_DEADBAND_NORM, 0.14, places=3)
+        self.assertAlmostEqual(unoq_main.DEFAULT_CONFIDENCE, 0.20, places=3)
+        self.assertAlmostEqual(unoq_main.AUTO_DEPLOY_THRESHOLD, 0.20, places=3)
+        self.assertAlmostEqual(unoq_main.FIRE_CONFIRM_SECONDS, 0.0, places=3)
+        self.assertAlmostEqual(unoq_main.DEPLOY_TARGET_CM, 7.62, places=2)
+        self.assertAlmostEqual(unoq_main.DEPLOY_MIN_CM, 6.9, places=2)
+        self.assertAlmostEqual(unoq_main.DEPLOY_MAX_CM, 8.3, places=2)
         rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.addCleanup(rt.stop)
         rt.scene_verifier = None
         snap = rt.status_snapshot()
         self.assertIsNone(snap["inference_ms"]["verifier"])
+
+    def test_off_center_fire_full_100_pivot_and_exact_0_27ft_stop_and_immediate_drive(self) -> None:
+        """Off-center fire -> ±100% opposing pivot; centered far -> 100% max speed; centered 7.62 cm -> (0, 0) hold."""
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.fire_detector = object()
+        rt.manual_stop = False
+        rt.motors_armed = True
+        rt.speed_limit = 0.40  # Low cruise speed_limit must NOT slow emergency fire pivot or charge!
+
+        # 1. Slightly off-center LEFT (dx_norm = -0.25, outside ±0.14) -> FULL (-100, +100) opposing pivot
+        fire_left = [_make_det("dangerous_fire", [200, 170, 280, 250], confidence=0.40)]
+        nav_l = rt._compute_navigation(fire_left, [], 640, 480)
+        self.assertEqual(nav_l["action"], "TURN_LEFT")
+        self.assertEqual((nav_l["motor_left_pct"], nav_l["motor_right_pct"]), (-100, 100))
+
+        # 2. Slightly off-center RIGHT (dx_norm = +0.25, outside ±0.14) -> FULL (+100, -100) opposing pivot
+        fire_right = [_make_det("dangerous_fire", [360, 170, 440, 250], confidence=0.40)]
+        nav_r = rt._compute_navigation(fire_right, [], 640, 480)
+        self.assertEqual(nav_r["action"], "TURN_RIGHT")
+        self.assertEqual((nav_r["motor_left_pct"], nav_r["motor_right_pct"]), (100, -100))
+
+        # 3. Centered fire far (> 16 cm) -> FULL (100, 100) MAX SPEED ignoring speed_limit=0.40
+        fire_far = [_make_det("dangerous_fire", [280, 180, 360, 260], confidence=0.38)]
+        nav_far = rt._compute_navigation(fire_far, [], 640, 480)
+        self.assertEqual(nav_far["action"], "MOVE_FORWARD")
+        self.assertEqual((nav_far["motor_left_pct"], nav_far["motor_right_pct"]), (100, 100))
+
+        # 4. Centered fire inside final deceleration band (8.8..16.0 cm) -> 38..55% precision brake
+        fire_near = _make_det("dangerous_fire", [120, 80, 520, 420], confidence=0.80)
+        fire_near["distance_cm"] = 12.4
+        nav_near = rt._compute_navigation([fire_near], [], 640, 480)
+        self.assertEqual(nav_near["action"], "MOVE_FORWARD")
+        self.assertEqual(nav_near["motor_left_pct"], nav_near["motor_right_pct"])
+        self.assertGreaterEqual(nav_near["motor_left_pct"], 38)
+        self.assertLessEqual(nav_near["motor_left_pct"], 55)
+
+        # 5. Centered fire at exact 7.62 cm (0.25 ft) -> FIRE_STANDOFF_HOLD (0, 0)
+        fire_exact = _make_det("dangerous_fire", [38, 40, 602, 460], confidence=0.36)
+        fire_exact["distance_cm"] = 7.62
+        nav_hold = rt._compute_navigation([fire_exact], [], 640, 480)
+        self.assertEqual(nav_hold["action"], "FIRE_STANDOFF_HOLD")
+        self.assertEqual((nav_hold["motor_left_pct"], nav_hold["motor_right_pct"]), (0, 0))
+        self.assertTrue(nav_hold["standoff_locked"])
+
+        # 6. Immediate response in _run_ai_on_frame: drives STM32 immediately with force=True & confirms instantly at 0.0s!
+        class _ImmediateFireDetector:
+            name = "immediate_fire.onnx"
+            backend = "onnxruntime"
+            imgsz = 416
+            names = {0: "smoke", 1: "fire"}
+
+            def detect(self, bgr, conf_th=0.20):
+                return [{
+                    "class_id": 1,
+                    "label": "fire",
+                    "confidence": 0.36,
+                    "bbox_xyxy": [200.0, 170.0, 280.0, 250.0],
+                    "center_xy": [240.0, 210.0],
+                    "area_ratio": 0.02,
+                }], 5.0
+
+        rt.fire_detector = _ImmediateFireDetector()
+        rt.obstacle_detector = None
+        rt.scene_verifier = None
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        with mock.patch.object(rt.stm32, "set_drive", return_value=True) as mock_drive:
+            res = rt.process_frame(frame, source="test:immediate")
+        self.assertEqual(res["navigation"]["action"], "TURN_LEFT")
+        self.assertTrue(res["navigation"]["fire_confirm_ready"])
+        mock_drive.assert_called_once_with(-100, 100, force=True)
+
+    def test_manual_drive_100_pivot_diagonal_turns_config_clamp_and_zero_copy_stream(self) -> None:
+        # Pure left/right turns -> ALWAYS full ±100% opposing pivot regardless of low speed_limit
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(0.0, -1.0, 0.30), (-100, 100))
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(0.0, 1.0, 0.30), (100, -100))
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(0.20, -0.30, 0.50), (-100, 100))
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(-0.20, 0.30, 0.50), (100, -100))
+
+        # Diagonal turns while driving -> outer max(95, cap), inner -55 (reversed cleanly backward)
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(0.8, 0.5, 0.68), (95, -55))
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(0.8, -0.5, 0.68), (-55, 95))
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(0.8, 0.5, 1.0), (100, -55))
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(-0.8, 0.5, 0.68), (55, -95))
+        self.assertEqual(unoq_main._mix_freenove_manual_drive(-0.8, -0.5, 0.68), (-95, 55))
+
+        # api_config allows deploy_threshold = 0.20 and clamps to [0.20, 0.99]
+        rt_global = unoq_main.runtime
+        orig_dep = rt_global.deploy_threshold
+        self.addCleanup(setattr, rt_global, "deploy_threshold", orig_dep)
+
+        class _CfgReq:
+            def __init__(self, payload: dict[str, Any]) -> None:
+                self._p = payload
+            async def json(self):
+                return self._p
+
+        asyncio.run(unoq_main.api_config(_CfgReq({"deploy_threshold": 0.35})))
+        self.assertAlmostEqual(rt_global.deploy_threshold, 0.35, places=3)
+        asyncio.run(unoq_main.api_config(_CfgReq({"deploy_threshold": 0.10})))
+        self.assertAlmostEqual(rt_global.deploy_threshold, 0.15, places=3)
+        asyncio.run(unoq_main.api_config(_CfgReq({"deploy_threshold": 1.20})))
+        self.assertAlmostEqual(rt_global.deploy_threshold, 0.99, places=3)
+
+        # get_stream_jpg zero-copy fast path returns raw JPEG directly when <= 95 KB without cv2.imdecode
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        raw_70kb = b"\xff\xd8" + (b"\x00" * 70_000) + b"\xff\xd9"
+        rt.ingest_live_jpg(raw_70kb, source="test:zerocopy")
+        with mock.patch.object(unoq_main.cv2, "imdecode", side_effect=AssertionError("Should be zero-copy!")):
+            _, out_jpg = rt.get_stream_jpg(annotated=False, hq=False)
+        self.assertIs(out_jpg, raw_70kb)
+
+        # status_snapshot immediately reflects _latest_async_obs_dets (people/obstacles) even between fire ticks
+        person_det = _make_det("person", [120, 40, 320, 440], confidence=0.88, class_id=0)
+        rt.latest_obstacle_dets = []
+        rt._latest_async_obs_dets = [person_det]
+        snap = rt.status_snapshot()
+        self.assertEqual(len(snap["obstacle_detections"]), 1)
+        self.assertEqual(snap["obstacle_detections"][0]["label"], "person")
+
+        # LOW_BATTERY_CUTOFF_V = 5.80 allows 6.40 V turn sag without false lockout, halts & logs warning < 5.80 V
+        self.assertAlmostEqual(unoq_main.LOW_BATTERY_CUTOFF_V, 5.80, places=2)
+        rt._battery_cache = {"measured": True, "voltage_v": 6.40}
+        self.assertEqual(rt.apply_manual_safety_guards(-100, 100), (-100, 100))
+        rt.event_log.clear()
+        rt._last_low_bat_warn_ts = 0.0
+        rt._battery_cache = {"measured": True, "voltage_v": 5.70}
+        self.assertEqual(rt.apply_manual_safety_guards(-100, 100), (0, 0))
+        self.assertTrue(any("LOW BATTERY CUTOFF" in e["message"] for e in rt.event_log))
+
+        # Auto-patrol pivot uses strong 95% opposing torque so patrol turns never stall
+        rt.fire_detector = object()
+        rt.auto_patrol = True
+        rt.manual_stop = False
+        now_m = unoq_main.time.monotonic()
+        rt._escape_dir = -1
+        rt._escape_rev_until = now_m - 1.0
+        rt._escape_piv_until = now_m + 1.0
+        nav_piv = rt._compute_navigation([], [], 640, 480, spatial_3d={"obs_left": 0.0, "obs_center": 0.0, "obs_right": 0.0, "free_left": 1.0, "free_center": 1.0, "free_right": 1.0, "wall_ahead": False, "luma": 120.0})
+        self.assertEqual(nav_piv["action"], "AI_PIVOT_LEFT")
+        self.assertEqual((nav_piv["motor_left_pct"], nav_piv["motor_right_pct"]), (-95, 95))
 
     def test_bug23_low_speed_limit_respected_in_manual_mixer(self) -> None:
         l, r = unoq_main._mix_freenove_manual_drive(1.0, 0.0, 0.20)

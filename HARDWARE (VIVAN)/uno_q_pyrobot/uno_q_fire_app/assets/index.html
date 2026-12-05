@@ -124,7 +124,7 @@
             <div id="nav-arrow" class="move-arrow">•</div>
             <div>
               <div id="nav-text" class="move-text">Connecting to webcam and local AI model…</div>
-              <div id="nav-sub" class="move-sub">Target standoff: 1.0 ft (30.5 cm) · AEGIS-DRAG Passive Floor-Dragging Blanket</div>
+              <div id="nav-sub" class="move-sub">Target standoff: 0.25 ft (7.62 cm) · AEGIS-DRAG Passive Floor-Dragging Blanket</div>
             </div>
           </div>
 
@@ -160,6 +160,20 @@
             </label>
           </div>
 
+          <div class="manual-drive-panel" aria-label="Direct 4WD Manual Drive and Pivot Controls">
+            <div class="manual-drive-head">
+              <span class="label">Manual 4WD Drive · WASD / Arrows</span>
+              <span id="drive-link-status" class="drive-link-tag">WS CONTROL</span>
+            </div>
+            <div class="drive-pad" role="group" aria-label="Manual robot drive controls">
+              <button type="button" id="btn-drive-fwd" class="btn btn-ghost drive-btn drive-btn-fwd" data-drive="fwd" aria-label="Drive Forward (W or Up Arrow)">▲ FWD</button>
+              <button type="button" id="btn-drive-left" class="btn btn-ghost drive-btn drive-btn-left" data-drive="left" aria-label="Pivot Left 100% (A or Left Arrow)">↰ LEFT</button>
+              <button type="button" id="btn-drive-stop" class="btn btn-ghost drive-btn drive-btn-stop" data-drive="stop" aria-label="Brake Stop">■ STOP</button>
+              <button type="button" id="btn-drive-right" class="btn btn-ghost drive-btn drive-btn-right" data-drive="right" aria-label="Pivot Right 100% (D or Right Arrow)">↱ RIGHT</button>
+              <button type="button" id="btn-drive-rev" class="btn btn-ghost drive-btn drive-btn-rev" data-drive="rev" aria-label="Drive Reverse (S or Down Arrow)">▼ REV</button>
+            </div>
+          </div>
+
           <div id="aegis-drag-panel" class="aegis-drag-panel" aria-label="AEGIS-DRAG Passive Blanket Status">
             <div class="aegis-drag-head">
               <span class="pill aegis-pill">AEGIS-DRAG Passive Blanket · Zero Arm Motors</span>
@@ -172,7 +186,7 @@
               </div>
               <div class="aegis-spec-chip">
                 <span class="label">Stop Distance</span>
-                <strong>1.0 ft (30.5 cm)</strong>
+                <strong>0.25 ft (7.62 cm)</strong>
               </div>
               <div class="aegis-spec-chip">
                 <span class="label">Chassis Bay</span>
@@ -206,7 +220,7 @@
         <article class="card radar-card">
           <div class="card-head">
             <h2>Spatial Kitchen Radar &amp; Path</h2>
-            <span class="badge">70.4° FOV · 1.0 FT / 30.5 CM TARGET</span>
+            <span class="badge">70.4° FOV · 0.25 FT / 7.62 CM TARGET</span>
           </div>
 
           <div id="three-radar-stage" class="stage-3d"></div>
@@ -268,12 +282,12 @@
 
           <div class="slider-grid">
             <div class="field">
-              <label for="rng-conf">Detection Confidence Threshold: <strong id="val-conf">50%</strong></label>
-              <input type="range" id="rng-conf" min="15" max="90" value="50" />
+              <label for="rng-conf">Detection Confidence Threshold: <strong id="val-conf">20%</strong></label>
+              <input type="range" id="rng-conf" min="15" max="90" value="20" />
             </div>
             <div class="field">
-              <label for="rng-deploy">Fire Lock Threshold: <strong id="val-deploy">50%</strong></label>
-              <input type="range" id="rng-deploy" min="40" max="95" value="50" />
+              <label for="rng-deploy">Fire Lock Threshold: <strong id="val-deploy">20%</strong></label>
+              <input type="range" id="rng-deploy" min="20" max="95" value="20" />
             </div>
           </div>
 

@@ -51,7 +51,7 @@ function formatStandoff(cm) {
   if (cm === null || cm === undefined) return "—";
   const num = Number(cm);
   if (!Number.isFinite(num)) return "—";
-  return `~${Math.round(num)} cm`;
+  return num < 20 ? `~${num.toFixed(2)} cm` : `~${Math.round(num)} cm`;
 }
 
 function formatFps(fps) {
@@ -182,6 +182,14 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     btnClearEstop: resolveElement(elements, "btn-clear-estop", ["btnClearEstop", "clearEstopBtn"]),
     chkMotors: resolveElement(elements, "chk-motors", ["chkMotors", "motorsCheckbox"]),
     chkAutopatrol: resolveElement(elements, "chk-autopatrol", ["chkAutopatrol", "autoPatrolCheckbox"]),
+
+    // Direct 4WD Manual Drive & 100% Pivot Controls
+    driveLinkStatus: resolveElement(elements, "drive-link-status", ["driveLinkStatus"]),
+    btnDriveFwd: resolveElement(elements, "btn-drive-fwd", ["btnDriveFwd"]),
+    btnDriveLeft: resolveElement(elements, "btn-drive-left", ["btnDriveLeft"]),
+    btnDriveStop: resolveElement(elements, "btn-drive-stop", ["btnDriveStop"]),
+    btnDriveRight: resolveElement(elements, "btn-drive-right", ["btnDriveRight"]),
+    btnDriveRev: resolveElement(elements, "btn-drive-rev", ["btnDriveRev"]),
   };
 
   const pending = new Set();
@@ -189,6 +197,177 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
   let lastState = null;
   let lastLogSignature = null;
   let lastAlertLevel = "clear";
+  let destroyed = false;
+
+  // Persistent zero-lag /ws/control channel with automatic POST /api/drive fallback
+  const MANUAL_DRIVE_DURATION_MS = 550;
+  const MANUAL_DRIVE_HEARTBEAT_MS = 200;
+  let controlWs = null;
+  let controlWsRetryTimer = null;
+  let driveHeartbeatTimer = null;
+  let activePointerDrive = null; // { throttle, steer, speed_limit, el }
+  const heldDriveKeys = new Set();
+
+  function setDriveLinkBadge(label, status) {
+    if (!dom.driveLinkStatus) return;
+    setText(dom.driveLinkStatus, label);
+    dom.driveLinkStatus.dataset.status = status;
+  }
+
+  function connectControlWs() {
+    if (destroyed) return;
+    if (
+      typeof WebSocket === "undefined" ||
+      typeof window === "undefined" ||
+      !window.location ||
+      !window.location.host
+    ) {
+      setDriveLinkBadge("HTTP DRIVE", "http");
+      return;
+    }
+    if (
+      controlWs &&
+      (controlWs.readyState === WebSocket.OPEN || controlWs.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${proto}//${window.location.host}/ws/control`;
+    let ws;
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      setDriveLinkBadge("HTTP DRIVE", "http");
+      return;
+    }
+    controlWs = ws;
+    ws.onopen = () => {
+      if (destroyed || controlWs !== ws) return;
+      setDriveLinkBadge("WS LIVE", "ws");
+    };
+    ws.onclose = () => {
+      if (controlWs === ws) controlWs = null;
+      if (destroyed) return;
+      setDriveLinkBadge("HTTP FALLBACK", "http");
+      if (!controlWsRetryTimer) {
+        controlWsRetryTimer = setTimeout(() => {
+          controlWsRetryTimer = null;
+          connectControlWs();
+        }, 2000);
+      }
+    };
+    ws.onerror = () => {
+      try {
+        ws.close();
+      } catch {}
+    };
+  }
+
+  function sendManualCommand(payload) {
+    if (controlWs && controlWs.readyState === WebSocket.OPEN) {
+      try {
+        controlWs.send(JSON.stringify(payload));
+        return;
+      } catch {}
+    }
+    // Automatic HTTP fallback when /ws/control is reconnecting
+    const httpBody =
+      payload.cmd === "stop"
+        ? { throttle: 0, steer: 0, speed_limit: 1.0, duration_ms: 0 }
+        : {
+            throttle: payload.throttle,
+            steer: payload.steer,
+            speed_limit: payload.speed_limit,
+            duration_ms: payload.duration_ms,
+          };
+    postJson("/api/drive", httpBody).catch(() => {});
+  }
+
+  function computeDesiredManualVector() {
+    if (activePointerDrive) {
+      return {
+        throttle: activePointerDrive.throttle,
+        steer: activePointerDrive.steer,
+        speed_limit: activePointerDrive.speed_limit,
+      };
+    }
+    let throttle = 0;
+    let steer = 0;
+    if (heldDriveKeys.has("fwd")) throttle += 1;
+    if (heldDriveKeys.has("rev")) throttle -= 1;
+    if (heldDriveKeys.has("right")) steer += 1;
+    if (heldDriveKeys.has("left")) steer -= 1;
+    if (throttle === 0 && steer === 0) return null;
+    // Full ±1.0 steer and speed_limit = 1.0 guarantee immediate 100% opposing 4WD tank pivots!
+    return { throttle, steer, speed_limit: 1.0 };
+  }
+
+  function syncDriveButtonHighlights() {
+    const vec = computeDesiredManualVector();
+    if (dom.btnDriveFwd) dom.btnDriveFwd.classList.toggle("is-active", Boolean(vec && vec.throttle > 0));
+    if (dom.btnDriveRev) dom.btnDriveRev.classList.toggle("is-active", Boolean(vec && vec.throttle < 0));
+    if (dom.btnDriveLeft) dom.btnDriveLeft.classList.toggle("is-active", Boolean(vec && vec.steer < 0));
+    if (dom.btnDriveRight) dom.btnDriveRight.classList.toggle("is-active", Boolean(vec && vec.steer > 0));
+  }
+
+  function stopDriveHeartbeat() {
+    if (driveHeartbeatTimer) {
+      clearInterval(driveHeartbeatTimer);
+      driveHeartbeatTimer = null;
+    }
+  }
+
+  function issueStopManualDrive() {
+    activePointerDrive = null;
+    heldDriveKeys.clear();
+    stopDriveHeartbeat();
+    syncDriveButtonHighlights();
+    sendManualCommand({ cmd: "stop", throttle: 0, steer: 0, duration_ms: 0 });
+  }
+
+  function dispatchCurrentManualVector() {
+    const isEstop = Boolean(lastState && lastState.safety && lastState.safety.manual_stop);
+    if (isEstop) {
+      stopDriveHeartbeat();
+      syncDriveButtonHighlights();
+      return;
+    }
+    const vec = computeDesiredManualVector();
+    syncDriveButtonHighlights();
+    if (!vec) {
+      stopDriveHeartbeat();
+      sendManualCommand({ cmd: "stop", throttle: 0, steer: 0, duration_ms: 0 });
+      return;
+    }
+    sendManualCommand({
+      cmd: "drive",
+      throttle: vec.throttle,
+      steer: vec.steer,
+      speed_limit: vec.speed_limit,
+      duration_ms: MANUAL_DRIVE_DURATION_MS,
+    });
+    if (!driveHeartbeatTimer) {
+      driveHeartbeatTimer = setInterval(() => {
+        const cur = computeDesiredManualVector();
+        const estopNow = Boolean(lastState && lastState.safety && lastState.safety.manual_stop);
+        if (!cur || estopNow) {
+          stopDriveHeartbeat();
+          if (!cur) sendManualCommand({ cmd: "stop", throttle: 0, steer: 0, duration_ms: 0 });
+          syncDriveButtonHighlights();
+          return;
+        }
+        sendManualCommand({
+          cmd: "drive",
+          throttle: cur.throttle,
+          steer: cur.steer,
+          speed_limit: cur.speed_limit,
+          duration_ms: MANUAL_DRIVE_DURATION_MS,
+        });
+      }, MANUAL_DRIVE_HEARTBEAT_MS);
+    }
+  }
+
+  connectControlWs();
 
   function addListener(target, eventName, handler, options) {
     if (!target || typeof target.addEventListener !== "function") return;
@@ -225,6 +404,22 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
       if (!pending.has("autopatrol") && cfg.auto_patrol !== undefined) {
         dom.chkAutopatrol.checked = Boolean(cfg.auto_patrol);
       }
+    }
+
+    for (const btn of [
+      dom.btnDriveFwd,
+      dom.btnDriveLeft,
+      dom.btnDriveStop,
+      dom.btnDriveRight,
+      dom.btnDriveRev,
+    ]) {
+      if (btn) btn.disabled = manualStop;
+    }
+    if (manualStop && (activePointerDrive || heldDriveKeys.size > 0)) {
+      activePointerDrive = null;
+      heldDriveKeys.clear();
+      stopDriveHeartbeat();
+      syncDriveButtonHighlights();
     }
   }
 
@@ -269,6 +464,10 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
   }
 
   function triggerEstop() {
+    activePointerDrive = null;
+    heldDriveKeys.clear();
+    stopDriveHeartbeat();
+    syncDriveButtonHighlights();
     return runControlAction(
       "estop",
       dom.btnEstop,
@@ -485,7 +684,7 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     const blanketState = isEstop
       ? "LOCKED (E-STOP)"
       : isStandoffReady
-        ? "AT 1.0 FT STANDOFF"
+        ? "AT 0.25 FT (7.62 CM) STANDOFF"
         : "PASSIVE DRAG READY";
     const motorsState = isEstop
       ? "LOCKED"
@@ -508,7 +707,7 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
         isEstop
           ? "E-STOP LOCKED"
           : actionCode === "DRAG_BLANKET_READY"
-            ? "1.0 FT LOCKED"
+            ? "0.25 FT LOCKED"
             : isStandoffReady
               ? "STANDOFF HOLD"
               : isDangerousFire
@@ -540,7 +739,7 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     const twinBlanketText = isEstop
       ? "AEGIS-DRAG: Locked (E-STOP)"
       : isStandoffReady
-        ? "AEGIS-DRAG: 1.0 ft Standoff Locked · Zero Arm Motors"
+        ? "AEGIS-DRAG: 0.25 ft (7.62 cm) Standoff Locked · Zero Arm Motors"
         : "AEGIS-DRAG: Passive Blanket · Zero Arm Motors";
     setText(dom.twinBlanketReadout, twinBlanketText);
 
@@ -598,21 +797,118 @@ export function initMovementController(elements, { onStateRefresh, onAlertTransi
     );
   });
 
-  // Global Space key -> instant E-STOP when not typing in an input/select/textarea
+  // Bind direct 4WD manual drive & 100% tank-pivot buttons (hold to drive, release to brake)
+  const driveButtonSpecs = [
+    { el: dom.btnDriveFwd, throttle: 1.0, steer: 0.0, speed_limit: 1.0 },
+    { el: dom.btnDriveRev, throttle: -1.0, steer: 0.0, speed_limit: 1.0 },
+    { el: dom.btnDriveLeft, throttle: 0.0, steer: -1.0, speed_limit: 1.0 },
+    { el: dom.btnDriveRight, throttle: 0.0, steer: 1.0, speed_limit: 1.0 },
+  ];
+
+  for (const spec of driveButtonSpecs) {
+    if (!spec.el) continue;
+    addListener(spec.el, "pointerdown", (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      ev.preventDefault();
+      if (spec.el.setPointerCapture && ev.pointerId !== undefined) {
+        try {
+          spec.el.setPointerCapture(ev.pointerId);
+        } catch {}
+      }
+      activePointerDrive = {
+        throttle: spec.throttle,
+        steer: spec.steer,
+        speed_limit: spec.speed_limit,
+        el: spec.el,
+      };
+      dispatchCurrentManualVector();
+    });
+    const releasePointerDrive = () => {
+      if (activePointerDrive && activePointerDrive.el === spec.el) {
+        activePointerDrive = null;
+        dispatchCurrentManualVector();
+      }
+    };
+    addListener(spec.el, "pointerup", releasePointerDrive);
+    addListener(spec.el, "pointercancel", releasePointerDrive);
+    addListener(spec.el, "lostpointercapture", releasePointerDrive);
+  }
+
+  addListener(dom.btnDriveStop, "click", () => {
+    issueStopManualDrive();
+  });
+
+  function mapKeyToDriveDir(event) {
+    const code = event.code || "";
+    const key = (event.key || "").toLowerCase();
+    if (code === "ArrowUp" || code === "KeyW" || key === "w") return "fwd";
+    if (code === "ArrowDown" || code === "KeyS" || key === "s") return "rev";
+    if (code === "ArrowLeft" || code === "KeyA" || key === "a") return "left";
+    if (code === "ArrowRight" || code === "KeyD" || key === "d") return "right";
+    return null;
+  }
+
+  // Global Space -> instant E-STOP; WASD / Arrow keys -> instant 100% 4WD manual drive & tank pivot
   if (typeof window !== "undefined") {
     addListener(window, "keydown", (event) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.code !== "Space" && event.key !== " ") return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
 
-      event.preventDefault();
-      triggerEstop();
+      if (event.code === "Space" || event.key === " ") {
+        if (event.repeat) return;
+        event.preventDefault();
+        triggerEstop();
+        return;
+      }
+
+      const dir = mapKeyToDriveDir(event);
+      if (dir) {
+        event.preventDefault();
+        if (!heldDriveKeys.has(dir)) {
+          heldDriveKeys.add(dir);
+          dispatchCurrentManualVector();
+        }
+      }
+    });
+
+    addListener(window, "keyup", (event) => {
+      const dir = mapKeyToDriveDir(event);
+      if (dir && heldDriveKeys.has(dir)) {
+        heldDriveKeys.delete(dir);
+        dispatchCurrentManualVector();
+      }
+    });
+
+    addListener(window, "blur", () => {
+      if (activePointerDrive || heldDriveKeys.size > 0) {
+        issueStopManualDrive();
+      }
+    });
+  }
+
+  if (typeof document !== "undefined") {
+    addListener(document, "visibilitychange", () => {
+      if (document.hidden && (activePointerDrive || heldDriveKeys.size > 0)) {
+        issueStopManualDrive();
+      }
     });
   }
 
   return {
     update,
     destroy() {
+      destroyed = true;
+      stopDriveHeartbeat();
+      if (controlWsRetryTimer) {
+        clearTimeout(controlWsRetryTimer);
+        controlWsRetryTimer = null;
+      }
+      if (controlWs) {
+        try {
+          controlWs.close();
+        } catch {}
+        controlWs = null;
+      }
       for (const cleanup of cleanups.splice(0)) {
         cleanup();
       }

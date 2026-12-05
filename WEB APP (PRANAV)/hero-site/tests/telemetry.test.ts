@@ -324,8 +324,8 @@ describe("TelemetryStore & compliance exports", () => {
     }
   });
 
-  it("4. Autonomous AEGIS-DRAG deployment strictly above 50% confidence (0 arm motors, without human_confirm) and instant manual_estop compute ShiftSummary accurately", () => {
-    assert.equal(TELEMETRY_DEFAULTS.autoDeployThresholdPct, 50);
+  it("4. Autonomous AEGIS-DRAG deployment strictly above 20% confidence (0 arm motors, without human_confirm) and instant manual_estop compute ShiftSummary accurately", () => {
+    assert.equal(TELEMETRY_DEFAULTS.autoDeployThresholdPct, 20);
     assert.equal(TELEMETRY_DEFAULTS.autoDeployArmAngleDeg, 0);
 
     const shiftStartedAt = "2026-11-29T16:00:00.000Z";
@@ -335,10 +335,10 @@ describe("TelemetryStore & compliance exports", () => {
       shiftStartedAt,
     });
 
-    // Strict >50% boundary: 50.0% must not trigger autonomous deploy
+    // Strict >20% boundary: 20.0% must not trigger autonomous deploy
     const atBoundary = store.recordAutonomousDeployment({
       zone: "Grill · Pan #1",
-      confidence: 50,
+      confidence: 20,
     });
     assert.equal(atBoundary.triggered, false);
     assert.equal(atBoundary.reason, "below_threshold");
@@ -353,7 +353,7 @@ describe("TelemetryStore & compliance exports", () => {
       timestamp: "2026-11-29T16:01:02.000Z",
     });
     assert.equal(triggered.triggered, true);
-    assert.equal(triggered.deploymentEvent?.metadata?.thresholdPct, 50);
+    assert.equal(triggered.deploymentEvent?.metadata?.thresholdPct, 20);
     assert.equal(triggered.deploymentEvent?.metadata?.armAngleDeg, 0);
 
     store.record({
@@ -385,7 +385,7 @@ describe("TelemetryStore & compliance exports", () => {
     assert.equal(parsedJson.summary.estopActivations, 1);
     assert.equal(parsedJson.events.length, 3);
     assert.match(parsedJson.system.suppression, /aegis-?drag/i);
-    assert.match(parsedJson.system.safetyModel, />50%/i);
+    assert.match(parsedJson.system.safetyModel, />20%/i);
 
     const parsedCsv = parseRfc4180Csv(store.exportCSV());
     assert.equal(parsedCsv.length, 4);

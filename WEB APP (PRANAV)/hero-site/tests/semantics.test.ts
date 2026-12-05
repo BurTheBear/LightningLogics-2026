@@ -619,7 +619,7 @@ describe("PyroBot architectural & semantic invariants", () => {
       "Expected intentional dark glassmorphism (backdrop-filter: blur(...)) in src/styles/*.css",
     );
 
-    // Align with autonomous 50% fire-confidence pursuit, instant E-stop override,
+    // Align with autonomous 35% fire-confidence pursuit, instant E-stop override,
     // and 100% passive AEGIS-DRAG floor-dragging fire blanket (zero actuator motors).
     const visibleHtml = stripHtmlComments(html);
     assert.doesNotMatch(
@@ -635,12 +635,12 @@ describe("PyroBot architectural & semantic invariants", () => {
     assert.match(
       visibleHtml,
       /\bautonomous(?:ly)?\b/i,
-      "index.html must document autonomous deployment above 50% fire confidence",
+      "index.html must document autonomous deployment above 20% fire confidence",
     );
     assert.match(
       visibleHtml,
-      /50%/,
-      "index.html must document the 50% fire-confidence autonomous deployment threshold",
+      /20%/,
+      "index.html must document the 20% fire-confidence autonomous deployment threshold",
     );
     assert.match(
       visibleHtml,
@@ -3646,7 +3646,7 @@ describe("PyroBot architectural & semantic invariants", () => {
     }
   });
 
-  it("43. Minimal Connect page (connect.html) renders only live camera feed, alerts, and instant E-stop (no controller/telemetry clutter) with autonomous >50% AEGIS-DRAG copy", () => {
+  it("43. Minimal Connect page (connect.html) renders only live camera feed, alerts, and instant E-stop (no controller/telemetry clutter) with autonomous >35% AEGIS-DRAG copy", () => {
     assert.ok(existsSync(CONNECT_HTML_PATH), "Missing connect.html");
     const connectHtml = stripHtmlComments(readUtf8(CONNECT_HTML_PATH));
 
@@ -3677,9 +3677,9 @@ describe("PyroBot architectural & semantic invariants", () => {
       assert.ok(el.length > 0, `connect.html must include #${requiredId}`);
     }
 
-    // Autonomous >50% AEGIS-DRAG passive blanket copy; zero legacy controller/human-gate/claw wording
+    // Autonomous >20% AEGIS-DRAG passive blanket copy; zero legacy controller/human-gate/claw wording
     assert.match(connectHtml, /\bautonomous\b/i, "connect.html must describe autonomous fire deployment");
-    assert.match(connectHtml, /50%/, "connect.html must state the 50% fire-confidence threshold");
+    assert.match(connectHtml, /20%/, "connect.html must state the 20% fire-confidence threshold");
     assert.match(connectHtml, /aegis-?drag/i, "connect.html must describe the passive AEGIS-DRAG blanket");
     assert.doesNotMatch(connectHtml, /asks a chef before it acts/i, "connect.html must not contain legacy chef-confirmation wording");
     assert.doesNotMatch(connectHtml, /\b(?:claw|claws|gripper|grippers)\b/i, "connect.html must not contain legacy claw/gripper wording");

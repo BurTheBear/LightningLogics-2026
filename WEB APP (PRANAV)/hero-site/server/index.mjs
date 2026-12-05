@@ -30,7 +30,7 @@ const MAX_USED_NONCES = 2000;
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_MJPEG_CLIENTS = 16;
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 20;
 const VALID_ALERT_LEVELS = new Set(["fire", "deploy", "clear", "estop", "info"]);
 const ALLOWED_CAMERA_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 

@@ -42,12 +42,19 @@ export interface RobotMaterials {
   safetyYellowCollar: THREE.MeshStandardMaterial;
   fiberglassBlanket: THREE.MeshStandardMaterial;
   foldedBlanketCloth: THREE.MeshStandardMaterial;
+  yellowFireBlanket: THREE.MeshStandardMaterial;
+  redPlaTruss: THREE.MeshStandardMaterial;
+  perforatedAluminum: THREE.MeshStandardMaterial;
+  beigePowerBank: THREE.MeshStandardMaterial;
+  ribbedUsbHub: THREE.MeshStandardMaterial;
+  webcamLedGreen: THREE.MeshStandardMaterial;
   pullTabRed: THREE.MeshStandardMaterial;
   navyAccent: THREE.MeshStandardMaterial;
   wireRed: THREE.MeshStandardMaterial;
   wireBlack: THREE.MeshStandardMaterial;
   wireNavy: THREE.MeshStandardMaterial;
   wireYellow: THREE.MeshStandardMaterial;
+  wireOrange: THREE.MeshStandardMaterial;
   ribbonSilver: THREE.MeshStandardMaterial;
   // Typed aliases for modular sub-builders
   acrylicBlack: THREE.MeshStandardMaterial;
@@ -739,6 +746,33 @@ export function createRobotMaterials(maxAnisotropy = 16): RobotMaterials {
       normalScale: [0.16, 0.34],
       envMapIntensity: 1.30,
     }),
+    // Brushed 6061 machined silver aluminum twin struts (#CFD6DE, directional brushed normal)
+    perforatedAluminum: cloneStandardPrototype(solidStandardProto, {
+      color: "#CFD6DE",
+      metalness: 0.88,
+      roughness: 0.26,
+      normalMap: tex.brushedNormal,
+      normalScale: [0.10, 0.30],
+      envMapIntensity: 1.56,
+    }),
+    // Fire-engine crimson 3D-printed PLA superstructure, trusses, pedestal & soaring 3x5 aerial lattice
+    redPlaTruss: cloneStandardPrototype(solidStandardProto, {
+      color: "#C81E24",
+      metalness: 0.04,
+      roughness: 0.38,
+      normalMap: tex.plaLayerNormal,
+      normalScale: [0.32, 0.52],
+      envMapIntensity: 0.92,
+    }),
+    // Dark anodized charcoal aluminum ribbed USB-C hub with parallel heatsink extrusion flutes
+    ribbedUsbHub: cloneStandardPrototype(solidStandardProto, {
+      color: "#1A1E24",
+      metalness: 0.72,
+      roughness: 0.32,
+      normalMap: tex.ribbedHeatsinkNormal,
+      normalScale: [0.85, 0.25],
+      envMapIntensity: 1.35,
+    }),
     // Ultrasonic HC-SR04 perforated transducer mesh
     transducerMesh: cloneStandardPrototype(solidStandardProto, {
       color: "#2f3e52",
@@ -757,6 +791,14 @@ export function createRobotMaterials(maxAnisotropy = 16): RobotMaterials {
       metalness: 0.0,
       roughness: 0.37,
       envMapIntensity: 0.50,
+    }),
+    // Visible warm alabaster/beige polycarbonate USB-C power bank (#DDD0BC base + frosted grey upper half & FCC/CE markings)
+    beigePowerBank: cloneStandardPrototype(solidStandardProto, {
+      color: "#ffffff",
+      map: tex.powerBankMap,
+      metalness: 0.02,
+      roughness: 0.42,
+      envMapIntensity: 0.78,
     }),
 
     // --- Calibrated MeshStandardMaterial (pbrTexturedStandardProto: 4 Hero + 1 lazy Ch. 4 material) ---
@@ -806,20 +848,19 @@ export function createRobotMaterials(maxAnisotropy = 16): RobotMaterials {
       roughness: 0.74,
       envMapIntensity: 0.52,
     }),
-    // Stowed S-fold 14x14" woven E-glass fiberglass fire blanket (effective roughness 0.43..0.79:
-    // spun mineral-silica roving crowns catch a silky warm-tungsten/firelight & studio grazing rim
-    // sheen while weave crevices stay deep tactile matte with zero chalky highlight clipping)
+    // Stowed woven safety canary-yellow fire blanket (#F6DF34 base, #E4C824-#FFEC52 warp/weft thread shading,
+    // matte roughness 0.86 with subtle cloth sheen along grazing folds)
     foldedBlanketCloth: cloneStandardPrototype(pbrTexturedStandardProto, {
-      color: "#e0d7c5",
+      color: "#fffdf2",
       vertexColors: true,
       map: tex.foldedBlanketMap,
       roughnessMap: tex.foldedBlanketRoughness,
       normalMap: tex.foldedBlanketNormal,
-      normalScale: [1.22, 1.22],
+      normalScale: [1.18, 1.18],
       metalness: 0.0,
-      roughness: 0.81,
+      roughness: 0.86,
       side: THREE.FrontSide,
-      envMapIntensity: 0.54,
+      envMapIntensity: 0.58,
     }),
 
     // --- Calibrated MeshStandardMaterial (solidStandardProto: 21 materials, 1 shader permutation) ---
@@ -916,6 +957,15 @@ export function createRobotMaterials(maxAnisotropy = 16): RobotMaterials {
       roughness: 0.22,
       envMapIntensity: 0.85,
     }),
+    // Logitech C925e glowing emerald-green webcam status LED
+    webcamLedGreen: cloneStandardPrototype(solidStandardProto, {
+      color: "#1EFF6A",
+      emissive: "#1EFF6A",
+      emissiveIntensity: 2.6,
+      metalness: 0.02,
+      roughness: 0.18,
+      envMapIntensity: 0.85,
+    }),
     unoHeartbeatGreen: cloneStandardPrototype(solidStandardProto, {
       color: "#34d399",
       emissive: "#10b981",
@@ -953,6 +1003,13 @@ export function createRobotMaterials(maxAnisotropy = 16): RobotMaterials {
       metalness: 0.0,
       roughness: 0.44,
       envMapIntensity: 0.74,
+    }),
+    // Burnt-orange USB-C PD power lead (frame_06.jpg)
+    wireOrange: cloneStandardPrototype(solidStandardProto, {
+      color: "#D95A26",
+      metalness: 0.0,
+      roughness: 0.45,
+      envMapIntensity: 0.78,
     }),
     // CSI silver flex ribbon (closed TubeGeometry in wiringHarness.ts -> FrontSide shares solidStandardProto)
     ribbonSilver: cloneStandardPrototype(solidStandardProto, {
@@ -996,6 +1053,31 @@ export function createRobotMaterials(maxAnisotropy = 16): RobotMaterials {
   let cooktopStainlessMat: THREE.MeshStandardMaterial | null = null;
   let disposed = false;
 
+  const getFiberglassBlanket = (): THREE.MeshStandardMaterial => {
+    if (disposed) return pbrTexturedStandardProto;
+    if (!fiberglassBlanketMat) {
+      // Woven safety canary-yellow fire blanket (#F6DF34 base, #E4C824-#FFEC52 warp/weft thread
+      // shading, subtle overlock stitched perimeter, matte roughness 0.86 with subtle cloth sheen)
+      fiberglassBlanketMat = registerMaterial(
+        cloneStandardPrototype(pbrTexturedStandardProto, {
+          color: "#fffdf2",
+          map: tex.blanketMap,
+          roughnessMap: tex.blanketRoughness,
+          normalMap: tex.blanketNormal,
+          normalScale: [1.18, 1.18],
+          metalness: 0.0,
+          roughness: 0.86,
+          side: THREE.FrontSide,
+          envMapIntensity: 0.58,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+      );
+    }
+    return fiberglassBlanketMat;
+  };
+
   return {
     ...materials,
     get acrylicEdge(): THREE.MeshStandardMaterial {
@@ -1020,31 +1102,10 @@ export function createRobotMaterials(maxAnisotropy = 16): RobotMaterials {
       return acrylicEdgeMat;
     },
     get fiberglassBlanket(): THREE.MeshStandardMaterial {
-      if (disposed) return pbrTexturedStandardProto;
-      if (!fiberglassBlanketMat) {
-        // Deployed 14x14" woven E-glass fiberglass fire blanket:
-        // calibrated mineral-glass roving roughness (0.82 -> 0.44..0.80 effective) and sculptural
-        // twill weave depth (normalScale 1.22, envMapIntensity 0.54) so roving crowns catch rich
-        // warm tungsten/firelight rim speculars during smothering & crisp cool-neutral weave relief
-        // post-smother with zero chalky highlight clipping
-        fiberglassBlanketMat = registerMaterial(
-          cloneStandardPrototype(pbrTexturedStandardProto, {
-            color: "#dfd6c4",
-            map: tex.blanketMap,
-            roughnessMap: tex.blanketRoughness,
-            normalMap: tex.blanketNormal,
-            normalScale: [1.22, 1.22],
-            metalness: 0.0,
-            roughness: 0.82,
-            side: THREE.FrontSide,
-            envMapIntensity: 0.54,
-            polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2,
-          }),
-        );
-      }
-      return fiberglassBlanketMat;
+      return getFiberglassBlanket();
+    },
+    get yellowFireBlanket(): THREE.MeshStandardMaterial {
+      return getFiberglassBlanket();
     },
     get cooktopStainless(): THREE.MeshStandardMaterial {
       if (disposed) return solidStandardProto;

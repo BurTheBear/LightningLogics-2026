@@ -124,10 +124,10 @@ const POST_DEPLOY_COOLING_TAU_SEC = 1.65;
 const POST_DEPLOY_EXTERNAL_GRACE_MS = 260;
 const EXPORT_LOG_CONFIRM_MS = 2_000;
 const HW_DETECTION_LOG_COOLDOWN_MS = 2_000;
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 20;
 const DEFAULT_FIRE_ALERT_CONFIDENCE = 94;
 const APPROACH_STATUS_LABEL = "Rolling onto kitchen line";
-const FIRE_DETECTED_STATUS_LABEL = "Pan fire detected (>50%)";
+const FIRE_DETECTED_STATUS_LABEL = "Pan fire detected (>20%)";
 const DEPLOYING_STATUS_LABEL = "AEGIS-DRAG smother pass…";
 const AUTO_DEPLOY_ALERT_TITLE = FIRE_DETECTED_STATUS_LABEL;
 const AUTO_DEPLOY_STATUS_LABEL = FIRE_DETECTED_STATUS_LABEL;
@@ -149,7 +149,7 @@ const ESTOP_LABEL = "Manual E-stop";
 const RESET_ESTOP_LABEL = "Reset manual stop";
 const DETAILS_TOGGLE_LABEL = "Details";
 const EXTINGUISHED_INPUT_PLACEHOLDER = "Blanket deployed — ask to reset or inspect…";
-const DEPLOY_PROGRESS_STEPS = ["Approach", "1.0 ft Stop", "Drag Seal", "Clear"] as const;
+const DEPLOY_PROGRESS_STEPS = ["Approach", "0.25 ft Stop", "Drag Seal", "Clear"] as const;
 const FALLBACK_STYLE_ID = "phone-console-disclosure-styles";
 const STARTER_QUICK_REPLIES: readonly { label: string; prompt: string }[] = [
   { label: "Check standoff", prompt: "Check standoff" },
@@ -697,7 +697,7 @@ function formatAlertQuestion(
   if (confidencePct > AUTO_DEPLOY_CONFIDENCE_THRESHOLD) {
     return AUTO_DEPLOY_ALERT_TITLE;
   }
-  return `Pan fire at ${formatZoneDisplayName(zoneLabel)} (${confidencePct.toFixed(1)}%) — passive AEGIS-DRAG blanket activates above 50%`;
+  return `Pan fire at ${formatZoneDisplayName(zoneLabel)} (${confidencePct.toFixed(1)}%) — passive AEGIS-DRAG blanket activates above 20%`;
 }
 
 function sanitizeBotReply(text: string): string {
@@ -1781,7 +1781,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     deployCoolingSub.id = "deploy-cooling-sub";
     deployCoolingSub.className = "deploy-cooling-sub tabular";
     deployCoolingSub.setAttribute("aria-live", "off");
-    deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, 4WD chassis dragging passive AEGIS-DRAG fire blanket to 1.0 ft stop`;
+    deployCoolingSub.textContent = `Pan peak ${ACTIVE_FIRE_PAN_TEMP_C}°C, 4WD chassis stopping at 0.25 ft (7.62 cm) so front yellow fire blanket covers fire directly`;
     deployProgressCard.appendChild(deployCoolingSub);
   }
 
@@ -3124,12 +3124,12 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       } else if (pushAlertSub && !cmdConfidence) {
         const activePhase = getEffectiveChoreographyPhase();
         if (activePhase === "fire") {
-          pushAlertSub.textContent = `Fire confidence ${getDisplayFireConfidencePct()}%, >50% threshold reached — AEGIS-DRAG passive blanket ready`;
+          pushAlertSub.textContent = `Fire confidence ${getDisplayFireConfidencePct()}%, >20% threshold reached — AEGIS-DRAG passive blanket ready`;
         } else if (activePhase !== "approach") {
           pushAlertSub.textContent =
             nextAbove && simState.blanketLoaded
-              ? `Fire confidence ${Math.round(clamped)}%, >50% threshold reached — AEGIS-DRAG passive blanket ready`
-              : `${clamped.toFixed(1)}% confidence — threshold >50% for AEGIS-DRAG passive blanket`;
+              ? `Fire confidence ${Math.round(clamped)}%, >20% threshold reached — AEGIS-DRAG passive blanket ready`
+              : `${clamped.toFixed(1)}% confidence — threshold >20% for AEGIS-DRAG passive blanket`;
         }
       }
     }
@@ -3220,7 +3220,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       deployCoolingSub.textContent =
         p >= 0.72
           ? `AEGIS-DRAG pass ${pct}% — passive fiberglass blanket sealing pan`
-          : `4WD dead-straight pursuit (${pct}%) — passive AEGIS-DRAG blanket gliding in`;
+          : `4WD tank-pivot pursuit (${pct}%) — passive AEGIS-DRAG blanket gliding in`;
       deployCoolingSub.classList.toggle("is-cooling", p >= 0.72);
       return;
     }
@@ -3555,8 +3555,8 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
       deployProgressEta.textContent =
         scrollDriven || isMinimalDemoMode
           ? p >= 0.995
-            ? "1.0 ft"
-            : `${Math.round(clamp(42 - p * 11.5, 30.5, 42))}\u00a0cm`
+            ? "0.25 ft"
+            : `${Math.round(clamp(42 - p * 34.38, 7.62, 42))}\u00a0cm`
           : p >= 0.995
             ? "0.0\u00a0s"
             : `${remainingSec.toFixed(1)}\u00a0s`;
@@ -4105,7 +4105,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         } else if (isSmotheredPhase || !simState.blanketLoaded) {
           pushAlertTitle.textContent = BLANKET_DEPLOYED_LABEL;
         } else {
-          pushAlertTitle.textContent = "Pan clear — AEGIS-DRAG blanket armed (>50%)";
+          pushAlertTitle.textContent = "Pan clear — AEGIS-DRAG blanket armed (>20%)";
         }
       } else {
         pushAlertTitle.textContent = isHolding
@@ -4131,7 +4131,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
           } else if (isFirePhase) {
             const confPct = getDisplayFireConfidencePct();
             pushAlertSub.textContent =
-              `Fire confidence ${confPct}%, >50% threshold reached — dead-straight pursuit to 1.0 ft stop`;
+              `Fire confidence ${confPct}%, >20% threshold reached — 4WD tank-pivot pursuit to 0.25 ft stop`;
           } else if (isStillActiveEscalation) {
             pushAlertSub.textContent = simState.blanketLoaded
               ? `${effectiveConf.toFixed(1)}% confidence — evacuate and use a UL-listed Class K extinguisher`
@@ -4145,7 +4145,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         } else {
           pushAlertSub.textContent =
             isAutoDeployAlert
-              ? `Fire confidence ${getDisplayFireConfidencePct()}%, >50% threshold reached`
+              ? `Fire confidence ${getDisplayFireConfidencePct()}%, >20% threshold reached`
               : `${effectiveConf.toFixed(1)}% confidence`;
         }
       }
@@ -5492,7 +5492,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
         (inferredComplianceType === "detection"
           ? `${displayZone} flare-up detected, ${simState.confidence.toFixed(1)}%`
           : inferredComplianceType === "human_confirm"
-            ? `Autonomous >50% trigger, passive AEGIS-DRAG 4WD smother pass (${displayZone})`
+            ? `Autonomous >20% trigger, passive AEGIS-DRAG 4WD smother pass (${displayZone})`
             : inferredComplianceType === "false_alarm_rejected"
               ? `Alert held (${displayZone})`
               : inferredComplianceType === "manual_estop"
@@ -5618,7 +5618,7 @@ export function initPhoneConsole(options: PhoneConsoleOptions): PhoneConsoleCont
     );
     recordComplianceEvent(
       "blanket_deployed",
-      `Passive AEGIS-DRAG blanket sealed over ${formatZoneDisplayName(simState.fireZone)} (1.0 ft stop)`,
+      `Passive AEGIS-DRAG blanket sealed over ${formatZoneDisplayName(simState.fireZone)} (0.25 ft / 7.62 cm stop)`,
       {
         confidence: 0,
         metadata: { blanketSize: "14x14", smothered: true },

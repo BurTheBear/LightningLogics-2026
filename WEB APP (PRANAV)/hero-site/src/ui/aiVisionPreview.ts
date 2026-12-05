@@ -516,9 +516,9 @@ interface SensitivityMeta {
   dot: string;
 }
 
-const AUTONOMOUS_DEPLOY_THRESHOLD_PCT = 50;
+const AUTONOMOUS_DEPLOY_THRESHOLD_PCT = 20;
 const AUTONOMOUS_DEPLOY_THRESHOLD_LABEL =
-  "Autonomous deploy threshold: >50% confidence";
+  "Autonomous deploy threshold: >20% confidence";
 
 const SENSITIVITY_META: Record<SensitivityLevel, SensitivityMeta> = {
   low: {
@@ -4341,7 +4341,7 @@ function renderBboxMode(
     cardY + 34,
   );
 
-  // Confidence label + live horizontal confidence bar with >80% autonomous deploy threshold tick
+  // Confidence label + live horizontal confidence bar with >20% autonomous deploy threshold tick
   ctx.textAlign = "left";
   ctx.fillStyle = HUD_INK_MUTED;
   ctx.fillText(`AUTO THR >${AUTONOMOUS_DEPLOY_THRESHOLD_PCT}%`, cardX + 7, cardY + 46);
@@ -4364,7 +4364,7 @@ function renderBboxMode(
     ctx.fill();
   }
 
-  // Autonomous deploy threshold (>80%) tick line along confidence bar
+  // Autonomous deploy threshold (>20%) tick line along confidence bar
   const thrX = trackX + trackW * (AUTONOMOUS_DEPLOY_THRESHOLD_PCT / 100);
   ctx.strokeStyle = autoDeployTriggered ? FLAME_ACCENT : sensMeta.accent;
   ctx.lineWidth = 1.2;
@@ -4914,7 +4914,7 @@ export function initAIVisionPreview(options: AIVisionPreviewOptions): AIVisionCo
     confFillEl.style.transformOrigin = "left center";
   }
 
-  // Visual 80% autonomous deploy threshold tick on the confidence bar + status badge
+  // Visual 20% autonomous deploy threshold tick on the confidence bar + status badge
   let thresholdTickEl: HTMLSpanElement | null = null;
   if (confTrackEl && typeof document !== "undefined") {
     if (

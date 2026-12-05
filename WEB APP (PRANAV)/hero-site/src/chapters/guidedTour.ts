@@ -412,7 +412,7 @@ export function createGuidedTourController(
     },
     {
       atMs: 3_800,
-      caption: "2/5 — What it is: local UNO Q vision, autonomous above 50% confidence",
+      caption: "2/5 — What it is: local UNO Q vision, autonomous above 20% confidence",
       run: () => {
         deps.setPendingHash("what-is-pyro");
         scrollToStepRatio(resolveChapterTarget("what-is-pyro"), 1.3);
@@ -440,7 +440,7 @@ export function createGuidedTourController(
     },
     {
       atMs: 15_000,
-      caption: "3/5 — Data flow: >50% vision to passive AEGIS-DRAG 4WD pass & instant E-stop loop",
+      caption: "3/5 — Data flow: >20% vision to passive AEGIS-DRAG 4WD pass & instant E-stop loop",
       run: () => {
         if (activatedXray) {
           activatedXray = false;
@@ -499,7 +499,7 @@ export function createGuidedTourController(
     },
     {
       atMs: 26_200,
-      caption: "4/5 — Scroll-triggered AEGIS-DRAG pass: 4WD chassis glides the 14×14″ blanket to 1.0 ft stop",
+      caption: "4/5 — Scroll-triggered AEGIS-DRAG pass: 4WD chassis stops at 0.25 ft (7.62 cm) so front yellow blanket covers fire directly",
       run: () => {
         deps.setPendingHash("in-action");
         deps.setPendingActionMode(null);

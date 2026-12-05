@@ -449,9 +449,9 @@ function describePassiveDragState(live: LivePyroSnapshot): string {
     return "AEGIS-DRAG passive floor-dragging fire blanket deployed/smothered (0 arm motors)";
   }
   if (live.passiveDragReady === true || live.blanketLoaded === true) {
-    return "AEGIS-DRAG passive floor-dragging fire blanket ready (0 arm motors, >50% fire lock, 1.0 ft / 30.5 cm standoff)";
+    return "AEGIS-DRAG passive floor-dragging fire blanket ready (0 arm motors, >20% fire lock, 0.25 ft / 7.62 cm camera-to-fire stop)";
   }
-  return "AEGIS-DRAG passive floor-dragging fire blanket (0 arm motors, >50% fire lock, 1.0 ft / 30.5 cm standoff)";
+  return "AEGIS-DRAG passive floor-dragging fire blanket (0 arm motors, >20% fire lock, 0.25 ft / 7.62 cm camera-to-fire stop)";
 }
 
 function formatRecentAlerts(alerts: LivePyroSnapshot["recentAlerts"]): string {
@@ -480,7 +480,7 @@ export function buildKitchenContextBriefing(live: LivePyroSnapshot | null): stri
       "Connection: Offline. No live PyroBot backend or rover is connected right now.",
       "Live sensors: Unavailable. Do NOT invent, guess, or report live temperatures, battery levels, fire confidence, standoff distances, or active alerts.",
       "If asked for live kitchen status or current sensor readings, state clearly that Pyro is currently in prototype demo mode with no live rover connected, and suggest opening Connect Your Pyro to pair a UNO Q rover or start the built-in simulated rover.",
-      "Prototype facts only: PyroBot P1 is a 4WD kitchen-safety rover prototype (Qualcomm Arduino UNO Q on-board YOLO26n AI camera, fixed front HC-SR04 standoff sensor, AEGIS-DRAG passive floor-dragging 14×14 in fiberglass fire blanket with 0 arm motors, >50% fire lock, 1.0 ft / 30.5 cm standoff, hardware Emergency Stop button) built for small single-pan fires only. It never replaces extinguishers, sprinklers, or hood suppression systems.",
+      "Prototype facts only: PyroBot P1 is a 4WD kitchen-safety rover prototype (Qualcomm Arduino UNO Q on-board YOLO26n AI camera, fixed front HC-SR04 standoff sensor, AEGIS-DRAG passive floor-dragging 14×14 in yellow fiberglass fire blanket with 0 arm motors, >20% fire lock, exact 0.25 ft / 7.62 cm camera-to-fire stop so the front yellow fire blanket covers the fire directly, hardware Emergency Stop button) built for small single-pan fires only. It never replaces extinguishers, sprinklers, or hood suppression systems.",
     ].join("\n");
   }
 

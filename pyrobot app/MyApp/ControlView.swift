@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Direct robot controls. Every button goes through PyroStore, which shows a
 /// "Can't control Pyro right now" toast until the robot is paired and online.
@@ -7,6 +12,7 @@ struct ControlView: View {
     @Environment(PyroStore.self) private var store
     @Binding var showPairing: Bool
     @State private var stopTaps = 0
+    @State private var showRoverTwin = true
     /// Height of the clock / notch area (the scroll view draws under it).
     @State private var topInset: CGFloat = 59
 
@@ -25,6 +31,7 @@ struct ControlView: View {
                         }
                         if !store.isSampleMode && !store.canControl { notReadyPanel.riseIn() }
                         drivePanel.riseIn(delay: 0.08)
+                        roverTwinPanel.riseIn(delay: 0.11)
                         aegisDragPanel.riseIn(delay: 0.14)
                         stations.riseIn(delay: 0.2)
                     }
@@ -55,7 +62,7 @@ struct ControlView: View {
         guard store.canControl else { return store.link == .connecting ? "Connecting…" : "Pyro is offline" }
         if store.manualStop { return "Pyro is stopped" }
         switch store.firePhase {
-        case .inRange: return "Blanket in range"
+        case .inRange: return "Stopped 0.25 ft"
         case .spotted: return "Fire ahead"
         case .cleared: return store.fireReinspectNeeded ? "Inspect kitchen" : "Fire cleared"
         case .none: return "Pyro is watching"
@@ -66,13 +73,15 @@ struct ControlView: View {
         if store.isSampleMode { return "Sample" }
         if cameraImage != nil {
             switch store.firePhase {
-            case .inRange: return "Live · Blanket in range"
+            case .inRange: return "Live · 0.25 ft (7.62 cm)"
             case .spotted: return "Live · Fire now"
             case .cleared: return store.fireReinspectNeeded ? "Live · Inspect kitchen" : "Live · Confirm out"
             case .none: return "Live camera"
             }
         }
-        if store.canControl && store.fireActive { return "Fire now" }
+        if store.canControl && store.fireActive {
+            return store.firePhase == .inRange ? "Stopped 0.25 ft" : "Fire now"
+        }
         if cameraLoading { return "Connecting" }
         return "Camera off"
     }
@@ -360,31 +369,177 @@ struct ControlView: View {
         return store.canControl ? "Tap Check" : "Connect to read"
     }
 
+    private var liveTwinMotors: (left: Int, right: Int) {
+        guard !store.isSampleMode, !store.manualStop else { return (0, 0) }
+        if store.canControl, (store.currentThrottle != 0 || store.currentSteer != 0) {
+            let scale = store.speed.limit * 100.0
+            let left = Int((max(-1.0, min(1.0, store.currentThrottle + store.currentSteer)) * scale).rounded())
+            let right = Int((max(-1.0, min(1.0, store.currentThrottle - store.currentSteer)) * scale).rounded())
+            return (left, right)
+        }
+        return (store.motorLeftPct, store.motorRightPct)
+    }
+
+    private var roverTwinBadge: (label: String, tint: Color) {
+        if store.isSampleMode { return ("SAMPLE", .pyroOrange) }
+        if !store.canControl { return (store.link == .connecting ? "SEARCHING" : "STANDBY", .ink3) }
+        if store.manualStop { return ("HALTED", .stopRed) }
+        if store.fireActive { return ("FIRE TRACK", .pyroOrange) }
+        let motors = liveTwinMotors
+        if motors.left != 0 || motors.right != 0 { return ("DRIVING", .okGreen) }
+        return ("LIVE SYNC", .pyroBlue)
+    }
+
+    private var roverTwinPanel: some View {
+        let motors = liveTwinMotors
+        let badge = roverTwinBadge
+        let isFireLive = !store.isSampleMode && store.canControl && store.fireActive
+        let isStopped = !store.isSampleMode && store.manualStop
+        let signedLeft = motors.left > 0 ? "+\(motors.left)%" : "\(motors.left)%"
+        let signedRight = motors.right > 0 ? "+\(motors.right)%" : "\(motors.right)%"
+        let motorSummary = store.isSampleMode ? "L:0% R:0% · Sample" : "L:\(signedLeft) R:\(signedRight)"
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Button {
+                withAnimation(.spring(duration: 0.38, bounce: 0.18)) {
+                    showRoverTwin.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "cube.transparent.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(badge.tint == .ink3 ? Color.pyroBlue : badge.tint)
+                        .frame(width: 40, height: 40)
+                        .background(
+                            (badge.tint == .ink3 ? Color.pyroBlue : badge.tint).opacity(0.16),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Live 3D Rover Twin")
+                            .font(.headline)
+                            .foregroundStyle(Color.ink)
+                        Text(showRoverTwin ? "4WD wheels sync live with joystick & UNO Q" : motorSummary)
+                            .font(.caption)
+                            .foregroundStyle(Color.ink2)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(badge.tint)
+                            .frame(width: 6, height: 6)
+                        Text(badge.label)
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(badge.tint == .ink3 ? Color.ink2 : badge.tint)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .glassEffect(.clear, in: .capsule)
+                    .overlay(Capsule().strokeBorder(badge.tint.opacity(0.35), lineWidth: 1))
+
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.ink2)
+                        .frame(width: 28, height: 28)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .rotationEffect(.degrees(showRoverTwin ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.selection, trigger: showRoverTwin)
+            .accessibilityLabel("Live 3D Rover Twin, \(badge.label), \(motorSummary)")
+            .accessibilityValue(showRoverTwin ? "Expanded" : "Collapsed")
+            .accessibilityHint("Double-tap to \(showRoverTwin ? "collapse" : "expand") the live 3D rover view.")
+
+            if showRoverTwin {
+                VStack(alignment: .leading, spacing: 10) {
+                    PyroBot3DCard(
+                        motorLeftPct: motors.left,
+                        motorRightPct: motors.right,
+                        fireActive: isFireLive,
+                        manualStop: isStopped,
+                        standoffText: store.isSampleMode ? "0.25 ft (7.62 cm) · Sample" : store.formattedLiveDistance,
+                        interactive: true,
+                        height: 230,
+                        showcaseSpin: false
+                    )
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "gearshape.2.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle((motors.left != 0 || motors.right != 0) ? Color.okGreen : Color.ink3)
+                        Text(motorSummary)
+                            .font(.system(.caption, design: .monospaced).weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink)
+                        Spacer(minLength: 4)
+                        Text("Drag to orbit · Tank pivot live")
+                            .font(.caption2)
+                            .foregroundStyle(Color.ink3)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.panelHigh.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(
+                    isStopped
+                        ? Color.stopRed.opacity(0.45)
+                        : (isFireLive ? Color.pyroOrange.opacity(0.45) : Color.line),
+                    lineWidth: 1
+                )
+        )
+    }
+
     private var aegisBadgeState: (label: String, tint: Color, icon: String) {
         if store.isSampleMode { return ("SAMPLE", .pyroOrange, "shield.lefthalf.filled") }
         if !store.canControl { return ("STANDBY", .ink3, "shield.lefthalf.filled") }
         if store.manualStop { return ("HALTED", .stopRed, "hand.raised.fill") }
         switch store.firePhase {
-        case .inRange: return ("IN RANGE", .amber, "flame.fill")
-        case .spotted: return ("APPROACHING", .pyroOrange, "flame.fill")
+        case .inRange:
+            let action = store.navAction.uppercased()
+            let blanketOnFire = action == "DRAG_BLANKET_READY" || action == "YELLOW_BLANKET_SMOTHER"
+            return (blanketOnFire ? "BLANKET ON FIRE" : "STOPPED 0.25 FT", .amber, blanketOnFire ? "shield.lefthalf.filled" : "flame.fill")
+        case .spotted: return ("TRACKING", .pyroOrange, "flame.fill")
         case .cleared: return ("CONFIRM OUT", .okGreen, "checkmark.shield.fill")
         case .none: return ("PASSIVE · READY", .okGreen, "checkmark.shield.fill")
         }
     }
 
+    private var navTelemetryTint: Color {
+        if store.isSampleMode { return .pyroOrange }
+        if !store.canControl { return .ink3 }
+        if store.manualStop { return .stopRed }
+        let action = store.navAction.uppercased()
+        if action == "FIRE_STANDOFF_HOLD" || action == "DRAG_BLANKET_READY" || action == "YELLOW_BLANKET_SMOTHER" || store.firePhase == .inRange { return .amber }
+        if store.fireActive { return .pyroOrange }
+        if store.motorLeftPct != 0 || store.motorRightPct != 0 { return .pyroBlue }
+        return .okGreen
+    }
+
     private var aegisDragPanel: some View {
         let state = aegisBadgeState
         let thirdMetric: (icon: String, text: String) = {
-            if !store.isSampleMode, let dist = store.formattedStandoff, store.fireActive {
-                return ("ruler.fill", dist)
-            }
             if store.isSampleMode {
-                return ("sparkles", "Preview")
+                return ("sparkles", "20% Preview")
             }
             if store.canControl && store.fireModelName != nil {
-                return ("cpu.fill", "AI Armed")
+                return ("cpu.fill", "\(store.sensitivity.percentLabel) Fire AI")
             }
-            return ("shield.checkered", "Always Armed")
+            return ("shield.checkered", "\(store.sensitivity.percentLabel) Threshold")
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -422,16 +577,18 @@ struct ControlView: View {
                             .glassEffect(.clear, in: .capsule)
                             .overlay(Capsule().strokeBorder(state.tint.opacity(0.4), lineWidth: 1))
                         }
-                        Text("100% passive fiberglass fire blanket mounted on the Freenove 4WD chassis — zero arm motors. Drive PyroBot across a small floor fire to drag the blanket over the flames and starve them of oxygen.")
+                        Text("100% passive front bright yellow fiberglass fire blanket suspended under the crimson 3D-printed truss gantry on the Freenove 4WD chassis (zero arm motors). Triggers at \(store.sensitivity.percentLabel) (\(store.sensitivity.rawValue)) and stops at 0.25 ft (7.62 cm) camera-to-fire, placing the blanket directly on top of the fire.")
                             .font(.subheadline)
                             .foregroundStyle(Color.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
+                liveTelemetryRelayStrip
+
                 HStack(spacing: 8) {
                     aegisChip(icon: "bolt.slash.fill", text: "0 Motors")
-                    aegisChip(icon: "video.fill", text: "C925e · 60 FPS")
+                    aegisChip(icon: "scope", text: "0.25 ft (7.62 cm)")
                     aegisChip(icon: thirdMetric.icon, text: thirdMetric.text)
                 }
             }
@@ -448,6 +605,109 @@ struct ControlView: View {
         }
     }
 
+    private var liveTelemetryRelayStrip: some View {
+        let tint = navTelemetryTint
+        let motorText = store.isSampleMode ? "L:0% R:0%" : store.formattedMotorLR
+        let distanceLabel: String = {
+            if store.isSampleMode { return "~0.25 ft (7.62 cm)" }
+            if let dist = store.formattedLiveDistance { return dist }
+            return "Target 0.25 ft (7.62 cm)"
+        }()
+        let distanceTitle: String = {
+            if store.isSampleMode { return "STOP TARGET" }
+            if store.standoffCm != nil && store.fireActive { return "FIRE RANGE" }
+            if store.ultrasonicCm != nil { return "HC-SR04" }
+            return "STANDOFF"
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: store.navActionSymbol)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(tint == .ink3 ? Color.ink2 : tint)
+                    .frame(width: 24, height: 24)
+                    .background(tint.opacity(0.16), in: .circle)
+                Text(store.readableNavAction)
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.interpolate)
+                Spacer(minLength: 4)
+                if !store.isSampleMode, store.canControl, let bearing = store.formattedBearing {
+                    HStack(spacing: 4) {
+                        Image(systemName: "location.north.fill")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(bearing)
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(store.fireActive ? Color.amber : Color.ink2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.panel, in: .capsule)
+                    .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
+                }
+            }
+
+            HStack(spacing: 8) {
+                telemetryCell(
+                    title: "MOTORS",
+                    value: motorText,
+                    icon: "gearshape.2.fill",
+                    accent: (!store.isSampleMode && (store.motorLeftPct != 0 || store.motorRightPct != 0)) ? Color.pyroBlue : Color.ink2
+                )
+                telemetryCell(
+                    title: distanceTitle,
+                    value: distanceLabel,
+                    icon: "ruler.fill",
+                    accent: (!store.isSampleMode && store.firePhase == .inRange) ? Color.amber : Color.pyroOrange
+                )
+            }
+
+            if !store.isSampleMode, store.canControl, !store.movementGuidance.isEmpty {
+                Text(store.movementGuidance)
+                    .font(.caption)
+                    .foregroundStyle(Color.ink2)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.panelHigh.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(tint.opacity(0.32), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Live navigation relay: \(store.readableNavAction), motors \(motorText), \(distanceTitle.lowercased()) \(distanceLabel)")
+    }
+
+    private func telemetryCell(title: String, value: String, icon: String, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(accent)
+                Text(title)
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color.ink3)
+            }
+            Text(value)
+                .font(.system(.caption, design: .monospaced).weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
+    }
+
     private func aegisChip(icon: String, text: String) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
@@ -457,7 +717,7 @@ struct ControlView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -546,6 +806,9 @@ private struct AnalogJoystickView: View {
         if !store.canControl { return "OFFLINE · PAIR TO DRIVE" }
         if isDragging {
             return "THR \(signedPct(liveThrottle)) · STR \(signedPct(liveSteer))"
+        }
+        if store.motorLeftPct != 0 || store.motorRightPct != 0 {
+            return "\(store.readableNavAction) · \(store.formattedMotorLR)"
         }
         return "HOLD & DRAG TO DRIVE"
     }
@@ -874,54 +1137,131 @@ private struct AnalogJoystickView: View {
     }
 }
 
-/// Draws the model's boxes (fire, smoke, people...) on top of the camera picture.
-/// The picture is shown "fill", so the boxes are scaled and shifted the same way.
+/// Draws the model's live bounding boxes (people, obstacles, smoke, fire) on top of the camera picture.
+/// The picture is shown `.fit`, so boxes are scaled and offset identically and snap instantaneously.
 struct DetectionBoxes: View {
     @Environment(PyroStore.self) private var store
 
+    private var orderedDetections: [VisionDetection] {
+        guard !store.isSampleMode else { return [] }
+        // Draw obstacles & people first, then smoke/safe flames, with dangerous_fire always on top.
+        let nonDangerFire = store.fireDetections.filter { $0.label != "dangerous_fire" }
+        let dangerFire = store.fireDetections.filter { $0.label == "dangerous_fire" }
+        return store.obstacleDetections + nonDangerFire + dangerFire
+    }
+
+    private var sourceFrameSize: CGSize? {
+        if let frame = store.detectionFrameSize, frame.width > 0, frame.height > 0 {
+            return frame
+        }
+        if let picture = store.cameraPicture, picture.image.width > 0, picture.image.height > 0 {
+            return CGSize(width: picture.image.width, height: picture.image.height)
+        }
+        return nil
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let all = store.fireDetections + store.obstacleDetections
-            if let frame = store.detectionFrameSize, frame.width > 0, frame.height > 0, !all.isEmpty {
+            let all = orderedDetections
+            if let frame = sourceFrameSize, !all.isEmpty, geo.size.width > 0, geo.size.height > 0 {
                 let scale = min(geo.size.width / frame.width, geo.size.height / frame.height)
                 let dx = (geo.size.width - frame.width * scale) / 2
                 let dy = (geo.size.height - frame.height * scale) / 2
                 ForEach(Array(all.enumerated()), id: \.offset) { _, d in
                     if let b = d.bbox, b.count == 4 {
-                        let width = max(0, (b[2] - b[0]) * scale)
-                        let height = max(0, (b[3] - b[1]) * scale)
-                        let rect = CGRect(x: b[0] * scale + dx, y: b[1] * scale + dy,
-                                          width: width, height: height)
-                        let color = Self.color(for: d.label)
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(color, lineWidth: 3)
-                            .frame(width: rect.width, height: rect.height)
-                            .overlay(alignment: .topLeading) {
-                                Text(d.formattedDistance.map { "\(d.readableLabel) \(d.confidencePct)% · \($0)" } ?? "\(d.readableLabel) \(d.confidencePct)%")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(color, in: .rect(cornerRadius: 4))
-                                    .fixedSize()
-                                    .offset(y: rect.minY < 24 ? 4 : -20)
-                            }
-                            .position(x: rect.midX, y: rect.midY)
+                        let rawX1 = min(b[0], b[2])
+                        let rawY1 = min(b[1], b[3])
+                        let rawX2 = max(b[0], b[2])
+                        let rawY2 = max(b[1], b[3])
+                        let x1 = max(0, min(frame.width, rawX1))
+                        let y1 = max(0, min(frame.height, rawY1))
+                        let x2 = max(x1, min(frame.width, rawX2))
+                        let y2 = max(y1, min(frame.height, rawY2))
+                        let width = (x2 - x1) * scale
+                        let height = (y2 - y1) * scale
+                        if width >= 2, height >= 2 {
+                            let rect = CGRect(
+                                x: x1 * scale + dx,
+                                y: y1 * scale + dy,
+                                width: width,
+                                height: height
+                            )
+                            let color = Self.color(for: d.label)
+                            let isPriority = d.label == "dangerous_fire" || d.label == "person"
+                            let nearRightEdge = rect.midX > geo.size.width * 0.52
+                            let nearTopEdge = rect.minY < 26
+                            let labelAlignment: Alignment = nearRightEdge ? .topTrailing : .topLeading
+                            let labelOffsetX: CGFloat = nearTopEdge ? (nearRightEdge ? -4 : 4) : 0
+                            let labelOffsetY: CGFloat = nearTopEdge ? 4 : -24
+
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isPriority ? color.opacity(0.12) : .clear)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(color, lineWidth: d.label == "dangerous_fire" ? 2.5 : 2)
+                                }
+                                .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
+                                .frame(width: rect.width, height: rect.height)
+                                .overlay(alignment: labelAlignment) {
+                                    detectionTag(for: d, color: color)
+                                        .offset(x: labelOffsetX, y: labelOffsetY)
+                                }
+                                .position(x: rect.midX, y: rect.midY)
+                        }
                     }
                 }
             }
         }
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.15), value: store.fireDetections)
-        .animation(.easeOut(duration: 0.15), value: store.obstacleDetections)
+        .transaction { $0.animation = nil }
+    }
+
+    private func detectionTag(for detection: VisionDetection, color: Color) -> some View {
+        let labelText = detection.formattedDistance.map {
+            "\(detection.readableLabel) \(detection.confidencePct)% · \($0)"
+        } ?? "\(detection.readableLabel) \(detection.confidencePct)%"
+
+        return HStack(spacing: 4) {
+            Image(systemName: Self.symbol(for: detection.label))
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(color)
+            Text(labelText)
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Color.ink)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Color.night.opacity(0.86), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(color.opacity(0.9), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
+        .fixedSize()
     }
 
     static func color(for label: String) -> Color {
         switch label {
-        case "dangerous_fire": .orange
-        case "safe_candle_or_flame": .green
-        case "smoke": .gray
-        case "person": .yellow
-        default: .cyan
+        case "dangerous_fire": .pyroOrange
+        case "safe_candle_or_flame": .okGreen
+        case "smoke": Color(hex: 0xC4CDD5)
+        case "person": Color(hex: 0xFFD60A)
+        case "dynamic_pet": Color(hex: 0xA78BFA)
+        default: Color(hex: 0x38BDF8)
+        }
+    }
+
+    static func symbol(for label: String) -> String {
+        switch label {
+        case "dangerous_fire": "flame.fill"
+        case "safe_candle_or_flame": "flame"
+        case "smoke": "smoke.fill"
+        case "person": "figure.stand"
+        case "furniture_obstacle": "cube.fill"
+        case "kitchen_appliance": "stove.fill"
+        case "dynamic_pet": "pawprint.fill"
+        default: "viewfinder"
         }
     }
 }

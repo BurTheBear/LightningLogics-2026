@@ -19,7 +19,7 @@ export const EMERGENCY_ANSWER =
 export const WATER_ANSWER =
   "No. Never put water on a grease fire: the water flashes to steam and throws burning grease everywhere. " +
   "For a small pan fire, turn off the heat and smother it: cover it with a metal lid or a fire blanket " +
-  "(that's what Pyro's AEGIS-DRAG passive floor-dragging fire blanket does automatically above 50% fire confidence at 1.0 ft / 30.5 cm standoff with 0 arm motors and instant Emergency Stop always ready), or use a Class K extinguisher. " +
+  "(that's what Pyro's AEGIS-DRAG passive floor-dragging fire blanket does automatically above 20% fire confidence at an exact 0.25 ft / 7.62 cm camera-to-fire stop so the front yellow fire blanket covers the fire directly, with 0 arm motors and instant Emergency Stop always ready), or use a Class K extinguisher. " +
   "If it's bigger than the pan, get out and call 911.";
 
 /** Returns a fixed safe answer for dangerous questions, or null to let the AI answer. */

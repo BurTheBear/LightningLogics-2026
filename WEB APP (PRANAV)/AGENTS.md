@@ -2,62 +2,48 @@
 
 Read the root [`AGENTS.md`](../AGENTS.md) first.
 
-**Scope:** frontend and web app only — supervisor and chef dashboards, role-based bot settings (zones, schedules, alerts, sensitivity), live status, alerts, login.
+**Scope:** frontend and web platform — Apple Liquid Glass × Pyro Obsidian Next.js 16 dashboard (Guest / Chef / Supervisor roles, Live UNO Q vs Sample isolation, full live telemetry relay strip, embedded UNO Q AI Studio, analog `/ws/control` joystick, global E-STOP, kitchen overview, fire/smoke incidents, settings) plus Shreyansh's WebGL/Three.js/GSAP/Lenis 3D Showcase & Pyro Connect server inside `hero-site/`.
 
-**Not here:** robot code (→ `HARDWARE (VIVAN)/`), detection models (→ `AI VISION (ATHARV)/`), the assistant/shared APIs (→ `AI ASSISTANT (ABHI)/` in this folder — Abhi's area, leave it alone; use its message formats).
+**Not here:** robot firmware & CAD (→ `HARDWARE (VIVAN)/`), model training/datasets (→ `AI VISION (ATHARV)/`), Abhi's Qwen3 EN/ES assistant contracts (→ `AI ASSISTANT (ABHI)/` in this folder — Abhi's area, leave it alone; use its message formats), native SwiftUI iOS app (→ `pyrobot app/`).
 
-## Stack
-- **Next.js** (App Router, TypeScript, `src/`), **Tailwind CSS v4**, **shadcn/ui**
-- **Lenis** smooth scroll + **GSAP** (`gsap`, `@gsap/react`) — used on the landing page only (`src/components/smooth-scroll.tsx`, wrapped in `src/app/page.tsx`); the dashboard has its own scroll areas
-- **React Bits** and **Watermelon UI** component registries — set up in `components.json`. Add a component with:
-  - `npx shadcn@latest add @react-bits/<component>` (browse https://reactbits.dev)
-  - `npx shadcn@latest add @watermelon/<component>` (browse https://ui.watermelon.sh)
-
-- **anime.js** (`animejs` v4) — lightweight JS animations: `import { animate, createTimeline, stagger, onScroll } from "animejs"`. Use it in client components (`"use client"`) and respect `prefers-reduced-motion`.
-- **Libraries.dev** UI effects (installed): `border-beam`, `thinking-orbs`, `liquid-gooey`, `voice-glow`, `voice-ring`, `distortion-waves`, `bot-avatars`, `metal-fx`, `img-fx`. Great for Pyro's assistant (thinking orbs, voice ring, bot avatar) and alert highlights (border beam). Read the `libraries-dev` skill's reference file before using one — never guess props. Docs: https://libraries.dev
+## Stack & Thermal Budget (`≤ 70%` CPU & GPU Cap)
+- **Next.js 16** (App Router, React 19, TypeScript, `src/`), **Tailwind CSS v4**, **shadcn/ui**
+- **Three.js / React Three Fiber**, **GSAP**, **Lenis** smooth scroll, **anime.js** v4, **Libraries.dev** UI effects (`border-beam`, `thinking-orbs`, `liquid-gooey`, `voice-glow`, `voice-ring`, `distortion-waves`, `bot-avatars`, `metal-fx`, `img-fx`)
+- **In-browser AI:** `@mlc-ai/web-llm` (Abhi's **Qwen3 1.7B WebGPU** bilingual **EN/ES** assistant with deterministic fire-safety guardrails)
+- **React Bits** and **Watermelon UI** registries configured in `components.json` (`npx shadcn@latest add @react-bits/<component>` / `@watermelon/<component>`)
+- **Strict `≤ 70%` CPU & GPU cap:** Clamp every WebGL canvas to **`DPR ≤ 1.5`**, use **~45 FPS demand/paced rendering**, pause render loops on `visibilitychange` and when off-viewport, and respect `prefers-reduced-motion`.
 
 Run: `npm install`, then `npm run dev` → http://localhost:3000
 
 ## Deploy
 
-> **Vercel only sees `WEB APP (PRANAV)/`.** That folder is the project root Vercel actually builds and deploys. Anything outside it (other team folders, the repo root) is invisible to the live site, so everything the website needs must live inside `WEB APP (PRANAV)/`.
+> **Vercel / Cloudflare Pages only see `WEB APP (PRANAV)/`.** Everything the live website needs (including `hero-site/`) must live inside `WEB APP (PRANAV)/`.
 
 ### Cloudflare Pages → `pyrobot.pages.dev`
-The site is a **static export** (`output: "export"` in `next.config.ts`): `npm run build` writes plain files to `out/`. Keep every page static (no server-only features like API routes, cookies or `revalidate`) or the export breaks.
-- From your computer: `npx wrangler login` once, then `npm run deploy`.
-- Or Cloudflare dashboard → Workers & Pages → Create → Pages → connect the GitHub repo, with root directory `WEB APP (PRANAV)`, build command `npm run build`, output directory `out`.
+The site is a **static export** (`output: "export"` in `next.config.ts`): `npm run build` writes static assets to `out/`. Keep every page static (no server-only API routes, cookies, or `revalidate`) so static export stays clean.
+- Local deploy: `npx wrangler login` once, then `npm run deploy`.
+- Dashboard build: root directory `WEB APP (PRANAV)`, build command `npm run build`, output directory `out`.
 
-## Pages (demo — nothing is live yet)
-- `/` **is Shreyansh's website** (Vite + Three.js: "Meet Pyro" 3D showcase, `/connect.html`, `/talk.html`). **It lives inside this folder** at `hero-site/` — that is the one and only copy (the old `TempShreyansh/` folder was deleted). **Edit his site directly in `hero-site/`.** `npm run dev` / `npm run build` run `scripts/build-site.mjs`, which builds it into `public/` (git-ignored) and adds a Dashboard link to the built copy only. After changing it, run `npm run build` and **commit both `hero-site/` and `hero-built/`**. `hero-built/` is the last good build of his site (committed): if a deploy server can't build his site, it publishes that copy, so the homepage always shows. The robot pairing server is `hero-site/server/index.mjs` (`cd hero-site && npm run server`). His tests live in `hero-site/tests` (`cd hero-site && npm test`). The old Next.js landing page was removed (`src/components/landing/` is unused). No sign-in: every button goes straight to `/dashboard`; old `/sign-in` and `/sign-up` links redirect there via `public/_redirects`.
-- `/dashboard` the AI assistant chat (main feature; scripted demo replies until Abhi's assistant is connected)
-- `/dashboard/robot` **Robot control** (real functionality): live camera, E-stop, stop motors, light bar, lay/reload fire blanket, alerts. `src/lib/robot.tsx` (`RobotProvider`, `useRobot()`) connects to Shreyansh's Pyro Connect server (`hero-site/server/index.mjs`) as an operator over WebSocket with the pairing code; run it with `PYRO_ALLOWED_ORIGINS=<dashboard origin> node server/index.mjs`. With no server it falls back to an in-browser demo robot and offers this device's camera. The red E-stop in the dashboard header works on every page. Only supervisors can clear an E-stop.
-- `/dashboard/robot` robot control: camera, Stop Pyro, lay fire blanket (with confirm), pause. Dana alone can clear a stop and connect the real robot; Priya alone gets "Keep Pyro away from the grill".
-- `/dashboard/overview` (kitchen map + robot status + tonight), `/incidents`, `/settings` (essentials only). Kept simple on purpose: if staff wouldn't use it, it's not there (no Team, Help, chat history, share, attach or fake export buttons). Old `/dashboard/map`, `/dashboard/team` and `/dashboard/story` links redirect.
-- **Demo users:** `demoUsers` in `src/lib/demo-data.ts` (only two: Dana = Supervisor, Priya = Chef at the Grill). `src/lib/demo-user.tsx` (`DemoUserProvider`, `useDemoUser()`) remembers who you are in `localStorage`; switch from the avatar at the bottom of the dashboard rail (`components/dashboard/user-switcher.tsx`). Chefs see only their station's settings, their station outlined on the map, incidents filtered to their station.
-- Demo data: `src/lib/demo-data.ts`. Brand colours/fonts: `src/app/globals.css`.
-- **Fire only, no spills.** PyroBot handles small kitchen fires and smoke only. The dashboard has no spill incidents, mop pad, spill alerts or mop settings, and incidents are only `Fire` or `Smoke` (`IncidentKind` in `src/lib/demo-data.ts`). Don't add spill/mop features back. The only spill wording left is Pyro's scope answer that it does **not** handle spills (`src/lib/pyro-docs.ts`, `pyro-knowledge.ts`, and one guard question in `pyro-safety-tests.ts`), which matches Shreyansh's site ("no spill cleanup").
-- **Theme (same as the iOS app):** one dark theme, no light mode. 60% midnight `#02070A` (backgrounds), 30% electric blue `#0297DE` (`brand`: primary buttons, active tab, selection, toggles), 10% cantaloupe `#FC734D` (`ember`: fire, the blanket). Red `#E5484D` (`estop`) only for stop. Put **dark text on blue and orange** (`text-on-brand` / `text-on-ink`), never white: white fails contrast on both. **Use theme colours, not hex:** `bg-app`, `bg-surface`, `bg-fill`, `bg-fill-strong`, `bg-banner`, `border-line`, `border-line-strong`, `text-ink/ink-2/ink-3`, `bg-brand`, `bg-ember`, `bg-estop`. Font: Archivo.
-- **3D robot:** `src/components/device/pyro-scene.tsx` models PyroBot in code (three.js / React Three Fiber). Change shapes and colours there to match the real prototype. The robot is a **car-style four-wheel rover**. `src/components/device/story-stage.tsx` is the scroll story (drive in → spot fire → confirm → lay blanket → back off); its timing lives in `steps` and in the `story` branch of `pyro-scene.tsx`.
-- **Hero:** `src/components/landing/device-hero.tsx` shows the real prototype photo with an anime.js parts breakdown (callout lines draw out to labels on load, dots ping, everything clears as you scroll). Callout positions live in `callouts`.
-- **How it works:** `src/components/landing/demo-steps.tsx`, three real demo-video stills (detect → confirm → blanket) revealed by anime.js on scroll.
-- **Robot breakdown ("Inside" section):** `src/components/landing/robot-breakdown.tsx`. An anime.js timeline synced to scroll (`onScroll`) zooms into the real prototype photo part by part and draws rings with `createDrawable`. Part names, specs and positions (% of the photo) live in the `parts` list; they come from the demo video.
-- **Demo video:** the real file lives in `PRESENTATION (ABHI)/demo-video/PyroBot_Demo_2026.mp4`. `npm run dev` / `npm run build` copy it to `public/videos/pyro-demo.mp4` (git-ignored) via `scripts/copy-demo-video.mjs`, and it plays in the Demo section. Poster: `public/images/pyro-demo-poster.jpg`.
-- Photos go in `public/images/`. All current photos are real frames from the demo video: `pyro-demo-poster.jpg` (robot), `pan-fire.jpg`, `demo-detect.jpg`, `demo-confirm.jpg`, `demo-smother.jpg`, `demo-app.jpg` (companion app, used in the Roles section). Re-grab a frame with exact timing: `ffmpeg -i <video> -ss <seconds> -frames:v 1 -q:v 3 out.jpg` (put `-ss` after `-i`, or it jumps to the wrong moment).
+## Pages & Live Hardware Integration
+- `/` **is Shreyansh's 3D Showcase** (`hero-site/`: Vite + Three.js + GSAP + Lenis "Meet Pyro" 14-part studio showcase, `/connect.html`, `/talk.html`). **Edit directly in `hero-site/`.** `npm run dev` / `npm run build` run `scripts/build-site.mjs`, building it into `public/` (git-ignored) and adding the Dashboard link. After changing `hero-site/`, run `npm run build` and commit both `hero-site/` and `hero-built/`. Pyro Connect server: `hero-site/server/index.mjs` (`cd hero-site && npm run server` or `npm run pair`). Test suite: `cd hero-site && npm test` (**`160/160` passing**). No sign-in: all CTAs go straight to `/dashboard`; `/sign-in` and `/sign-up` redirect via `public/_redirects`.
+- `/dashboard` **Abhi's Qwen3 1.7B WebGPU EN/ES Bilingual Assistant** (`assistant-chat.tsx`, `pyro-lang.tsx`, `pyro-voice.ts`, `pyro-docs.ts`) — answers in English or Spanish with deterministic fire-safety guardrails, shift handoffs, training quiz, and live UNO Q telemetry context.
+- `/dashboard/robot` **Live Robot Control** (`robot-control.tsx`, `zero-lag-camera.tsx`, `analog-joystick.tsx`, `src/lib/robot.tsx`) — zero-copy Logitech C925e `1280×720 @ 60 FPS` `/ws/camera` stream, zero-RTT `/ws/control` 4WD joystick & instant E-STOP, manual passive `AEGIS-DRAG` pass/reset, and live alerts. Connects directly to UNO Q (`10.0.0.24:7000` on `Virus` Wi-Fi, `q.local:7000`, `192.168.68.82:7000`, or Cloudflare HTTPS/WSS tunnel `https://beer-ave-resistant-combines.trycloudflare.com`) or Pyro Connect (`:8787`, `PYRO_ALLOWED_ORIGINS=<origin>`).
+- `/dashboard/uno-q` **Embedded UNO Q AI Studio** (`uno-q-studio.tsx`, `pyrobot-twin-3d.tsx`, `src/lib/uno-q-live.ts`) — live `1280×720 @ 60 FPS` HUD with calibrated `~X.XX ft (XX cm)` fire/people boxes, `20%` immediate fire-chase lock & `0.25 ft (7.62 cm)` camera-to-fire stop telemetry, 3D PyroBot digital twin (`DPR ≤ 1.5`, ~45 FPS), drag-and-drop `.onnx` hot-swapping, battery (`5.80 V` cutoff), and zero-RTT drive/E-STOP controls.
+- `/dashboard/overview`, `/dashboard/incidents`, `/dashboard/settings`, `/dashboard/ai-check` — kitchen floor map, fire/smoke incident log, essential role-scoped settings, and hidden pre-demo AI safety check tool (`/dashboard/ai-check`).
+- **Live UNO Q | Sample Isolation (`src/lib/data-mode.tsx`):** `DataModeProvider` defaults to **`Live UNO Q`** (`"live"`) and switches cleanly to **`Sample`** (`"sample"`) in the header bar (`shell.tsx`). The top bar shows the full live telemetry relay strip (`UNO Q Live` / `UNO Q Offline` + robot state) and global E-STOP (hidden in Sample mode so previews never appear to command real hardware).
+- **Three Roles (`src/lib/demo-data.ts`, `src/lib/demo-user.tsx`):** **`Guest`** (default read-safe view across all stations), **`Chef`** (`Priya Shah`, scoped to the Grill station), and **`Supervisor`** (`Dana Kowalski`, full access including clearing latched E-STOP and hardware pairing). Switch anytime in the top bar or avatar switcher (`user-switcher.tsx`).
+- **Hardware Ground Truth in UI Copy:**
+  - **Fire & smoke only — no spills/mop.** `IncidentKind` is strictly `"Fire" | "Smoke"`. Zero water, ever.
+  - **100% Passive `AEGIS-DRAG` Fire Blanket:** zero servo arms, zero SPIKE Prime motors, zero springs, zero gears, zero arm-actuator electronics; Freenove `FNK0041` + Qualcomm Arduino UNO Q (`QRB2210` + `STM32U585`) in a one-plate `256×256` Bambu Lab X2D AMS Pro red & black 3D-printed body with `2"×3"` USB-C power bank bay, front-facing Logitech C925e mount, and front-mounted yellow fire blanket extending `~16.5 cm` ahead of the camera.
+  - **`20%` immediate fire-chase threshold**, always pursues fire even when people are visible in frame (tracks people without freezing), immediate `100%` MAX SPEED (`±100%` opposing tank pivot outside `±14%`, dead-straight `100%` sprint within `±14%`), exact **`0.25 ft` (`7.62 cm`)** camera-to-fire stop (`6.9–8.3 cm` hold band — placing the front-mounted yellow fire blanket directly on top of the fire), `5.80 V` battery cutoff, `650 ms` Zephyr `K_MUTEX` watchdog.
+- **Unified Design System (Apple Liquid Glass × Pyro Obsidian):** Dark obsidian glass theme matching UNO Q Studio, `hero-site/`, and the SwiftUI iOS app: `#02070A` midnight background, `#14181C` obsidian glass surface, `#0297DE` electric blue primary (`brand`), `#FC734D` cantaloupe ember accent (`ember`), `#E5484D` red strictly for E-STOP (`estop`). Put **dark text on blue and orange** (`text-on-brand` / `text-on-ink`), never white. Prefer semantic theme tokens (`bg-app`, `bg-surface`, `bg-fill`, `border-line`, `text-ink/ink-2/ink-3`, `bg-brand`, `bg-ember`, `bg-estop`). Font: Archivo.
+- **Demo video & media:** `PRESENTATION (ABHI)/demo-video/PyroBot_Demo_2026.mp4` is copied to `public/videos/pyro-demo.mp4` (git-ignored) by `scripts/copy-demo-video.mjs`. Real stills live in `public/images/`.
 
 ## Agent tools in this folder
-- **Playwright MCP** — lets the agent open the site in a real browser, click around, and screenshot. Config: `.mcp.json` (Claude Code) and `.vscode/mcp.json` (Copilot in VS Code). Open this `WEB APP (PRANAV)` folder as the project for them to load.
-- **shadcn MCP** — lets the agent search and add components from shadcn, React Bits, and Watermelon (uses the registries in `components.json`).
-- **Clerk MCP** — Clerk auth docs/snippets for when real sign-in is added. Not used: the app has no sign-in; demo users are picked in the dashboard.
-- **Cloudflare MCP** (`https://mcp.cloudflare.com/mcp`) — the full Cloudflare API: Pages/Workers, builds, account resources and docs. Each person signs in to Cloudflare the first time it's used.
-- **Vercel MCP** — deploys, logs, and project settings on Vercel. Each person signs in to Vercel the first time it's used.
-- **Design skills** in `.claude/skills/` (Claude Code and Copilot both read this folder):
-  - `ui-ux-pro-max` — styles, palettes, fonts, UX rules
-  - `taste-skill` — avoids generic "AI-looking" UI
-  - `impeccable` — design critique, audit, polish
-  - `emil-design-eng` — Emil Kowalski's animation & UI polish
-  - `apple-design` — Apple-style motion, gestures, materials, type
-  - `libraries-dev` — how to use the Libraries.dev effects above, and where they fit
-  Use them for any UI or animation work. Respect `prefers-reduced-motion`.
+- **Playwright MCP** — live browser verification & screenshots (`.mcp.json`, `.vscode/mcp.json`).
+- **shadcn MCP** — search and install shadcn, React Bits, and Watermelon components (`components.json`).
+- **Cloudflare MCP** & **Vercel MCP** — deployments, logs, and project configuration.
+- **Design skills** in `.claude/skills/` (`ui-ux-pro-max`, `taste-skill`, `impeccable`, `emil-design-eng`, `apple-design`, `libraries-dev`) — read references before editing UI or motion, and respect `prefers-reduced-motion` and the `≤ 70%` GPU/CPU cap.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

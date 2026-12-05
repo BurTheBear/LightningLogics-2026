@@ -16,7 +16,7 @@ fetchpriority="high"
 />
 <meta
 name="description"
-content="Pyro (PyroBot 4WD AEGIS-DRAG) is a prototype kitchen fire-response rover built on a Freenove 4WD chassis and Qualcomm Arduino UNO Q for local restaurants (small kitchen fires only). Detects pan flare-ups locally in about 18&nbsp;ms and autonomously pursues dead-straight above 50% confidence to a 1.0 ft (30.5 cm) stop—dragging its 100% passive floor-dragging 14×14-inch woven fiberglass fire blanket with zero actuator motors, zero water, no spill cleanup, and an instant Emergency Stop override."
+content="Pyro (PyroBot 4WD AEGIS-DRAG) is a prototype kitchen fire-response rover built on a Freenove 4WD chassis and Qualcomm Arduino UNO Q for local restaurants (small kitchen fires only). Detects pan flare-ups locally in about 18&nbsp;ms and autonomously tracks with active 4WD tank-pivot turning above 20% confidence to a 0.25 ft (7.62 cm) stop—dragging its 100% passive floor-dragging 14×14-inch woven fiberglass fire blanket with zero actuator motors, zero water, no spill cleanup, and an instant Emergency Stop override."
 />
 <link rel="canonical" href="https://pyrobot-six.vercel.app/" />
 <meta property="og:type" content="website" />
@@ -25,7 +25,7 @@ content="Pyro (PyroBot 4WD AEGIS-DRAG) is a prototype kitchen fire-response rove
 <meta property="og:title" content="Pyro — the fire-blanket rover for small kitchens" />
 <meta
 property="og:description"
-content="Interactive 3D showcase of Pyro (PyroBot 4WD) by Team LightningLogics for the Gaicom AI Hackathon — AI for Local Businesses. Freenove 4WD rover with on-device Qualcomm Arduino UNO Q fire vision, autonomous pursuit above 50% confidence to a 1.0 ft (30.5 cm) stop with a 100% passive AEGIS-DRAG floor-dragging 14×14″ fiberglass fire blanket (zero actuator motors), instant Emergency Stop override, and slow one-by-one 3D hardware disassembly."
+content="Interactive 3D showcase of Pyro (PyroBot 4WD) by Team LightningLogics for the Gaicom AI Hackathon — AI for Local Businesses. Freenove 4WD rover with on-device Qualcomm Arduino UNO Q fire vision, autonomous active 4WD tank-pivot pursuit above 20% confidence to a 0.25 ft (7.62 cm) stop with a 100% passive AEGIS-DRAG floor-dragging 14×14″ fiberglass fire blanket (zero actuator motors), instant Emergency Stop override, and slow one-by-one 3D hardware disassembly."
 />
 <meta property="og:image" content="https://pyrobot-six.vercel.app/og-pyrobot.jpg" />
 <meta property="og:image:type" content="image/jpeg" />
@@ -39,7 +39,7 @@ content="PyroBot 4WD fire-blanket rover prototype by Team LightningLogics in a d
 <meta name="twitter:title" content="Pyro — the fire-blanket rover for small kitchens" />
 <meta
 name="twitter:description"
-content="Inspect Pyro (PyroBot 4WD) in slow one-by-one 3D disassembly: local pan-fire vision on Qualcomm Arduino UNO Q, autonomous passive AEGIS-DRAG 14×14″ floor-dragging fire blanket deployment above 50% confidence (1.0 ft stop, zero arm motors), and instant Emergency Stop override."
+content="Inspect Pyro (PyroBot 4WD) in slow one-by-one 3D disassembly: local pan-fire vision on Qualcomm Arduino UNO Q, autonomous passive AEGIS-DRAG 14×14″ floor-dragging fire blanket deployment above 20% confidence (0.25 ft stop, zero arm motors), and instant Emergency Stop override."
 />
 <meta name="twitter:image" content="https://pyrobot-six.vercel.app/og-pyrobot.jpg" />
 <meta
@@ -73,7 +73,7 @@ href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 
             "@id": "https://pyrobot-six.vercel.app/#product",
             "name": "PyroBot 4WD",
             "alternateName": "Pyro",
-            "description": "Prototype kitchen fire-response rover built on a Freenove 4WD Smart Car (FNK0041) chassis and Qualcomm Arduino UNO Q for local restaurants (small kitchen fires only). Runs local on-device AI pan-fire vision with HC-SR04 ultrasonic standoff verification and autonomously pursues dead-straight above 50% fire confidence to a 1.0 ft (30.5 cm) stop—dragging its 100% passive AEGIS-DRAG floor-dragging 14×14-inch woven fiberglass fire blanket with zero actuator motors, no human permission required, backed by an instant hardwired Emergency Stop override, zero water, and no spill cleanup.",
+            "description": "Prototype kitchen fire-response rover built on a Freenove 4WD Smart Car (FNK0041) chassis and Qualcomm Arduino UNO Q for local restaurants (small kitchen fires only). Runs local on-device AI pan-fire vision with HC-SR04 ultrasonic standoff verification and autonomously tracks with active 4WD tank-pivot turning above 20% fire confidence to a 0.25 ft (7.62 cm) stop—dragging its 100% passive AEGIS-DRAG floor-dragging 14×14-inch woven fiberglass fire blanket with zero actuator motors, no human permission required, backed by an instant hardwired Emergency Stop override, zero water, and no spill cleanup.",
             "image": [
               "https://pyrobot-six.vercel.app/og-pyrobot.jpg",
               "https://pyrobot-six.vercel.app/media/pyro-studio-hero.webp"
@@ -96,12 +96,12 @@ href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 
               {
                 "@type": "PropertyValue",
                 "name": "Suppression Method",
-                "value": "Autonomous AEGIS-DRAG 100% passive floor-dragging 14×14-inch woven fiberglass fire blanket above 50% fire confidence to a 1.0 ft (30.5 cm) stop (zero actuator motors, small kitchen fires only, zero water, no spill cleanup)"
+                "value": "Autonomous AEGIS-DRAG 100% passive floor-dragging 14×14-inch woven fiberglass fire blanket above 20% fire confidence to a 0.25 ft (7.62 cm) stop (zero actuator motors, small kitchen fires only, zero water, no spill cleanup)"
               },
               {
                 "@type": "PropertyValue",
                 "name": "Safety Interlock",
-                "value": "Autonomous >50% fire-confidence pursuit with instant hardwired Emergency Stop (NC loop) override and 650 ms dead-man motor watchdog at any moment"
+                "value": "Autonomous >20% fire-confidence pursuit with instant hardwired Emergency Stop (NC loop) override and 650 ms dead-man motor watchdog at any moment"
               },
               {
                 "@type": "PropertyValue",
@@ -241,11 +241,11 @@ href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 
         }
       </style>
 </noscript>
-<script type="module" crossorigin src="./assets/main-CRbk8dIe.js"></script>
+<script type="module" crossorigin src="./assets/main-uEPnnxmU.js"></script>
 <link rel="modulepreload" crossorigin href="./assets/preload-helper-B5U0W3t5.js">
-<link rel="modulepreload" crossorigin href="./assets/app-data-Cul8o-Ae.js">
+<link rel="modulepreload" crossorigin href="./assets/app-data-XS5NiF2c.js">
 <link rel="modulepreload" crossorigin href="./assets/gsap-CKTrZwEa.js">
-<link rel="modulepreload" crossorigin href="./assets/ui-chrome-6MTFMHaM.js">
+<link rel="modulepreload" crossorigin href="./assets/ui-chrome-wFh1tiQM.js">
 <link rel="stylesheet" crossorigin href="./assets/main-DmFUl6qL.css">
 </head>
 <body id="top">
@@ -608,7 +608,7 @@ Smother
 <h1 class="sr-only" id="meet-pyro-heading">Meet <span translate="no">Pyro</span></h1>
 <div class="hero-intro-whisper">
 <p class="hero-lead">
-A small rover that spots pan fires locally above 50% confidence and autonomously drags its passive AEGIS-DRAG fire blanket to a 1.0&nbsp;ft stop—zero actuator motors, instant Emergency Stop.
+A small rover that spots pan fires locally above 20% confidence and autonomously drags its passive AEGIS-DRAG fire blanket to a 0.25&nbsp;ft stop—zero actuator motors, instant Emergency Stop.
 </p>
 <div class="hero-ctas">
 <button
@@ -685,7 +685,7 @@ GitHub repository
 <div class="what-editorial">
 <h2 class="chapter-display-title" id="what-heading">What is <span translate="no">Pyro</span>?</h2>
 <p class="what-body" id="what-body">
-<span translate="no">Pyro</span> watches the line on its own board—no cloud, no waiting—and autonomously deploys its 100% passive AEGIS-DRAG floor-dragging fire blanket above 50% confidence to a 1.0&nbsp;ft (30.5&nbsp;cm) stop, with instant Emergency Stop at any moment.
+<span translate="no">Pyro</span> watches the line on its own board—no cloud, no waiting—and autonomously deploys its 100% passive AEGIS-DRAG floor-dragging fire blanket above 20% confidence to a 0.25&nbsp;ft (7.62&nbsp;cm) stop, with instant Emergency Stop at any moment.
 </p>
 <dl class="what-highlights" id="what-highlights">
 <div class="what-stat">
@@ -703,8 +703,8 @@ GitHub repository
 </dl>
 <ol class="what-steps" aria-label="How Pyro handles a pan fire">
 <li><strong>Watches</strong> the line with local on-device YOLO26n vision.</li>
-<li><strong>Triggers</strong> autonomously above 50% fire confidence with dead-straight pursuit and no human permission required.</li>
-<li><strong>Drags</strong> its 100% passive AEGIS-DRAG 14×14″ pre-spread fire blanket cleanly to a 1.0&nbsp;ft (30.5&nbsp;cm) calibrated stop—zero actuator motors.</li>
+<li><strong>Triggers</strong> autonomously above 20% fire confidence with active 4WD tank-pivot turning and no human permission required.</li>
+<li><strong>Drags</strong> its 100% passive AEGIS-DRAG 14×14″ pre-spread fire blanket cleanly to a 0.25&nbsp;ft (7.62&nbsp;cm) calibrated stop—zero actuator motors.</li>
 <li><strong>Overrides</strong> instantly via Emergency Stop at any moment, with zero water or spill cleanup.</li>
 </ol>
 <p class="what-scope">Hackathon prototype for small, contained pan fires. Not a substitute for certified extinguishers or hood suppression.</p>
@@ -820,7 +820,7 @@ aria-pressed="false"
 <span class="data-flow-copy">
 <strong class="data-flow-title"><span translate="no">UNO Q</span> to live line alert</strong>
 <span class="data-flow-channel has-channel-dots"><span class="channel-dots" aria-hidden="true"><span class="channel-dot channel-dot--wifi" data-signal-bus="wifi"></span></span>Local Wi-Fi telemetry</span>
-<span class="data-flow-detail"><span translate="no">Pyro</span> streams sub-50&nbsp;ms live video and fire confidence to the Line Chef console while acting autonomously above 50%.</span>
+<span class="data-flow-detail"><span translate="no">Pyro</span> streams sub-50&nbsp;ms live video and fire confidence to the Line Chef console while acting autonomously above 20%.</span>
 </span>
 </button>
 </li>
@@ -835,9 +835,9 @@ aria-pressed="false"
 >
 <span class="data-flow-num">3</span>
 <span class="data-flow-copy">
-<strong class="data-flow-title">Autonomous >50% pursuit &amp; AEGIS-DRAG</strong>
+<strong class="data-flow-title">Autonomous >20% pursuit &amp; AEGIS-DRAG</strong>
 <span class="data-flow-channel has-channel-dots"><span class="channel-dots" aria-hidden="true"><span class="channel-dot channel-dot--pwm" data-signal-bus="pwm"></span></span><span translate="no">STM32U585</span> 4WD PWM bus</span>
-<span class="data-flow-detail">Above 50% confidence, no human permission is required—4WD dead-straight pursuit pulls the 100% passive 14×14″ AEGIS-DRAG blanket to a 1.0&nbsp;ft (30.5&nbsp;cm) stop.</span>
+<span class="data-flow-detail">Above 20% confidence, no human permission is required—active 4WD tank-pivot turning and pursuit pull the 100% passive 14×14″ AEGIS-DRAG blanket to a 0.25&nbsp;ft (7.62&nbsp;cm) stop.</span>
 </span>
 </button>
 </li>
@@ -1058,7 +1058,7 @@ role="group"
 aria-label="Kitchen fire response sequence"
 >
 <button type="button" class="action-phase-pill is-active" data-action-phase="approach">1. Approach</button>
-<button type="button" class="action-phase-pill" data-action-phase="fire">2. Fire &gt;50%</button>
+<button type="button" class="action-phase-pill" data-action-phase="fire">2. Fire &gt;20%</button>
 <button type="button" class="action-phase-pill" data-action-phase="deploying">3. AEGIS-DRAG</button>
 <button type="button" class="action-phase-pill" data-action-phase="smothered">4. Smothered</button>
 </div>
@@ -1149,7 +1149,7 @@ height="720"
 poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 720'%3E%3Crect width='1280' height='720' fill='%23050608'/%3E%3Cg transform='translate(612 328)'%3E%3Cpath d='M28 5C28 5 45.6 21.6 45.6 38.4C45.6 48.6 37.8 57.6 28 57.6C18.2 57.6 10.4 48.6 10.4 38.4C10.4 28.8 17 19.6 22.8 13C22.2 19.6 25.6 23.4 28 25.4C28 17.6 28 5 28 5Z' fill='%23F3F4F6' opacity='0.28'/%3E%3Cpath d='M28 32.4C28 32.4 35 38.8 35 44.4C35 48.4 31.8 51.6 28 51.6C24.2 51.6 21 48.4 21 44.4C21 38.8 28 32.4 28 32.4Z' fill='%23FF6A1A' opacity='0.72'/%3E%3C/g%3E%3C/svg%3E"
 data-poster="./media/pyro-action-poster.webp"
 data-src="./pyro-action.mp4"
-aria-label="AI action film: Pyro detects a small pan flare-up above 50% confidence and autonomously drags its 100% passive AEGIS-DRAG 14×14-inch fiberglass fire blanket to a 1.0 ft stop with zero actuator motors"
+aria-label="AI action film: Pyro detects a small pan flare-up above 20% confidence and autonomously drags its 100% passive AEGIS-DRAG 14×14-inch fiberglass fire blanket to a 0.25 ft stop with zero actuator motors"
 aria-describedby="action-film-transcript"
 muted
 playsinline
@@ -1230,8 +1230,8 @@ aria-pressed="false"
 </div>
 <div class="action-film-footer">
 <p class="action-film-caption" id="action-film-transcript">
-<span translate="no">Pyro</span> spots a small contained pan flare-up above 50% confidence on a stainless counter and autonomously pulls its 100% passive AEGIS-DRAG 14×14″ fiberglass blanket to a 1.0&nbsp;ft (30.5&nbsp;cm) stop (zero actuator motors), with instant Emergency Stop override at any moment.
-<span class="sr-only">Visual transcript for this 12&nbsp;s silent sequence: 0:00 Detect: Pyro identifies a contained pan flare-up locally above 50% confidence; 0:05 Auto-deploy: dead-straight 4WD pursuit engages with no human permission required while Emergency Stop stays live; 0:09 Smother: the 100% passive AEGIS-DRAG 14×14″ woven fiberglass floor-dragging fire blanket seals the fire cleanly at 1.0 ft (30.5 cm) with zero water and zero arm motors.</span>
+<span translate="no">Pyro</span> spots a small contained pan flare-up above 20% confidence on a stainless counter and autonomously pulls its 100% passive AEGIS-DRAG 14×14″ fiberglass blanket to a 0.25&nbsp;ft (7.62&nbsp;cm) stop (zero actuator motors), with instant Emergency Stop override at any moment.
+<span class="sr-only">Visual transcript for this 12&nbsp;s silent sequence: 0:00 Detect: Pyro identifies a contained pan flare-up locally above 20% confidence; 0:05 Auto-deploy: active 4WD tank-pivot turning and pursuit engage with no human permission required while Emergency Stop stays live; 0:09 Smother: the 100% passive AEGIS-DRAG 14×14″ woven fiberglass floor-dragging fire blanket seals the fire cleanly at 0.25 ft (7.62 cm) with zero water and zero arm motors.</span>
 </p>
 <button
 type="button"
@@ -1522,7 +1522,7 @@ class="cmd-status-text is-alert"
 id="cmd-status-text"
 data-status="fire_detected"
 >
-Pan fire detected (&gt;50%)
+Pan fire detected (&gt;20%)
 </span>
 </div>
 </div>
@@ -1570,7 +1570,7 @@ hidden
 </div>
 <ol class="deploy-progress-steps" aria-label="Blanket deployment steps">
 <li class="deploy-step is-active" data-deploy-step="approach" aria-current="step">Approach</li>
-<li class="deploy-step" data-deploy-step="arm">1.0 ft Stop</li>
+<li class="deploy-step" data-deploy-step="arm">0.25 ft Stop</li>
 <li class="deploy-step" data-deploy-step="seal">Drag Seal</li>
 <li class="deploy-step" data-deploy-step="clear">Clear</li>
 </ol>
@@ -1682,9 +1682,9 @@ A 100% passive floor-dragging 14×14″ woven fiberglass blanket smothers flames
 </p>
 </article>
 <article class="why-pillar">
-<h3 class="why-pillar-title">Autonomous above 50%, instant Emergency Stop</h3>
+<h3 class="why-pillar-title">Autonomous above 20%, instant Emergency Stop</h3>
 <p class="why-pillar-copy">
-<span translate="no">Pyro</span> locks dead-straight above 50% fire confidence to a 1.0&nbsp;ft (30.5&nbsp;cm) stop with no human permission required, backed by an instant Emergency Stop override at any moment.
+<span translate="no">Pyro</span> tracks with active 4WD tank-pivot turning above 20% fire confidence to a 0.25&nbsp;ft (7.62&nbsp;cm) stop with no human permission required, backed by an instant Emergency Stop override at any moment.
 </p>
 </article>
 </div>
@@ -1963,7 +1963,7 @@ focusable="false"
 </div>
 <div class="build-log-meta" id="build-log-plate-4-meta">
 <time class="build-log-date" datetime="2026-11-28">Nov 28, 2026</time>
-<p class="build-log-note">Tested local pan-fire detection above 50% confidence, autonomous passive AEGIS-DRAG smothering to a 1.0&nbsp;ft (30.5&nbsp;cm) stop, and instant Emergency Stop override on a counter.</p>
+<p class="build-log-note">Tested local pan-fire detection above 20% confidence, active 4WD tank-pivot turning, autonomous passive AEGIS-DRAG smothering to a 0.25&nbsp;ft (7.62&nbsp;cm) stop, and instant Emergency Stop override on a counter.</p>
 </div>
 </li>
 </ol>
@@ -1974,7 +1974,7 @@ focusable="false"
 <div class="site-footer-inner">
 <div class="footer-col footer-col--scope">
 <p class="footer-safety-note" id="why-safety-note">
-Prototype scope: built for small, contained kitchen fires only, with zero water, no spill cleanup, autonomous deployment above 50% fire confidence via a 100% passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket to a 1.0&nbsp;ft (30.5&nbsp;cm) stop (zero actuator motors, no human permission required), and an instant hardwired Emergency Stop override at any moment. Not a substitute for UL-listed extinguishers, commercial hood suppression systems, or emergency evacuation.
+Prototype scope: built for small, contained kitchen fires only, with zero water, no spill cleanup, autonomous deployment above 20% fire confidence via a 100% passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket to a 0.25&nbsp;ft (7.62&nbsp;cm) stop (zero actuator motors, no human permission required), and an instant hardwired Emergency Stop override at any moment. Not a substitute for UL-listed extinguishers, commercial hood suppression systems, or emergency evacuation.
 </p>
 <p class="footer-event" id="why-team-credits">
 Built by <span translate="no">Team LightningLogics</span> for the <span translate="no">Gaicom</span> AI Hackathon — AI for Local Businesses.
@@ -2196,7 +2196,7 @@ loop
 <div class="media-video-fallback" id="media-video-fallback" hidden>
 <h3><span translate="no">PyroBot 4WD</span> kitchen fire-safety test run</h3>
 <p>
-Watch <span translate="no">Pyro</span> spot a small pan flare-up locally above 50% confidence and autonomously pull its 100% passive AEGIS-DRAG 14×14″ fiberglass fire blanket to a 1.0&nbsp;ft (30.5&nbsp;cm) stop (zero actuator motors), with instant Emergency Stop override at any moment.
+Watch <span translate="no">Pyro</span> spot a small pan flare-up locally above 20% confidence and autonomously pull its 100% passive AEGIS-DRAG 14×14″ fiberglass fire blanket to a 0.25&nbsp;ft (7.62&nbsp;cm) stop (zero actuator motors), with instant Emergency Stop override at any moment.
 </p>
 <button
 type="button"
@@ -2210,7 +2210,7 @@ Try the kitchen demo
 </div>
 </div>
 <p class="media-video-summary action-film-caption" id="media-video-transcript">
-Visual summary (silent 12&nbsp;s sequence): 0:00 <span translate="no">Pyro</span> detects a small pan flare-up locally above 50% confidence; 0:05 autonomous dead-straight pursuit engages with no human permission required while Emergency Stop stays live; 0:09 the 100% passive AEGIS-DRAG 14×14″ fiberglass blanket seals cleanly at 1.0&nbsp;ft (30.5&nbsp;cm) with zero water and zero arm motors.
+Visual summary (silent 12&nbsp;s sequence): 0:00 <span translate="no">Pyro</span> detects a small pan flare-up locally above 20% confidence; 0:05 autonomous active 4WD tank-pivot turning and pursuit engage with no human permission required while Emergency Stop stays live; 0:09 the 100% passive AEGIS-DRAG 14×14″ fiberglass blanket seals cleanly at 0.25&nbsp;ft (7.62&nbsp;cm) with zero water and zero arm motors.
 </p>
 <div class="media-gallery" role="group" aria-label="PyroBot 3-frame kitchen sequence stills">
 <button
@@ -2246,7 +2246,7 @@ fetchpriority="low"
 </div>
 <figcaption>
 <strong>Local fire detection</strong>
-<span>Elevated Logitech C925e mast and <span translate="no">HC-SR04</span> spot a small pan flare-up above 50% confidence.</span>
+<span>Elevated Logitech C925e mast and <span translate="no">HC-SR04</span> spot a small pan flare-up above 20% confidence.</span>
 <span class="media-inspect-hint">Inspect camera in 3D</span>
 </figcaption>
 </figure>
@@ -2284,7 +2284,7 @@ fetchpriority="low"
 </div>
 <figcaption>
 <strong>Autonomous AEGIS-DRAG deploy</strong>
-<span>Above 50% confidence, dead-straight 4WD pursuit drags the 100% passive 14×14″ blanket to a 1.0&nbsp;ft stop—zero actuator motors, no human permission required.</span>
+<span>Above 20% confidence, active 4WD tank-pivot turning and pursuit drag the 100% passive 14×14″ blanket to a 0.25&nbsp;ft stop—zero actuator motors, no human permission required.</span>
 <span class="media-inspect-hint">Inspect drag frame in 3D</span>
 </figcaption>
 </figure>
@@ -2490,7 +2490,7 @@ AI action film
 <section class="noscript-summary" aria-label="PyroBot 4WD summary">
 <h2><span translate="no">Pyro</span> — the fire-blanket rover for small kitchens</h2>
 <p>
-Built by <span translate="no">Team LightningLogics</span> for the <span translate="no">Gaicom</span> AI Hackathon — AI for Local Businesses, <span translate="no">PyroBot 4WD</span> pairs a <span translate="no">Freenove 4WD</span> (FNK0041) chassis with <span translate="no">Qualcomm Arduino UNO Q</span> for small kitchen fires only. It spots pan flare-ups locally in about 18&nbsp;ms and autonomously pursues dead-straight above 50% confidence to a 1.0&nbsp;ft (30.5&nbsp;cm) stop—dragging its 100% passive AEGIS-DRAG 14×14″ woven fiberglass fire blanket with zero actuator motors and no human permission required, backed by an instant hardwired Emergency Stop override at any moment.
+Built by <span translate="no">Team LightningLogics</span> for the <span translate="no">Gaicom</span> AI Hackathon — AI for Local Businesses, <span translate="no">PyroBot 4WD</span> pairs a <span translate="no">Freenove 4WD</span> (FNK0041) chassis with <span translate="no">Qualcomm Arduino UNO Q</span> for small kitchen fires only. It spots pan flare-ups locally in about 18&nbsp;ms and autonomously tracks with active 4WD tank-pivot turning above 20% confidence to a 0.25&nbsp;ft (7.62&nbsp;cm) stop—dragging its 100% passive AEGIS-DRAG 14×14″ woven fiberglass fire blanket with zero actuator motors and no human permission required, backed by an instant hardwired Emergency Stop override at any moment.
 </p>
 <p>
 Enable JavaScript to inspect the slow, one-by-one interactive 3D hardware disassembly, local AI vision feed, and Line Chef Emergency Stop console, or visit the

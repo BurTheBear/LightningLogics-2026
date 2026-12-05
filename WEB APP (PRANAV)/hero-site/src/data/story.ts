@@ -136,7 +136,7 @@ export const PRIMARY_CTA_LABEL = "Try the kitchen demo" as const;
 
 export const HERO_COPY = {
   heading: "Meet Pyro",
-  lead: "An edge-AI rover that locks onto small kitchen fires at 50% confidence, pursues dead-straight to 1.0\u00A0ft (30.5\u00A0cm), and deploys its passive AEGIS-DRAG floor-dragging fire blanket with zero motorized arms and zero water.",
+  lead: "An edge-AI rover that locks onto small kitchen fires at 20% confidence, tracks with active 4WD tank-pivot turning to an exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire stop so its front yellow passive AEGIS-DRAG fire blanket covers the fire directly — zero motorized arms and zero water.",
   primaryCta: PRIMARY_CTA_LABEL,
   prototypeMark: "Prototype No.\u00A001",
   prototypeTooltip: "Gaicom AI Hackathon — AI for Local Businesses (AEGIS-DRAG Edition)",
@@ -204,12 +204,12 @@ export const MEDIA_SOURCES = {
 export const WHAT_IS_PYRO: WhatIsPyro = {
   eyebrow: "",
   heading: "What is Pyro?",
-  lead: "Pyro runs local YOLO26n fire vision on its Qualcomm Arduino UNO Q — locking on at 50% confidence, driving dead-straight even with people in view, halting cleanly at 1.0\u00A0ft (30.5\u00A0cm), and smothering small kitchen flames with its 100% passive AEGIS-DRAG floor-dragging fire blanket under a 70% thermal cap.",
+  lead: "Pyro runs local YOLO26n fire vision on its Qualcomm Arduino UNO Q — locking on at 20% confidence, tracking with active 4WD tank-pivot turning even with people in view, halting cleanly at 0.25\u00A0ft (7.62\u00A0cm), and smothering small kitchen flames with its 100% passive AEGIS-DRAG floor-dragging fire blanket under a 70% thermal cap.",
   body: "",
   ctaLabel: "See how it’s built",
   highlights: [
-    { value: "50%", label: "On-device fire lock" },
-    { value: "1.0\u00A0ft", label: "30.5\u00A0cm standoff stop" },
+    { value: "20%", label: "On-device fire lock" },
+    { value: "0.25\u00A0ft", label: "7.62\u00A0cm standoff stop" },
     { value: "14″", label: "Passive AEGIS-DRAG" },
   ],
 };
@@ -238,9 +238,9 @@ export const BUILD_STAGES: readonly BuildStage[] = [
     index: "3",
     title: "Data flow",
     label: "Data flow",
-    summary: "On-board UNO Q vision locks on at 50% fire confidence for dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm) while sub-50\u00A0ms E-stop stays live.",
+    summary: "On-board UNO Q vision locks on at 20% fire confidence for active 4WD tank-pivot pursuit to 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire while sub-50\u00A0ms E-stop stays live.",
     detail:
-      "Local YOLO26n inference runs under a 70% CPU & GPU thermal cap with zero cloud lag; crossing 50% fire confidence drives symmetrically even with people in view, brakes proportionally to 1.0\u00A0ft (30.5\u00A0cm) for AEGIS-DRAG smothering, and streams sub-50\u00A0ms /ws/camera and /ws/control E-stop telemetry.",
+      "Local YOLO26n inference runs under a 70% CPU & GPU thermal cap with zero cloud lag; crossing 20% fire confidence steers with active 4WD tank-pivot turning even with people in view, brakes proportionally to 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire so the front yellow AEGIS-DRAG fire blanket covers the fire directly, and streams sub-50\u00A0ms /ws/camera and /ws/control E-stop telemetry.",
   },
   {
     id: "reassemble",
@@ -262,17 +262,17 @@ export const SIGNAL_FLOW_STEPS: readonly SignalFlowStep[] = [
     title: "Local YOLO26n vision to UNO Q",
     channel: "USB-C UVC + D7/D8 HC-SR04",
     detail:
-      "Dragonwing QRB2210 runs local YOLO26n fire detection under a 70% CPU cap (no cloud) alongside 75%-weighted HC-SR04 fusion to lock on at 50% confidence even with people in view.",
+      "Dragonwing QRB2210 runs local YOLO26n fire detection under a 70% CPU cap (no cloud) alongside 80%-weighted HC-SR04 fusion to lock on at 20% confidence even with people in view.",
   },
   {
     id: "phone-to-actuators",
     step: 2,
     from: "Qualcomm Arduino UNO Q",
     to: "FNK0041 4WD drive & AEGIS-DRAG",
-    title: "Dead-straight pursuit to 1.0\u00A0ft (30.5\u00A0cm)",
+    title: "Active 4WD tank-pivot pursuit to 0.25\u00A0ft (7.62\u00A0cm)",
     channel: "STM32U585 D3–D6 PWM",
     detail:
-      "At 50% fire confidence, STM32U585 drives symmetric L==R wheel PWM inside ±32% (with 65–68% anti-stall pivots) to drag the passive 14×14″ AEGIS-DRAG fiberglass blanket and halt cleanly at 1.0\u00A0ft (30.5\u00A0cm) with zero actuator arms.",
+      "At 20% fire confidence, STM32U585 drives symmetric straight PWM inside ±14% with forward arc-steering and ≥80% active 4WD tank-pivot turning to drag the passive 14×14″ AEGIS-DRAG fiberglass blanket and halt cleanly at 0.25\u00A0ft (7.62\u00A0cm) with zero actuator arms.",
   },
   {
     id: "unoq-to-phone",
@@ -290,7 +290,7 @@ export const SIGNAL_FLOW_STEPS: readonly SignalFlowStep[] = [
     from: "Isolated 2″×3″ USB-C bank + 2S 18650",
     to: "Latched E-stop & 650\u00A0ms watchdog",
     title: "Dual-rail power & hardware E-stop",
-    channel: "A0 >6.45\u00A0V + NC interlock",
+    channel: "A0 >5.80\u00A0V + NC interlock",
     detail:
       "The dedicated 2″×3″ power bank isolates UNO Q compute while the hardwired normally closed mushroom Emergency Stop, app E-stop, and 650\u00A0ms MCU dead-man watchdog cut 4WD motor power immediately.",
   },
@@ -305,9 +305,9 @@ export const WHY_CHOOSE_PYRO: WhyChoosePyro = {
     {
       id: "unattended-pan-fires",
       tag: "",
-      title: "50% local lock, dead-straight to 1.0\u00A0ft",
+      title: "20% local lock, tank-pivot to 0.25\u00A0ft",
       summary:
-        "Runs YOLO26n locally on the Qualcomm Arduino UNO Q under a 70% thermal cap, pursuing dead-straight even with people in view and stopping cleanly at 1.0\u00A0ft (30.5\u00A0cm) with no cloud delay.",
+        "Runs YOLO26n locally on the Qualcomm Arduino UNO Q under a 70% thermal cap, tracking with active 4WD tank-pivot turning even with people in view and stopping cleanly at 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire so the front yellow fire blanket covers the fire directly.",
       comparisonLabel: "vs. cloud cameras",
       comparisonPoint: "Acts locally in milliseconds with zero monthly fees.",
     },
@@ -335,7 +335,7 @@ export const WHY_CHOOSE_PYRO: WhyChoosePyro = {
       id: "vs-unattended",
       against: "Unattended pan fires",
       pyroAdvantage:
-        "Locks on locally at 50% fire confidence, drives dead-straight even with people in view, and stops cleanly at 1.0\u00A0ft (30.5\u00A0cm) with zero cloud subscription.",
+        "Locks on locally at 20% fire confidence, tracks with active 4WD tank-pivot turning even with people in view, and stops cleanly at 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire with zero cloud subscription.",
     },
     {
       id: "vs-water",
@@ -358,7 +358,7 @@ export const KITCHEN_ZONES: KitchenZone[] = [
     label: "Grill, pan 2",
     displayLabel: "Grill, pan 2",
     shortLabel: "Grill",
-    note: "High-heat sauté and grill station monitored at 50% fire threshold for dead-straight pursuit to calibrated 1.0\u00A0ft (30.5\u00A0cm) standoff.",
+    note: "High-heat sauté and grill station monitored at 20% fire threshold for active 4WD tank-pivot pursuit to exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire stop.",
     defaultStandoffCm: 42,
   },
   {
@@ -450,15 +450,15 @@ export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
   },
   {
     step: 2,
-    title: "50% lock & dead-straight pursuit",
+    title: "20% lock & active 4WD tank-pivot turning",
     detail:
-      "At 50% fire confidence, Pyro locks on with symmetric L==R wheel PWM inside ±32% and always moves to respond even when people are in view.",
+      "At 20% fire confidence, Pyro locks on with symmetric straight PWM inside ±14%, forward arc-steering, and ≥80% active 4WD tank-pivot turning — always moving to respond even when people are in view.",
   },
   {
     step: 3,
-    title: "1.0\u00A0ft (30.5\u00A0cm) passive AEGIS-DRAG",
+    title: "0.25\u00A0ft (7.62\u00A0cm) passive AEGIS-DRAG",
     detail:
-      "Proportional braking halts the Freenove 4WD Smart Car (FNK0041) cleanly at 1.0\u00A0ft (30.5\u00A0cm), deploying its 100% passive floor-dragging 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket with zero motorized arms and zero water.",
+      "Proportional braking halts the Freenove 4WD Smart Car (FNK0041) cleanly at 0.25\u00A0ft (7.62\u00A0cm), deploying its 100% passive floor-dragging 14×14″ (35.5\u00A0cm) dry woven fiberglass fire blanket with zero motorized arms and zero water.",
   },
   {
     step: 4,
@@ -472,7 +472,7 @@ export const ROLE_VIEWS: RoleViews = {
   supervisor: {
     title: "Supervisor view",
     bullets: [
-      "Set active kitchen zones and alert sensitivity around the 50% on-device fire threshold",
+      "Set active kitchen zones and alert sensitivity around the 20% on-device fire threshold",
       "Monitor sub-50\u00A0ms /ws/camera distance boxes, 70% thermal budget, and dual-rail battery health",
       "Review timestamped incident logs, autonomous AEGIS-DRAG runs, and saved alert frames",
       "Manage supervisor-gated Emergency Stop clear and <5\u00A0s passive blanket reset logs",
@@ -481,7 +481,7 @@ export const ROLE_VIEWS: RoleViews = {
   chef: {
     title: "Line chef view",
     bullets: [
-      "Get sub-50\u00A0ms live station fire alerts, 50%-lock pursuit status, and calibrated 1.0\u00A0ft (30.5\u00A0cm) distance telemetry",
+      "Get sub-50\u00A0ms live station fire alerts, 20%-lock pursuit status, and calibrated 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire distance telemetry",
       "Trigger manual AEGIS-DRAG blanket deployment or pause on Hold right from the line",
       "Hit the instant /ws/control app or hardwired deck E-stop at any moment to halt all four drive motors",
     ],
@@ -491,14 +491,14 @@ export const ROLE_VIEWS: RoleViews = {
 export const SAFETY_SCOPE: SafetyScope = {
   title: "Prototype safety and scope",
   summary:
-    "Hackathon prototype for small, contained kitchen fires only: zero water, no spill cleanup, 100% passive AEGIS-DRAG floor-dragging blanket deployment at 50% fire confidence with calibrated 1.0\u00A0ft (30.5\u00A0cm) braking, and an instant hardware and app E-stop always ready.",
+    "Hackathon prototype for small, contained kitchen fires only: zero water, no spill cleanup, 100% passive AEGIS-DRAG yellow fire blanket deployment at 20% fire confidence with exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire braking so the front yellow blanket covers the fire directly, and an instant hardware and app E-stop always ready.",
   notice:
     "Not a substitute for UL-300 commercial hood suppression systems, UL-listed fire extinguishers, or calling 911 and emergency evacuation.",
   points: [
     "Built as a prototype for small, contained kitchen pan fires only.",
     "Zero spill cleanup. Pyro does not detect, mop, or wipe liquids.",
     "Zero water (water spreads grease and electrical fires). Uses the 100% passive AEGIS-DRAG floor-dragging pre-spread 14×14″ dry woven fiberglass fire blanket with zero motorized arms and zero actuator motors.",
-    "Locks on at 50% local UNO Q vision confidence, pursues dead-straight even with people in view, and brakes cleanly to 1.0\u00A0ft (30.5\u00A0cm) — backed at all times by a hardwired NC kill switch, <15\u00A0ms /ws/control app Emergency Stop, 650\u00A0ms MCU dead-man watchdog, <26\u00A0cm HC-SR04 guard, and <6.45\u00A0V battery lockout.",
+    "Locks on at 20% local UNO Q vision confidence, steers with active 4WD tank-pivot turning even with people in view, and brakes cleanly to 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire so the front yellow fire blanket covers the fire directly — backed at all times by a hardwired NC kill switch, <15\u00A0ms /ws/control app Emergency Stop, 650\u00A0ms MCU dead-man watchdog, <26\u00A0cm HC-SR04 patrol guard, and <5.80\u00A0V battery lockout.",
     "Not a substitute for UL-300 commercial hood suppression systems, certified fire extinguishers, or emergency evacuation and calling 911.",
   ],
 };
@@ -550,7 +550,7 @@ export const ENGINEERING_SPECS: EngineeringSpecRow[] = [
   {
     id: "power",
     label: "Power",
-    value: "Isolated 2″×3″ USB-C power bank bay + 2×\u00A018650 drive pack (7.4\u00A0V, A0 >6.45\u00A0V)",
+    value: "Isolated 2″×3″ USB-C power bank bay + 2×\u00A018650 drive pack (7.4\u00A0V, A0 >5.80\u00A0V)",
     detail:
       "Dedicated 2″×3″ USB-C power bank isolates clean 5\u00A0V power for the UNO Q and Logitech C925e while the 2S 18650 pack drives all four 4WD motors brownout-free.",
   },
@@ -559,13 +559,13 @@ export const ENGINEERING_SPECS: EngineeringSpecRow[] = [
     label: "Safety",
     value: "Hardwired NC E-stop + <15\u00A0ms /ws/control E-stop + 650\u00A0ms MCU watchdog",
     detail:
-      "Instant hardware and app E-stop latch overrides 50%-confidence pursuit at any moment, backed by a 650\u00A0ms STM32 dead-man brake, <26\u00A0cm HC-SR04 forward guard, and <6.45\u00A0V battery cutoff.",
+      "Instant hardware and app E-stop latch overrides 20%-confidence pursuit at any moment, backed by a 650\u00A0ms STM32 dead-man brake, <26\u00A0cm HC-SR04 forward patrol guard, and <5.80\u00A0V battery cutoff.",
   },
   {
     id: "inference",
     label: "Inference",
-    value: "On-device YOLO26n (50% lock, ±32% straight pursuit, 1.0\u00A0ft / 30.5\u00A0cm stop, <50\u00A0ms WS)",
+    value: "On-device YOLO26n (20% lock, active 4WD tank-pivot turning, 0.25\u00A0ft / 7.62\u00A0cm stop, <50\u00A0ms WS)",
     detail:
-      "Always moves to respond to fire even when people are in view, braking smoothly to calibrated 1.0\u00A0ft (30.5\u00A0cm) standoff while streaming sub-50\u00A0ms /ws/camera and /ws/control under a 70% CPU & GPU cap.",
+      "Always moves to respond to fire even when people are in view, braking smoothly to calibrated 0.25\u00A0ft (7.62\u00A0cm) standoff while streaming sub-50\u00A0ms /ws/camera and /ws/control under a 70% CPU & GPU cap.",
   },
 ];

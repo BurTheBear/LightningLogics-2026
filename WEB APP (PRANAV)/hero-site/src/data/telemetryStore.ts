@@ -115,7 +115,7 @@ export const COMPLIANCE_EXPORT_SYSTEM_INFO: ComplianceExportSystemInfo =
     suppression:
       "AEGIS-DRAG 100% passive floor-dragging 14×14″ dry fiberglass fire blanket (0 arm motors)",
     safetyModel:
-      "Autonomous >50% local vision lock (1.0\u00A0ft / 30.5\u00A0cm stop) with instant hardware NC E-Stop and app E-Stop override",
+      "Autonomous >20% local vision lock (0.25\u00A0ft / 7.62\u00A0cm camera-to-fire stop) with instant hardware NC E-Stop and app E-Stop override",
     scopeNotice:
       "Small, contained kitchen fires only. Zero water, no spill cleanup. Prototype demonstration — not a UL-listed extinguisher, hood suppression system, or evacuation substitute.",
   });
@@ -146,7 +146,7 @@ export const TELEMETRY_DEFAULTS = {
   smotheredPeakTempC: 68,
   fireConfidencePct: 96.4,
   clearConfidencePct: 0,
-  autoDeployThresholdPct: 50,
+  autoDeployThresholdPct: 20,
   autoDeployArmAngleDeg: 0,
   standoffCm: 42,
   standoffSafeMinCm: 35,
@@ -161,7 +161,7 @@ export const TELEMETRY_DEFAULTS = {
 
 export interface AutonomousDeploymentInput {
   zone: string;
-  /** Confidence as fractional [0, 1] (e.g. 0.88) or percentage (1, 100] (e.g. 88). Must be strictly > 50%. */
+  /** Confidence as fractional [0, 1] (e.g. 0.88) or percentage (1, 100] (e.g. 88). Must be strictly > 20%. */
   confidence: number;
   peakTempC?: number;
   inferenceMs?: number;
@@ -453,7 +453,7 @@ export function normalizeConfidencePct(
 
 /**
  * Returns true when confidence strictly exceeds the autonomous deployment
- * threshold (>50% by default; supports both fractional >0.5 and percentage >50).
+ * threshold (>20% by default; supports both fractional >0.20 and percentage >20).
  */
 export function isAutonomousDeployConfidence(
   confidence: number | null | undefined,
@@ -464,7 +464,7 @@ export function isAutonomousDeployConfidence(
 }
 
 /**
- * Returns true when a recorded compliance event represents an autonomous (>50%)
+ * Returns true when a recorded compliance event represents an autonomous (>20%)
  * AEGIS-DRAG passive floor-dragging blanket deployment rather than an operator-confirmed action.
  */
 export function isAutonomousDeploymentEvent(event: ComplianceEvent): boolean {
@@ -789,10 +789,10 @@ const DEFAULT_EVENT_DETAILS: Record<ComplianceEventType, string> = {
 };
 
 const AUTONOMOUS_DETECTION_DEFAULT_DETAIL =
-  "Pan fire confidence >50% on local Qualcomm Arduino UNO Q — autonomous AEGIS-DRAG pass armed";
+  "Pan fire confidence >20% on local Qualcomm Arduino UNO Q — autonomous AEGIS-DRAG pass armed";
 
 const AUTONOMOUS_DEPLOY_DEFAULT_DETAIL =
-  "Autonomous >50% AEGIS-DRAG passive floor-dragging 14×14″ dry fiberglass fire blanket pass (0 arm motors)";
+  "Autonomous >20% AEGIS-DRAG passive yellow 14×14″ dry fiberglass fire blanket pass (0 arm motors)";
 
 function resolveDefaultEventDetail(input: {
   type: ComplianceEventType;
@@ -1529,9 +1529,9 @@ export class TelemetryStore {
   }
 
   /**
-   * Logs an autonomous >50% local-vision AEGIS-DRAG fire-blanket deployment without requiring
-   * human confirmation. Enforces strict >50% confidence (supporting fractional >0.5
-   * or percentage >50) and refuses deployment while hardwired/app E-Stop is latched.
+   * Logs an autonomous >20% local-vision AEGIS-DRAG fire-blanket deployment without requiring
+   * human confirmation. Enforces strict >20% confidence (supporting fractional >0.20
+   * or percentage >20) and refuses deployment while hardwired/app E-Stop is latched.
    */
   recordAutonomousDeployment(
     input: AutonomousDeploymentInput,

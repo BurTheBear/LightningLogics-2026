@@ -21,8 +21,11 @@ struct HomeView: View {
                             .padding(.horizontal, 20)
                             .riseIn(delay: 0.3)
                     }
+                    roverTwinSection
+                        .padding(.horizontal, 20)
+                        .riseIn(delay: 0.32)
                     recentEvents
-                        .riseIn(delay: 0.35)
+                        .riseIn(delay: 0.38)
                     Text("PyroBot helps with small, contained fires only. It never replaces your extinguishers, hood system or sprinklers. For a big fire, get everyone out and call 911.")
                         .font(.footnote)
                         .foregroundStyle(Color.ink3)
@@ -48,7 +51,7 @@ struct HomeView: View {
         switch store.firePhase {
         case .none: return "Kitchen is clear"
         case .spotted: return "Fire in the kitchen"
-        case .inRange: return "Blanket in range"
+        case .inRange: return "Stopped 0.25 ft"
         case .cleared: return store.fireReinspectNeeded ? "Inspect kitchen" : "Fire cleared"
         }
     }
@@ -56,7 +59,7 @@ struct HomeView: View {
     private var badge: String {
         if store.isSampleMode { return "Sample" }
         switch store.firePhase {
-        case .inRange: return "Blanket in range"
+        case .inRange: return "0.25 ft · 7.62 cm"
         case .spotted: return "Fire now"
         case .cleared: return store.fireReinspectNeeded ? "Alert active" : "Confirm fire out"
         case .none:
@@ -151,6 +154,15 @@ struct HomeView: View {
 
     private var aegisDragStrip: some View {
         let status = aegisStatusPill
+        let subtitle: String = {
+            if !store.isSampleMode, store.canControl, (store.motorLeftPct != 0 || store.motorRightPct != 0) {
+                return "\(store.readableNavAction) · \(store.formattedMotorLR) · Yellow blanket & red gantry"
+            }
+            if !store.isSampleMode, store.canControl, let dist = store.formattedLiveDistance {
+                return "Yellow passive fire blanket & red gantry · 0.25 ft (7.62 cm) stop · \(dist) · \(store.sensitivity.percentLabel) AI"
+            }
+            return "Yellow passive fire blanket & red gantry · 0.25 ft (7.62 cm) stop · \(store.sensitivity.percentLabel) AI · 0 motors"
+        }()
         return HStack(spacing: 14) {
             Image(systemName: "shield.lefthalf.filled")
                 .font(.system(size: 20, weight: .bold))
@@ -161,9 +173,11 @@ struct HomeView: View {
                 Text("AEGIS-DRAG Passive Blanket")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Color.ink)
-                Text("Floor-dragging fiberglass · 0 arm motors")
+                Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(Color.ink2)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             HStack(spacing: 5) {
@@ -183,7 +197,47 @@ struct HomeView: View {
         .background(Color.panel, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("AEGIS-DRAG Passive Blanket, floor-dragging fiberglass, zero arm motors, \(status.label)")
+        .accessibilityLabel("AEGIS-DRAG Passive Blanket, \(subtitle), \(status.label)")
+    }
+
+    private var roverTwinSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                SectionHeader(title: "Interactive 3D Rover Twin")
+                Spacer(minLength: 4)
+                Button {
+                    tab = .control
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Drive")
+                            .font(.caption.weight(.semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .foregroundStyle(Color.pyroBlue)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open live controls for PyroBot")
+            }
+
+            PyroBot3DCard(
+                motorLeftPct: store.isSampleMode ? 0 : store.motorLeftPct,
+                motorRightPct: store.isSampleMode ? 0 : store.motorRightPct,
+                fireActive: !store.isSampleMode && store.canControl && store.fireActive,
+                manualStop: !store.isSampleMode && store.manualStop,
+                standoffText: store.isSampleMode ? "0.25 ft (7.62 cm) · Sample" : store.formattedLiveDistance,
+                interactive: true,
+                height: 250,
+                showcaseSpin: true
+            )
+
+            Text("Freenove 4WD chassis · crimson 3D-printed truss gantry · front yellow passive fire blanket · drag to orbit.")
+                .font(.caption)
+                .foregroundStyle(Color.ink3)
+        }
     }
 
     @ViewBuilder

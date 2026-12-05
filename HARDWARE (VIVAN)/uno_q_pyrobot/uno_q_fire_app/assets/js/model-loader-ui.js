@@ -782,7 +782,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
       now >= ignoreDeployServerUntil &&
       document.activeElement !== els.rngDeploy
     ) {
-      const pct = clamp(Math.round(Number(cfg.deploy_threshold) * 100), 40, 95);
+      const pct = clamp(Math.round(Number(cfg.deploy_threshold) * 100), 20, 95);
       if (Number(els.rngDeploy.value) !== pct) {
         els.rngDeploy.value = String(pct);
       }
@@ -1196,7 +1196,7 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     });
   }
 
-  // Fire lock confirmation threshold slider (40%–95%)
+  // Fire lock confirmation threshold slider (20%–95%)
   if (els.rngDeploy) {
     const endDrag = () => {
       isDraggingDeploy = false;
@@ -1216,13 +1216,13 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
     els.rngDeploy.addEventListener("blur", endDrag);
 
     els.rngDeploy.addEventListener("input", (e) => {
-      const pct = clamp(Math.round(Number(e.target.value)), 40, 95);
+      const pct = clamp(Math.round(Number(e.target.value)), 20, 95);
       if (els.valDeploy) els.valDeploy.textContent = `${pct}%`;
     });
 
     els.rngDeploy.addEventListener("change", async (e) => {
       isDraggingDeploy = false;
-      const pct = clamp(Math.round(Number(e.target.value)), 40, 95);
+      const pct = clamp(Math.round(Number(e.target.value)), 20, 95);
       if (els.valDeploy) els.valDeploy.textContent = `${pct}%`;
       ignoreDeployServerUntil = Date.now() + 900;
       try {

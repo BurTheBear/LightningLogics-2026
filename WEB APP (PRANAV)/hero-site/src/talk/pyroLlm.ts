@@ -116,7 +116,7 @@ function stripThinkTags(text: string): string {
 }
 
 const ARM_DEMO_RE =
-  /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|blanket\s*frame|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|50%|1\.0\s*ft|30\.5\s*cm|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
+  /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|blanket\s*frame|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|smother\w*|deploy\w*|auto-?deploy|20%|0\.25\s*ft|7\.62\s*cm|extinguish\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire)\b/i;
 
 const ALERT_QUERY_RE =
   /\b(e-?stop|emergency\s*stop|manual\s*stop|kill\s*switch|halt|stop\s+pyro|hard\s*cutoff|911|evacuat\w*)\b/i;
@@ -304,7 +304,7 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
   // 2. Empty or greeting.
   if (!q || /^(hi|hello|hey|yo|howdy|good\s*(morning|afternoon|evening)|greetings|sup)[!.?]*$/i.test(q)) {
     return {
-      text: "Hi, I'm Pyro, the assistant for the PyroBot AEGIS-DRAG kitchen-safety rover. Ask me about our 100% passive floor-dragging fire blanket (zero actuator motors), 50% autonomous fire lock and 1.0 ft stop, Emergency Stop, Arduino UNO Q hardware, or live kitchen status.",
+      text: "Hi, I'm Pyro, the assistant for the PyroBot AEGIS-DRAG kitchen-safety rover. Ask me about our 100% passive yellow fire blanket (zero actuator motors), 20% autonomous fire lock and 0.25 ft (7.62 cm) camera-to-fire stop, Emergency Stop, Arduino UNO Q hardware, or live kitchen status.",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -351,7 +351,7 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
     )
   ) {
     return {
-      text: "Press the hardwired 40 mm red mushroom Emergency Stop button on Pyro's deck or tap the zero-RTT web Emergency Stop on Connect your Pyro (<15 ms over /ws/control) to halt all 4WD drive motors and autonomous AEGIS-DRAG pursuit immediately. A 650 ms STM32 dead-man watchdog backs every drive command, sub-50 ms binary /ws/camera streams live video, and a strict 70% CPU & GPU thermal cap overrides at any moment above 50% fire confidence.",
+      text: "Press the hardwired 40 mm red mushroom Emergency Stop button on Pyro's deck or tap the zero-RTT web Emergency Stop on Connect your Pyro (<15 ms over /ws/control) to halt all 4WD drive motors and autonomous AEGIS-DRAG pursuit immediately. A 650 ms STM32 dead-man watchdog backs every drive command, sub-50 ms binary /ws/camera streams live video, and a strict 70% CPU & GPU thermal cap overrides at any moment above 20% fire confidence.",
       engine: "instant-kb",
       suggestedMood: "alert",
     };
@@ -372,14 +372,14 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
     };
   }
 
-  // 7. Passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket & 50% autonomous dead-straight pursuit to 1.0 ft (30.5 cm).
+  // 7. Passive AEGIS-DRAG 14×14″ yellow fiberglass blanket & 20% autonomous active 4WD tank-pivot pursuit to 0.25 ft (7.62 cm).
   if (
-    /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|zero\s*(?:arm|actuator)\s*motors?|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|auto-?deploy|autonomous\w*|50%|1\.0\s*ft|30\.5\s*cm|confidence|permission|confirm\w*|human\s+in\s+the\s+loop|smother\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire|how\s+does\s+pyro\s+(?:work|deploy|suppress|extinguish|respond|act)|track\s*fires?)\b/i.test(
+    /\b(aegis-?drag|passive\s*drag|floor-?drag\w*|drag\s*frame|zero\s*(?:arm|actuator)\s*motors?|fire\s*blanket|fiberglass\s*blanket|pre-?spread|14\s*[x×]\s*14|auto-?deploy|autonomous\w*|20%|50%|0\.25\s*ft|7\.62\s*cm|1\.0\s*ft|30\.5\s*cm|tank-?pivot|confidence|permission|confirm\w*|human\s+in\s+the\s+loop|smother\w*|put\s+out\s+(?:a\s+|the\s+)?(?:pan\s+)?fire|how\s+does\s+pyro\s+(?:work|deploy|suppress|extinguish|respond|act)|track\s*fires?)\b/i.test(
       q,
     )
   ) {
     return {
-      text: "At 50% or higher on-device YOLO26n fire confidence, Pyro locks dead-straight (±32% symmetric PWM) and drives automatically to a calibrated 1.0 ft (30.5 cm) stop—always moving to respond even when people are in view, with no human permission required. Its 100% passive AEGIS-DRAG floor-dragging 14×14″ (35.5 cm) pre-spread dry woven E-glass fiberglass fire blanket uses zero actuator motors, zero water, and resets in under 5 seconds while deck and web Emergency Stop stay active at all times.",
+      text: "At 20% or higher on-device YOLO26n fire confidence, Pyro tracks with active 4WD tank-pivot turning and symmetric straight PWM inside ±14%, driving automatically to an exact 0.25 ft (7.62 cm) camera-to-fire stop so its front yellow fire blanket covers the fire directly—always moving to respond even when people are in view, with no human permission required. Its 100% passive AEGIS-DRAG 14×14″ (35.5 cm) pre-spread dry woven E-glass fiberglass fire blanket uses zero actuator motors, zero water, and resets in under 5 seconds while deck and web Emergency Stop stay active at all times.",
       engine: "instant-kb",
       suggestedMood: "arm-demo",
     };
@@ -401,7 +401,7 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
     )
   ) {
     return {
-      text: "Pyro runs local YOLO26n flame detection (72.8% mAP50) directly on its Qualcomm Arduino UNO Q (Dragonwing QRB2210 ARM64 MPU + STM32U585 Zephyr MCU) with zero cloud delay, no internet dependency, and no monthly fees. Crossing 50% confidence triggers autonomous dead-straight AEGIS-DRAG pursuit to a 1.0 ft (30.5 cm) stop while sub-50 ms /ws/camera and <15 ms /ws/control stream to Connect your Pyro.",
+      text: "Pyro runs local YOLO26n flame detection (72.8% mAP50) directly on its Qualcomm Arduino UNO Q (Dragonwing QRB2210 ARM64 MPU + STM32U585 Zephyr MCU) with zero cloud delay, no internet dependency, and no monthly fees. Crossing 20% confidence triggers autonomous active 4WD tank-pivot AEGIS-DRAG pursuit to an exact 0.25 ft (7.62 cm) camera-to-fire stop so the front yellow fire blanket covers the fire directly while sub-50 ms /ws/camera and <15 ms /ws/control stream to Connect your Pyro.",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -414,7 +414,7 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
     )
   ) {
     return {
-      text: "Pyro uses an elevated Logitech C925e 720p MJPG webcam mast (16.0 cm optical height, 70.42° HFOV) for local YOLO26n flame detection and foot/centimeter distance estimation, backed by a fixed front HC-SR04 40 kHz ultrasonic rangefinder (D7/D8) for <26 cm collision protection and a calibrated 1.0 ft (30.5 cm) fire stop. An 8-LED WS2812B RGB bar signals live states and a 3-channel underside IR tracker monitors floor edges.",
+      text: "Pyro uses an elevated Logitech C925e 720p MJPG webcam mast (16.0 cm optical height, 70.42° HFOV) for local YOLO26n flame detection and foot/centimeter distance estimation, backed by a fixed front HC-SR04 40 kHz ultrasonic rangefinder (D7/D8) for <26 cm patrol collision protection and an exact 0.25 ft (7.62 cm) camera-to-fire stop so the front yellow fire blanket covers the fire directly. An 8-LED WS2812B RGB bar signals live states and a 3-channel underside IR tracker monitors floor edges.",
       engine: "instant-kb",
       suggestedMood: "speaking",
     };
@@ -480,7 +480,7 @@ export function answerPyroInstant(question: string, liveBriefing: string): PyroA
 
   // 16. Honest fallback — never invent facts outside verified Pyro knowledge.
   return {
-    text: "I don't know that yet, but I can answer questions about Pyro's passive AEGIS-DRAG floor-dragging fire blanket, 50% autonomous fire lock and 1.0 ft stop, Emergency Stop, Arduino UNO Q hardware, BOM parts, live kitchen status, or Team LightningLogics. You can also turn on the free in-browser Qwen3 1.7B WebGPU engine for broader conversation.",
+    text: "I don't know that yet, but I can answer questions about Pyro's passive AEGIS-DRAG yellow fire blanket, 20% autonomous fire lock and 0.25 ft (7.62 cm) camera-to-fire stop, Emergency Stop, Arduino UNO Q hardware, BOM parts, live kitchen status, or Team LightningLogics. You can also turn on the free in-browser Qwen3 1.7B WebGPU engine for broader conversation.",
     engine: "instant-kb",
     suggestedMood: ARM_DEMO_RE.test(q) ? "arm-demo" : "speaking",
   };

@@ -65,16 +65,16 @@ interface MediaGalleryPhaseDef {
 }
 
 const KITCHEN_SEQUENCE_SUMMARY =
-  "Approach → Fire lock >50% → AEGIS-DRAG pass (1.0\u00A0ft) → Smothered";
+  "Approach → Fire lock >20% → AEGIS-DRAG pass (0.25\u00A0ft) → Smothered";
 const MEDIA_FALLBACK_DURATION_SEC = 12;
 const MEDIA_PHASE_TOLERANCE_SEC = 0.12;
 const MEDIA_MODAL_SUBTITLE = `4-beat scroll-triggered kitchen sequence: ${KITCHEN_SEQUENCE_SUMMARY}.`;
 const SHORTCUTS_MODAL_SUBTITLE = `Controls for 3D disassembly and the 4-beat kitchen sequence (${KITCHEN_SEQUENCE_SUMMARY}). Open Talk to Pyro or Connect your Pyro from the top bar.`;
 const MEDIA_VIDEO_ARIA_LABEL =
-  "PyroBot 4WD 4-beat kitchen sequence film: Approach, Fire lock >50% local detection on Logitech C925e, passive AEGIS-DRAG floor-dragging 14×14-inch fiberglass blanket pass to 1.0 ft (30.5 cm) standoff with 0 arm motors, and Smothered seal with instant Emergency Stop override";
+  "PyroBot 4WD 4-beat kitchen sequence film: Approach, Fire lock >20% local detection on Logitech C925e, passive AEGIS-DRAG yellow 14×14-inch fiberglass blanket stop at exact 0.25 ft (7.62 cm) camera-to-fire so the front yellow blanket covers the fire directly with 0 arm motors, and Smothered seal with instant Emergency Stop override";
 const MEDIA_MODAL_FALLBACK_DESCRIPTION = `Preview the 4-beat scroll-triggered kitchen sequence (${KITCHEN_SEQUENCE_SUMMARY}) with instant Emergency Stop override, or continue to Talk to Pyro and Connect your Pyro.`;
 const MEDIA_VIDEO_TRANSCRIPT_SUMMARY =
-  "Visual summary (silent 12\u00A0s film): 0:00 Approach & local Fire lock >50% on elevated Logitech C925e mast; 0:05 autonomous 4WD AEGIS-DRAG pass to 1.0\u00A0ft (30.5\u00A0cm) standoff glides the passive floor-dragging 14×14″ fiberglass blanket with 0 arm motors while instant E-stop stays live; 0:09 Smothered dry with zero water. Continue on Talk to Pyro for safety Q&A or Connect your Pyro for live rover controls.";
+  "Visual summary (silent 12\u00A0s film): 0:00 Approach & local Fire lock >20% on elevated Logitech C925e mast; 0:05 autonomous 4WD AEGIS-DRAG pass to exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire so the front yellow passive 14×14″ fiberglass blanket covers the fire directly with 0 arm motors while instant E-stop stays live; 0:09 Smothered dry with zero water. Continue on Talk to Pyro for safety Q&A or Connect your Pyro for live rover controls.";
 
 const MEDIA_GALLERY_PHASES: readonly MediaGalleryPhaseDef[] = [
   {
@@ -82,16 +82,16 @@ const MEDIA_GALLERY_PHASES: readonly MediaGalleryPhaseDef[] = [
     fallbackSeekSec: 0,
     startRatio: 0 / MEDIA_FALLBACK_DURATION_SEC,
     timeLabel: "0:00",
-    tagLabel: "1 Approach & >50%",
+    tagLabel: "1 Approach & >20%",
     partId: "ai-camera",
-    title: "Approach → Fire lock >50%",
+    title: "Approach → Fire lock >20%",
     description:
-      "Pyro tracks the flame via elevated Logitech C925e vision and fixed HC-SR04, locking dead-straight pursuit >50% locally.",
+      "Pyro tracks the flame via elevated Logitech C925e vision and fixed HC-SR04, locking active 4WD tank-pivot pursuit >20% locally.",
     inspectLabel: "Inspect Logitech C925e in 3D",
     tooltip:
-      "0:00 — Approach → Fire lock >50% on local UNO Q YOLO26n vision",
+      "0:00 — Approach → Fire lock >20% on local UNO Q YOLO26n vision",
     imageAlt:
-      "PyroBot 4WD approaching the cooktop and locking onto a pan fire above 50% local confidence via Logitech C925e",
+      "PyroBot 4WD approaching the cooktop and locking onto a pan fire above 20% local confidence via Logitech C925e",
   },
   {
     index: 1,
@@ -100,9 +100,9 @@ const MEDIA_GALLERY_PHASES: readonly MediaGalleryPhaseDef[] = [
     timeLabel: "0:05",
     tagLabel: "2 AEGIS-DRAG pass",
     partId: "fire-blanket",
-    title: "AEGIS-DRAG pass (1.0\u00A0ft)",
+    title: "AEGIS-DRAG pass (0.25\u00A0ft)",
     description:
-      "Above 50% confidence, 4WD chassis glides the passive floor-dragging 14×14″ blanket to 1.0\u00A0ft (30.5\u00A0cm) stop (0 arm motors)—instant E-stop stays ready.",
+      "Above 20% confidence, active 4WD tank-pivot turning and pursuit stop at exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire so the front yellow passive 14×14″ blanket covers the fire directly (0 arm motors)—instant E-stop stays ready.",
     inspectLabel: "Inspect AEGIS-DRAG in 3D",
     tooltip:
       "0:05 — Passive AEGIS-DRAG floor-dragging 14×14″ fiberglass blanket pass (0 arm motors)",
@@ -522,7 +522,7 @@ function syncActiveShortcutsList(shortcutsModal: HTMLElement | null): void {
           active = hasFilmBeats;
           const desc = row.querySelector("dd");
           if (desc) {
-            desc.textContent = "Jump beat (>50%, AEGIS-DRAG pass, Smothered)";
+            desc.textContent = "Jump beat (>20%, AEGIS-DRAG pass, Smothered)";
           }
         } else if (keySig === "S") {
           active = hasFilmSpeed;

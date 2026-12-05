@@ -103,7 +103,7 @@ function easeGentleSCurve(t) {
   return u * u * (3 - 2 * u);
 }
 
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 20;
 const AUTO_DEPLOY_HOLD_MS = 1800;
 const DEPLOY_DURATION_MS = 2200;
 const DEPLOY_TICK_MS = 100;
@@ -519,7 +519,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       return `Radiometric thermal peak is ${temp} against ${amb} kitchen ambient in ${modeDesc} view (${sim.fireActive ? "active flame" : "post-smother cooling"}).`;
     }
     if (/(standoff|distance|close|far|ultrasonic|hc-sr04)/.test(q)) {
-      return `Front HC-SR04 ultrasonic standoff reads ${standoff} (target 1.0 ft / 30.5 cm safety stop). Lateral offset is ${sim.xOffset >= 0 ? "+" : ""}${sim.xOffset.toFixed(1)} cm.`;
+      return `Front HC-SR04 ultrasonic standoff reads ${standoff} (target 0.25 ft / 7.62 cm exact camera-to-fire stop so the front yellow fire blanket covers the fire directly). Lateral offset is ${sim.xOffset >= 0 ? "+" : ""}${sim.xOffset.toFixed(1)} cm.`;
     }
     if (/(battery|power|volt|wifi|signal|health|self.?test|motor|drive)/.test(q)) {
       return `System self-check nominal: 2× 18650 pack at ${sim.batteryPct}% (${sim.batteryV.toFixed(2)} V), Wi-Fi ${sim.wifiRssi} dBm, 4WD motors L:${sim.motorLeftPct}% / R:${sim.motorRightPct}%, AEGIS-DRAG passive blanket ${sim.passiveDragReady ? "ready" : "deployed"} (zero arm motors), vision ${modeDesc}, E-stop clear.`;
@@ -656,7 +656,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       const finished = elapsedRatio >= 1 || rawProgress >= 0.9995;
       const progress = finished ? 1 : Math.min(0.999, Math.max(sim.deployProgress, Math.round(rawProgress * 1000) / 1000));
       sim.deployProgress = progress;
-      sim.standoffCm = Math.round(clamp(42 - progress * 11.5, 30.5, 42) * 10) / 10;
+      sim.standoffCm = Math.round(clamp(42 - progress * 34.38, 7.62, 42) * 100) / 100;
 
       let fireJustExtinguished = false;
       if (progress >= DEPLOY_EXTINGUISH_PROGRESS && sim.fireActive) {
@@ -689,7 +689,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
           level: "clear",
           code: "fire_smothered",
           title: "Fire smothered — All clear",
-          detail: `AEGIS-DRAG passive floor-dragging fiberglass fire blanket sealed across the flame at 30.5 cm (1.0 ft) stop. Confidence dropped to ${sim.confidence.toFixed(1)}%.`,
+          detail: `AEGIS-DRAG passive yellow fiberglass fire blanket sealed directly over the flame at 0.25 ft (7.62 cm) camera-to-fire stop. Confidence dropped to ${sim.confidence.toFixed(1)}%.`,
           fireDetected: false,
           confidence: sim.confidence,
           autonomous,

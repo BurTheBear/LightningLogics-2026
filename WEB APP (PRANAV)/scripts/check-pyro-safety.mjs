@@ -16,10 +16,13 @@ for (const t of safetyTests) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${t.question}  (expected ${t.expect}, got ${got}${langOk ? "" : ", wrong language"}${docOk ? "" : `, didn't pick the "${t.doc}" notes (got ${pickDocs(t.question).map((d) => d.id).join(", ")})`})`);
 }
 
-// Verify passive AEGIS-DRAG + 50% threshold + E-STOP doc invariants
+// Verify passive AEGIS-DRAG + 20% threshold + 0.25 ft (7.62 cm) camera-to-fire stop + E-STOP doc invariants
 const howDoc = PYRO_DOCS.find((d) => d.id === "how");
 const estopDoc = PYRO_DOCS.find((d) => d.id === "estop");
-assert.ok(howDoc && /50%/.test(howDoc.text) && /AEGIS-DRAG|passive/i.test(howDoc.text), "how doc must state 50% threshold and passive AEGIS-DRAG blanket");
+assert.ok(
+  howDoc && /20%/.test(howDoc.text) && /0\.25 ft \(7\.62 cm\)/.test(howDoc.text) && /AEGIS-DRAG|passive/i.test(howDoc.text),
+  "how doc must state 20% threshold, 0.25 ft (7.62 cm) stop distance, and passive AEGIS-DRAG blanket",
+);
 assert.ok(estopDoc && /4WD/i.test(estopDoc.text) && !/arm servo/i.test(estopDoc.text), "estop doc must describe 4WD motor cutoff without arm servo");
 
 console.log(failed ? `\n${failed} failed` : `\nAll ${safetyTests.length} passed`);

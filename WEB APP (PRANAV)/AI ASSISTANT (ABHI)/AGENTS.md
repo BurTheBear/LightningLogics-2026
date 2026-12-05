@@ -2,9 +2,16 @@
 
 Read the root [`AGENTS.md`](../AGENTS.md) first.
 
-**Scope:** the AI assistant (chat/voice) that spans the robot and the web app, plus the **shared contracts** that connect all parts: API endpoints, message/event formats, end-to-end flow.
+**Scope:** Abhi's in-browser **Qwen3 1.7B WebGPU bilingual (EN/ES) AI assistant** (chat + voice across the Next.js dashboard `/dashboard`, `hero-site/talk.html`, and the native SwiftUI iPhone app) plus the **shared integration contracts** connecting every subsystem: direct UNO Q `:7000` telemetry/controls, Pyro Connect `:8787` messages, fire/smoke detection events, and deterministic fire-safety guardrails.
 
-Guidelines:
-- This folder is the single source of truth for message formats. If you change one, tell the owners of `HARDWARE (VIVAN)/`, `AI VISION (ATHARV)/`, and `WEB APP (PRANAV)/`.
-- Never let the assistant deploy the fire-blanket arm without a human confirming.
-- Keep API keys in `.env` (never committed).
+## Current System Facts the Assistant & Contracts Must Reflect
+- **100% Passive `AEGIS-DRAG` Hardware:** Freenove 4WD Smart Car (`FNK0041`) + Qualcomm Arduino UNO Q (`QRB2210` + `STM32U585` via `Arduino_RouterBridge`), purely 3D-printed one-plate `256×256` Bambu Lab X2D AMS Pro red & black body with integrated `2"×3"` USB-C power bank bay, front-facing Logitech Webcam C925e mount, top-deck wire/screw holes, and front-mounted yellow floor-dragging woven fiberglass fire blanket extending `~16.5 cm` ahead of the camera. **ZERO servo arms, ZERO SPIKE Prime motors, ZERO springs, ZERO gears, ZERO arm-actuator electronics** (`D2` unoccupied).
+- **Fire & Smoke Only (Zero Water, No Spills):** Never suggest spraying water on a grease fire, never claim PyroBot cleans spills or carries a mop, and always direct staff to evacuate / call 911 / use a UL-listed Class K extinguisher for large or spreading fires.
+- **Autonomous Fire Response:** `PyroBot-Fire-Spotter-YOLO26n.onnx` (`416px`, `{0: smoke, 1: fire}`) + `yolo11s_obstacles_v5.onnx`; **`20%`** immediate fire-chase threshold; always moves & pursues fire even when people are visible in frame (tracks people for awareness without freezing); immediate `100%` MAX SPEED (`stm32.set_drive(..., force=True)`), `±100%` opposing tank pivot outside `±14%`, dead-straight `100%` sprint within `±14%`, exact **`0.25 ft` (`7.62 cm`)** camera-to-fire stop (`6.9–8.3 cm` hold band — landing the front-mounted `~16.5 cm` yellow fire blanket directly on top of the fire) with calibrated `~X.XX ft (XX cm)` distances.
+- **Safety & Connectivity:** `5.80 V` under-load 2S battery cutoff (`A0`), `650 ms` Zephyr `K_MUTEX` dead-man watchdog, latched E-STOP (cleared by **Supervisor** only), direct UNO Q `:7000` (`10.0.0.24:7000` on `Virus` Wi-Fi, `q.local:7000`, `192.168.68.82:7000`, Cloudflare HTTPS/WSS tunnel `https://beer-ave-resistant-combines.trycloudflare.com`), hardware Logitech C925e `1280×720 @ 60 FPS` `/ws/camera` + `/ws/control`, and Pyro Connect `:8787` (`160/160` passing tests).
+- **Dashboard Context:** Respects **Live UNO Q | Sample** isolation (`DataModeProvider`), **Guest / Chef / Supervisor** roles, English & Spanish (`EN/ES`) output, and the **`≤ 70%` CPU & GPU thermal cap** across all local models and WebGL canvases.
+
+## Guidelines
+- This folder is the single source of truth for cross-subsystem message formats alongside [`HARDWARE (VIVAN)/ROBOT-LINK.md`](../../HARDWARE%20%28VIVAN%29/ROBOT-LINK.md). If you change a contract, notify `HARDWARE (VIVAN)/`, `AI VISION (ATHARV)/`, `WEB APP (PRANAV)/`, and `pyrobot app/`.
+- Keep deterministic fire-safety guardrails (`pyro-safety-tests.ts`, `/dashboard/ai-check`) passing in both English and Spanish; never let the LLM invent unsupported commands or actuate motors directly without going through verified `/ws/control` / Pyro Connect safety paths.
+- Keep API keys in `.env` (never committed). Qwen3 1.7B runs 100% locally via WebGPU (`@mlc-ai/web-llm`) with zero cloud API keys required.

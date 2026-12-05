@@ -282,7 +282,7 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
     assert.match(blanketArmText, /aegis-?drag/i, "blanket-arm must describe the AEGIS-DRAG passive drag frame");
     assert.match(blanketArmText, /\bpassive\b/i, "blanket-arm must specify 100% passive floor-drag carrier");
     assert.match(blanketArmText, /zero\s+(?:actuators?|motors?|motorized\s+arms?)/i, "blanket-arm must confirm zero actuators/motors");
-    assert.match(blanketArmText, /50\s*%/, "blanket-arm must specify the 50% fire-confidence trigger");
+    assert.match(blanketArmText, /20\s*%/, "blanket-arm must specify the 20% fire-confidence trigger");
     assert.doesNotMatch(
       blanketArmText,
       /\b(?:claw|claws|gripper|grippers|pincer|pincers|dual[-\s]?servo|two[-\s]?servo|servo)\b/i,
@@ -425,7 +425,7 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
       `${disassemble.summary} ${disassemble.detail}`,
       /\b(?:one\s+(?:by\s+one|at\s+a\s+time)|in\s+sequence)\b/i,
     );
-    assert.match(`${dataFlow.summary} ${dataFlow.detail}`, /50\s*%/);
+    assert.match(`${dataFlow.summary} ${dataFlow.detail}`, /20\s*%/);
     assert.match(`${dataFlow.summary} ${dataFlow.detail}`, /e-?stop/i);
 
     const reassembleCopy = `${reassemble.summary} ${reassemble.detail}`;
@@ -433,7 +433,7 @@ describe("PyroBot BOM, typography, zones, and safety scope", () => {
     assert.match(reassembleCopy, /\b(?:seats?\s+back|back\s+together|alignment|align|locks?\s+back)\b/i);
     assert.match(reassembleCopy, /aegis-?drag/i);
     assert.match(reassembleCopy, /14×14\u2033/);
-    assert.match(reassembleCopy, /\b(?:kitchen\s+line|standby|ready\s+for\s+the\s+line|1\.0\s*ft)\b/i);
+    assert.match(reassembleCopy, /\b(?:kitchen\s+line|standby|ready\s+for\s+the\s+line|0\.25\s*ft)\b/i);
     assert.ok(assembled.summary.trim().length > 0 && assembled.detail.trim().length > 0);
 
     // 7b. index.html DOM choreography confirms Reassemble cleanly precedes In Action

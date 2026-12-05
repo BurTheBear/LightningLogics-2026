@@ -5,7 +5,7 @@
  * feed (`#live-stream`), with ACK-paced zero-bufferbloat binary WebSocket
  * (`/ws/camera`) primary transport, automatic MJPEG (`/api/stream.mjpg`) and
  * `/api/snapshot.jpg` fallback, smoothly interpolated targeting reticles,
- * center ±32% deadband alignment corridor, top bearing compass tick tape,
+ * center ±14% deadband alignment corridor, top bearing compass tick tape,
  * and selectable `optical` / `thermal` / `raw` HUD modes.
  *
  * Export contract:
@@ -17,7 +17,7 @@ const VALID_MODES = new Set(["optical", "thermal", "raw"]);
 const DEFAULT_SRC_WIDTH = 1280;
 const DEFAULT_SRC_HEIGHT = 720;
 const CAMERA_HFOV_DEG = 70.42;
-const CENTER_DEADBAND_NORM = 0.32; // matches python/main.py (±32% of dx_norm dead-straight fire pursuit band)
+const CENTER_DEADBAND_NORM = 0.14; // matches python/main.py (±14% of dx_norm dead-straight fire pursuit band)
 const COMPASS_SPAN_DEG = 35.0; // -35° ... 0° ... +35°
 
 let activeStreamUrl = "/api/stream.mjpg";
@@ -256,7 +256,11 @@ export function initVisionHud({
   let wsStartedAt = performance.now();
   let lastWsFrameTs = performance.now();
   let wsDeliveredCurrentConn = false;
-  let wsPendingAck = false;
+  let pendingBlob = null;
+  let wsDecoding = false;
+  let wsVideoCanvas = null;
+  let wsVideoCtx = null;
+  let wsVideoVisible = false;
   let pendingRevokeObjectUrl = null;
   let mjpegErrorCount = 0;
   let mjpegReconnectTimer = null;
@@ -308,10 +312,99 @@ export function initVisionHud({
     }
   }
 
+  function ensureWsVideoCanvas() {
+    if (wsVideoCanvas && wsVideoCtx) return true;
+    if (!imgEl || !imgEl.parentElement || typeof document === "undefined") return false;
+    const c = document.createElement("canvas");
+    c.setAttribute("aria-hidden", "true");
+    c.style.position = "absolute";
+    c.style.inset = "0";
+    c.style.width = "100%";
+    c.style.height = "100%";
+    c.style.objectFit = "contain";
+    c.style.zIndex = "1";
+    c.style.pointerEvents = "none";
+    c.style.display = "none";
+    const ctx2d = c.getContext("2d", { alpha: false, desynchronized: true });
+    if (!ctx2d) return false;
+    imgEl.parentElement.insertBefore(c, imgEl);
+    wsVideoCanvas = c;
+    wsVideoCtx = ctx2d;
+    return true;
+  }
+
+  function hideWsVideoCanvas() {
+    wsVideoVisible = false;
+    if (wsVideoCanvas) {
+      wsVideoCanvas.style.display = "none";
+    }
+    if (imgEl) {
+      imgEl.style.visibility = "";
+    }
+  }
+
+  async function drainWsFrame() {
+    if (wsDecoding) return;
+    wsDecoding = true;
+    try {
+      while (!disposed && transportMode === "ws" && pendingBlob) {
+        const nextBlob = pendingBlob;
+        pendingBlob = null; // single-slot drop-oldest: always render ONLY the latest arrived frame
+        if (typeof createImageBitmap === "function" && ensureWsVideoCanvas()) {
+          let bmp = null;
+          try {
+            bmp = await createImageBitmap(nextBlob);
+            if (disposed || transportMode !== "ws") {
+              bmp.close();
+              break;
+            }
+            if (pendingBlob) {
+              // Newer frame arrived while decoding -> discard stale bitmap immediately
+              bmp.close();
+              continue;
+            }
+            if (wsVideoCanvas.width !== bmp.width || wsVideoCanvas.height !== bmp.height) {
+              wsVideoCanvas.width = bmp.width;
+              wsVideoCanvas.height = bmp.height;
+            }
+            wsVideoCtx.drawImage(bmp, 0, 0);
+            bmp.close();
+            bmp = null;
+            if (!wsVideoVisible) {
+              wsVideoVisible = true;
+              wsVideoCanvas.style.display = "block";
+              if (imgEl) imgEl.style.visibility = "hidden";
+              syncCanvasSize();
+            }
+          } catch (_) {
+            if (bmp) {
+              try {
+                bmp.close();
+              } catch (_) {}
+            }
+          }
+        } else if (imgEl) {
+          const nextUrl = URL.createObjectURL(nextBlob);
+          const prevUrl = activeObjectUrl;
+          activeObjectUrl = nextUrl;
+          revokePendingObjectUrl();
+          if (prevUrl) pendingRevokeObjectUrl = prevUrl;
+          imgEl.src = nextUrl;
+        }
+      }
+    } finally {
+      wsDecoding = false;
+      if (!disposed && transportMode === "ws" && pendingBlob) {
+        drainWsFrame();
+      }
+    }
+  }
+
   function stopWsCamera() {
     clearWsTimers();
-    wsPendingAck = false;
+    pendingBlob = null;
     wsDeliveredCurrentConn = false;
+    hideWsVideoCanvas();
     if (wsCamera) {
       const ws = wsCamera;
       wsCamera = null;
@@ -424,7 +517,7 @@ export function initVisionHud({
       if (wsCamera === ws) {
         wsCamera = null;
       }
-      wsPendingAck = false;
+      pendingBlob = null;
       if (disposed || transportMode !== "ws") return;
 
       if (deliveredFrame) {
@@ -461,26 +554,18 @@ export function initVisionHud({
       deliveredFrame = true;
       wsDeliveredCurrentConn = true;
       wsFailCount = 0;
+      lastWsFrameTs = performance.now();
 
-      const nextUrl = URL.createObjectURL(blob);
-      const prevUrl = activeObjectUrl;
-      activeObjectUrl = nextUrl;
-
-      // If a prior frame was superseded before onload fired, return its credit so server never stalls
-      if (wsPendingAck && wsCamera === ws && ws.readyState === WebSocket.OPEN) {
+      // Immediate "k" ACK on arrival overlaps next frame transit with createImageBitmap decode!
+      if (ws.readyState === WebSocket.OPEN) {
         try {
-          ws.send("n");
+          ws.send("k");
         } catch (_) {}
       }
 
-      revokePendingObjectUrl();
-      if (prevUrl) {
-        pendingRevokeObjectUrl = prevUrl;
-      }
-
-      wsPendingAck = true;
-      lastWsFrameTs = performance.now();
-      imgEl.src = nextUrl;
+      // Single-slot drop-oldest queue: always render ONLY the latest arrived frame
+      pendingBlob = blob;
+      drainWsFrame();
     };
 
     ws.onerror = () => {
@@ -641,12 +726,6 @@ export function initVisionHud({
     if (transportMode === "ws") {
       if (activeObjectUrl && imgEl && imgEl.src === activeObjectUrl) {
         revokePendingObjectUrl();
-        if (wsPendingAck && wsCamera && wsCamera.readyState === WebSocket.OPEN) {
-          wsPendingAck = false;
-          try {
-            wsCamera.send("n");
-          } catch (_) {}
-        }
       }
     } else if (transportMode === "mjpeg") {
       mjpegErrorCount = 0;
@@ -660,12 +739,6 @@ export function initVisionHud({
     if (transportMode === "ws") {
       if (activeObjectUrl && imgEl.src === activeObjectUrl) {
         revokePendingObjectUrl();
-        if (wsPendingAck && wsCamera && wsCamera.readyState === WebSocket.OPEN) {
-          wsPendingAck = false;
-          try {
-            wsCamera.send("n");
-          } catch (_) {}
-        }
       }
       return;
     }
@@ -781,6 +854,14 @@ export function initVisionHud({
     ) {
       const [sw, sh] = latestState.frame_size;
       if (sw > 0 && sh > 0) return { srcW: sw, srcH: sh };
+    }
+    if (
+      wsVideoVisible &&
+      wsVideoCanvas &&
+      wsVideoCanvas.width > 0 &&
+      wsVideoCanvas.height > 0
+    ) {
+      return { srcW: wsVideoCanvas.width, srcH: wsVideoCanvas.height };
     }
     if (
       imgEl &&
@@ -1185,7 +1266,10 @@ export function initVisionHud({
       c.fillStyle = `rgba(${COLORS.inkRgb}, 0.72)`;
       let leftText = `${modeTag} · ${linkTag}`;
       if (nav?.standoff_cm != null) {
-        leftText += ` · ~${Math.round(nav.standoff_cm)}CM`;
+        const cmVal = Number(nav.standoff_cm);
+        leftText += Number.isFinite(cmVal)
+          ? ` · ~${cmVal < 20 ? cmVal.toFixed(2) : Math.round(cmVal)}CM`
+          : "";
       }
       c.fillText(leftText, fx + 22, labelY);
 
@@ -1205,10 +1289,10 @@ export function initVisionHud({
         statusText = "PERSON SAFETY HOLD";
         statusColor = COLORS.personBright;
       } else if (isConfirmingFire) {
-        statusText = "CONFIRMING FIRE · 1 FT";
+        statusText = "CONFIRMING FIRE · 0.25 FT";
         statusColor = COLORS.fireBright;
       } else if (isStandoffReady) {
-        statusText = "1.0 FT · AEGIS-DRAG READY";
+        statusText = "0.25 FT · AEGIS-DRAG READY";
         statusColor = COLORS.fireBright;
       } else if (isFire) {
         statusText = "FIRE TRACKING";
@@ -1317,7 +1401,7 @@ export function initVisionHud({
   function drawDeadbandCorridor(c, hud, vp, nav) {
     const cx = vp.vx + vp.vw * 0.5;
     const cy = vp.vy + vp.vh * 0.5;
-    const halfBand = vp.vw * (CENTER_DEADBAND_NORM * 0.5); // ±16% width => ±32% dx_norm
+    const halfBand = vp.vw * (CENTER_DEADBAND_NORM * 0.5); // ±7% width => ±14% dx_norm
 
     const topY = hud.y + 56;
     const botY = hud.y + hud.h - 28;
@@ -1339,7 +1423,7 @@ export function initVisionHud({
 
     c.save();
 
-    // Subtle corridor fill when fire is aligned inside ±32% deadband
+    // Subtle corridor fill when fire is aligned inside ±14% deadband
     if (inCorridor) {
       const bandGrad = c.createLinearGradient(0, topY, 0, botY);
       bandGrad.addColorStop(0, "rgba(252, 115, 77, 0.01)");
@@ -1349,7 +1433,7 @@ export function initVisionHud({
       c.fillRect(leftX, topY, halfBand * 2, botY - topY);
     }
 
-    // Left & right ±32% alignment rails (segmented vertical precision lines)
+    // Left & right ±14% alignment rails (segmented vertical precision lines)
     c.strokeStyle = `rgba(${railRgb}, ${railAlpha})`;
     c.lineWidth = inCorridor ? 1.25 : 1;
     c.setLineDash([6, 6]);
@@ -1411,13 +1495,13 @@ export function initVisionHud({
     c.arc(cx, cy, 1.8, 0, Math.PI * 2);
     c.fill();
 
-    // ±32% micro label at bottom of corridor
+    // ±14% micro label at bottom of corridor
     if (hud.w > 240) {
       c.font = `600 8.5px ${FONT_MONO}`;
       c.textAlign = "center";
       c.textBaseline = "top";
       c.fillStyle = `rgba(${railRgb}, ${inCorridor ? 0.92 : 0.58})`;
-      c.fillText("±32%", cx, botY + 3);
+      c.fillText("±14%", cx, botY + 3);
     }
 
     c.restore();
@@ -1468,7 +1552,7 @@ export function initVisionHud({
     c.lineWidth = 1;
     c.stroke();
 
-    // Highlighted ±32% center band (±11.27° for 70.4° HFOV) along baseline
+    // Highlighted ±14% center band (±4.93° for 70.4° HFOV) along baseline
     const deadbandDeg = CENTER_DEADBAND_NORM * (CAMERA_HFOV_DEG * 0.5);
     const dbLeft = degToX(-deadbandDeg);
     const dbRight = degToX(deadbandDeg);
@@ -1717,7 +1801,7 @@ export function initVisionHud({
         const dCm = tr.distanceCm ?? (tr.isPrimary ? nav?.standoff_cm : null);
         const distSuffix =
           typeof dCm === "number" && Number.isFinite(dCm) && dCm > 0
-            ? ` · ~${(dCm / 30.48).toFixed(1)}FT (${Math.round(dCm)}CM)`
+            ? ` · ~${(dCm / 30.48).toFixed(2)}FT (${dCm < 20 ? dCm.toFixed(2) : Math.round(dCm)}CM)`
             : "";
         const isConfirming = nav?.action === "CONFIRMING_FIRE";
         const isStandoffLock =
@@ -1726,9 +1810,9 @@ export function initVisionHud({
           nav?.action === "FIRE_STANDOFF_HOLD" ||
           isConfirming;
         if (tr.isPrimary && isConfirming) {
-          tag = `CONFIRMING FIRE · 1 FT · ${confPct}%${distSuffix}`;
+          tag = `CONFIRMING FIRE · 0.25 FT · ${confPct}%${distSuffix}`;
         } else if (tr.isPrimary && isStandoffLock) {
-          tag = `1.0 FT · AEGIS-DRAG READY · ${confPct}%${distSuffix}`;
+          tag = `0.25 FT · AEGIS-DRAG READY · ${confPct}%${distSuffix}`;
         } else {
           tag += distSuffix;
         }
@@ -2204,6 +2288,11 @@ export function initVisionHud({
     clearMjpegTimers();
     stopSnapshotLoop();
     revokeActiveObjectUrl();
+    if (wsVideoCanvas && wsVideoCanvas.parentElement) {
+      wsVideoCanvas.parentElement.removeChild(wsVideoCanvas);
+    }
+    wsVideoCanvas = null;
+    wsVideoCtx = null;
 
     if (stallCheckInterval) {
       clearInterval(stallCheckInterval);

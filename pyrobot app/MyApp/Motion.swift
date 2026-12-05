@@ -181,7 +181,7 @@ extension PyroStore.FirePhase {
         switch self {
         case .none: ""
         case .spotted: "Fire spotted"
-        case .inRange: "Blanket in range"
+        case .inRange: "Stopped 0.25 ft"
         case .cleared: "Fire cleared"
         }
     }
@@ -189,8 +189,8 @@ extension PyroStore.FirePhase {
     var detail: String {
         switch self {
         case .none: ""
-        case .spotted: "Drive Pyro across the flame so the passive AEGIS-DRAG fire blanket drags over it."
-        case .inRange: "Passive AEGIS-DRAG blanket is in smothering range. Tap Stop Pyro anytime to halt."
+        case .spotted: "Tracking flame toward the 0.25 ft (7.62 cm) stop point to place the front yellow AEGIS-DRAG blanket directly on top of the fire."
+        case .inRange: "Stopped 0.25 ft (7.62 cm) camera-to-fire — front yellow AEGIS-DRAG blanket positioned directly on top of the fire. Tap Stop Pyro anytime to halt."
         case .cleared: "Check the area after the blanket pass. Is the fire completely out?"
         }
     }
@@ -218,10 +218,13 @@ struct FireModeBanner: View {
             return "Tap to confirm the fire is out"
         case .inRange:
             if let dist = store.formattedStandoff {
-                return "AEGIS-DRAG · \(dist) · tap for controls"
+                return "0.25 ft (7.62 cm) · \(dist) · tap for controls"
             }
-            return store.confidence.map { "\(Int($0.rounded()))% sure · tap for controls" } ?? "Tap for controls"
+            return "Stopped 0.25 ft (7.62 cm) · tap for controls"
         case .spotted, .none:
+            if let dist = store.formattedStandoff {
+                return "\(store.readableNavAction) · \(dist)"
+            }
             return store.confidence.map { "\(Int($0.rounded()))% sure · tap for controls" } ?? "Tap for controls"
         }
     }
@@ -264,13 +267,13 @@ struct FireModeBanner: View {
     }
 }
 
-/// Passive AEGIS-DRAG fire timeline: Spotted → In range → Cleared, with live calibrated standoff ring.
+/// Passive AEGIS-DRAG fire timeline: Spotted → 0.25 ft stop → Cleared, with live calibrated standoff ring.
 struct FireProgressCard: View {
     @Environment(PyroStore.self) private var store
 
     private let steps: [(PyroStore.FirePhase, String, String)] = [
         (.spotted, "Spotted", "eye.fill"),
-        (.inRange, "In range", "shield.lefthalf.filled"),
+        (.inRange, "0.25 ft stop", "shield.lefthalf.filled"),
         (.cleared, "Cleared", "checkmark"),
     ]
 
@@ -280,7 +283,7 @@ struct FireProgressCard: View {
         let isClearedReady = phase == .cleared && !reinspect
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 16) {
-                StandoffRingBadge(phase: phase, standoffCm: store.standoffCm, reinspect: reinspect)
+                StandoffRingBadge(phase: phase, standoffCm: store.liveDistanceCm, reinspect: reinspect)
                     .frame(width: 78, height: 78)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(reinspect ? "Inspect kitchen" : phase.headline)
@@ -293,6 +296,15 @@ struct FireProgressCard: View {
                         .font(.subheadline)
                         .foregroundStyle(Color.ink2)
                         .fixedSize(horizontal: false, vertical: true)
+                    if !store.isSampleMode, store.canControl, phase != .cleared {
+                        let bearingPart = store.formattedBearing.map { " · \($0)" } ?? ""
+                        Text("\(store.readableNavAction) · \(store.formattedMotorLR)\(bearingPart)")
+                            .font(.system(.caption2, design: .monospaced).weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(phase == .inRange ? Color.amber : Color.pyroBlue)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                     if let ver = store.sceneVerifier, ver.fireLevel != "none" {
                         Text("\(ver.readableClass) · \(ver.readableLevel) (\(ver.dangerPct)% danger)")
                             .font(.caption.weight(.semibold))
@@ -367,7 +379,7 @@ struct FireProgressCard: View {
     }
 }
 
-/// Circular proximity badge showing calibrated standoff distance for the passive AEGIS-DRAG blanket.
+/// Circular proximity badge showing calibrated standoff distance for the passive AEGIS-DRAG front yellow blanket (0.25 ft / 7.62 cm target stop).
 struct StandoffRingBadge: View {
     var phase: PyroStore.FirePhase
     var standoffCm: Double?
@@ -378,8 +390,8 @@ struct StandoffRingBadge: View {
         guard let cm = standoffCm, cm.isFinite, cm > 0 else {
             return phase == .inRange ? 0.9 : 0.35
         }
-        // 180 cm (~6 ft) -> 0.15, <= 35 cm (~1.1 ft) -> 1.0
-        let normalized = 1.0 - min(max((cm - 35.0) / 145.0, 0.0), 1.0)
+        // 180 cm (~6 ft) -> 0.15, <= 7.62 cm (exact 0.25 ft camera-to-fire target stop) -> 1.0
+        let normalized = 1.0 - min(max((cm - 7.62) / 172.38, 0.0), 1.0)
         return max(0.15, normalized)
     }
 
@@ -422,14 +434,18 @@ struct StandoffRingBadge: View {
             } else if let cm = standoffCm, cm.isFinite, cm > 0 {
                 let ft = cm / 30.48
                 VStack(spacing: 1) {
-                    Text(String(format: "%.1fft", ft))
-                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                    Text(String(format: "%.2fft", ft))
+                        .font(.system(.caption, design: .rounded).weight(.bold))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(Color.ink)
                         .contentTransition(.numericText(value: ft))
-                    Text("\(Int(cm.rounded())) cm")
+                    Text(cm < 30.0 ? String(format: "%.2f cm", cm) : "\(Int(cm.rounded())) cm")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(phase == .inRange ? Color.amber : Color.ink2)
                 }
             } else {
@@ -437,7 +453,7 @@ struct StandoffRingBadge: View {
                     Image(systemName: "flame.fill")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(Color.amber)
-                    Text("AEGIS")
+                    Text("0.25 FT")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color.ink2)
                 }
@@ -450,10 +466,12 @@ struct StandoffRingBadge: View {
 
     private var accessibilityText: String {
         if phase == .cleared && reinspect { return "Alert active, inspect kitchen for embers" }
-        if phase == .cleared { return "Fire cleared by passive AEGIS-DRAG blanket" }
+        if phase == .cleared { return "Fire cleared by passive AEGIS-DRAG front yellow blanket" }
         if let cm = standoffCm, cm.isFinite, cm > 0 {
-            return String(format: "Fire standoff %.1f feet, %.0f centimeters", cm / 30.48, cm)
+            return cm < 30.0
+                ? String(format: "Fire standoff %.2f feet, %.2f centimeters, target stop 0.25 feet, 7.62 centimeters", cm / 30.48, cm)
+                : String(format: "Fire standoff %.2f feet, %.0f centimeters, target stop 0.25 feet, 7.62 centimeters", cm / 30.48, cm)
         }
-        return "AEGIS-DRAG passive fire blanket"
+        return "AEGIS-DRAG passive front yellow fire blanket, 0.25 feet, 7.62 centimeters stop target"
     }
 }

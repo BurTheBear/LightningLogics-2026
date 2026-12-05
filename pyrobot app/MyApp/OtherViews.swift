@@ -102,7 +102,7 @@ struct SettingsView: View {
                             .foregroundStyle(isGuest ? Color.ink2 : Color.ink)
                             .padding(.top, 4)
                         StepPicker(
-                            options: Sensitivity.allCases.map { ($0.rawValue, $0) },
+                            options: Sensitivity.allCases.map { ("\($0.rawValue) \($0.percentLabel)", $0) },
                             selection: Binding(
                                 get: { store.sensitivity },
                                 set: { store.setSensitivity($0) }
@@ -111,7 +111,7 @@ struct SettingsView: View {
                         .opacity(isGuest ? 0.55 : 1)
                         Text(isGuest
                              ? "Switch to Chef or Supervisor to change alerts or fire sensitivity."
-                             : "High catches fires sooner but gives more false alarms.")
+                             : "Default Medium (20%) matches Arduino UNO Q. Low (35%) reduces false alarms; High (15%) catches fires sooner.")
                             .font(.footnote)
                             .foregroundStyle(isGuest ? Color.amber : Color.ink3)
                     }
@@ -127,7 +127,7 @@ struct SettingsView: View {
                             Image(systemName: "shield.lefthalf.filled")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Color.pyroOrange)
-                            Text("AEGIS-DRAG passive floor-dragging blanket · 0 arm motors")
+                            Text("AEGIS-DRAG front yellow blanket · 0.25 ft (7.62 cm) fire stop · 0 arm motors")
                                 .font(.caption)
                                 .foregroundStyle(Color.ink2)
                         }

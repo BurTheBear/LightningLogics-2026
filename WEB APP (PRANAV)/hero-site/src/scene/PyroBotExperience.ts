@@ -203,7 +203,7 @@ const DEPLOY_HANDOFF_SEC = 1.16;
 const DEPLOY_EXTINGUISH_START_SEC = 1.10;
 const DEPLOY_EXTINGUISH_END_SEC = 1.38;
 const DEPLOY_STEAM_PUFF_SEC = 1.24;
-const AUTONOMOUS_DEPLOY_CONFIDENCE_MIN = 50;
+const AUTONOMOUS_DEPLOY_CONFIDENCE_MIN = 35;
 const DEFAULT_STANDOFF_CM = 42;
 const COOKTOP_WORLD_POS = new THREE.Vector3(0, 0, 0.46);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -8229,7 +8229,7 @@ export class PyroBotExperience {
           t = this.deployElapsed;
         }
 
-        // 0.00..0.65s: Rover drives smoothly from standoff Z to DEPLOY_APPROACH_Z (1.0 ft / 30.5 cm calibrated stop)
+        // 0.00..0.65s: Rover drives smoothly from standoff Z to DEPLOY_APPROACH_Z (0.25 ft / 7.62 cm exact camera-to-fire stop)
         const rollP = easeOutQuint(THREE.MathUtils.clamp(t / 0.65, 0, 1));
         targetNudgeZ = THREE.MathUtils.lerp(activeStandoffZ, DEPLOY_APPROACH_Z, rollP);
 

@@ -229,7 +229,7 @@ const BUILD_LOG_MILESTONES: Readonly<Record<string, BuildLogMilestoneMeta>> = {
     specs: [
       { label: "Compute", value: "Qualcomm Arduino UNO Q (≤70% cap)" },
       { label: "Perception", value: "Logitech C925e elevated mast" },
-      { label: "Standoff", value: "Fixed HC-SR04 (1.0\u00A0ft / 30.5\u00A0cm stop)" },
+      { label: "Standoff", value: "Fixed HC-SR04 (0.25\u00A0ft / 7.62\u00A0cm stop)" },
     ],
   },
   "3": {
@@ -243,12 +243,12 @@ const BUILD_LOG_MILESTONES: Readonly<Record<string, BuildLogMilestoneMeta>> = {
     ],
   },
   "4": {
-    title: "Autonomous >50% AEGIS-DRAG bench test",
+    title: "Autonomous >20% AEGIS-DRAG bench test",
     hardwareContext:
-      "Bench test verifying on-device YOLO26n fire lock above 50% confidence, dead-straight 4WD pursuit to 1.0\u00A0ft (30.5\u00A0cm) standoff, passive floor-dragging AEGIS-DRAG smothering with 0 arm motors, hardwired NC E-stop override, and dry smothering for small contained kitchen pan fires only.",
+      "Bench test verifying on-device YOLO26n fire lock above 20% confidence, active 4WD tank-pivot turning and pursuit to an exact 0.25\u00A0ft (7.62\u00A0cm) camera-to-fire stop so the front yellow fire blanket covers the fire directly, passive AEGIS-DRAG smothering with 0 arm motors, hardwired NC E-stop override, and dry smothering for small contained kitchen pan fires only.",
     specs: [
-      { label: "Trigger", value: "Autonomous >50% fire lock" },
-      { label: "Standoff", value: "1.0\u00A0ft (30.5\u00A0cm) stop" },
+      { label: "Trigger", value: "Autonomous >20% fire lock" },
+      { label: "Standoff", value: "0.25\u00A0ft (7.62\u00A0cm) stop" },
       { label: "Suppression", value: "Passive dry drag, zero water" },
     ],
   },
@@ -4518,7 +4518,7 @@ export function initUIChrome(options: UIChromeOptions): UIChromeController {
         const secondaryNote = activePlate.noteText.trim();
         const noteAligned =
           (activePlate.slot !== "3" || /aegis-?drag|passive|0\s+arm|zero/i.test(secondaryNote)) &&
-          (activePlate.slot !== "4" || /50%|autonom|aegis-?drag/i.test(secondaryNote));
+          (activePlate.slot !== "4" || /20%|autonom|aegis-?drag/i.test(secondaryNote));
         buildLogDetailNoteEl.textContent =
           secondaryNote &&
           noteAligned &&

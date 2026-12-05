@@ -109,9 +109,9 @@ const MAX_ALERTS = 25;
 const ESTOP_UNDELIVERED_TITLE = "Stop not delivered";
 const ESTOP_UNDELIVERED_REASON =
   "Connect to backend or USB-C serial to send E-stop, or use the physical switch on Pyro.";
-const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 50;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 20;
 const AUTO_THRESHOLD_NOTE =
-  `>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence \u2014 AEGIS-DRAG passive floor-dragging fire blanket armed (1.0 ft stop, 0 arm motors)`;
+  `>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence \u2014 AEGIS-DRAG passive yellow fire blanket armed (0.25 ft / 7.62 cm camera-to-fire stop, 0 arm motors)`;
 
 const TEXT_ENTRY_INPUT_TYPES = new Set([
   "text",
@@ -190,7 +190,7 @@ const STATIC_ALERT_COPY: Record<AlertState, readonly [string, string, string, st
   ],
   smothered: [
     "Fire smothered \u2014 AEGIS-DRAG sealed",
-    "Passive floor-dragging fiberglass blanket sealed across fire at 1.0 ft (30.5 cm) stop. Inspect feed before resetting.",
+    "Front yellow passive fiberglass fire blanket covers the fire directly at 0.25 ft (7.62 cm) camera-to-fire stop. Inspect feed before resetting.",
     "Fire smothered",
     "Fire smothered",
   ],
@@ -754,7 +754,7 @@ function initConnectConsole(): void {
   }
 
   // -------------------------------------------------------------------------
-  // Fire / No-Fire & Autonomous >50% AEGIS-DRAG Status UI (DOM-diffed, zero flicker)
+  // Fire / No-Fire & Autonomous >20% AEGIS-DRAG Status UI (DOM-diffed, zero flicker)
   // -------------------------------------------------------------------------
   function computeAlertState(): AlertState {
     if (manualStop) return "estop";
@@ -830,7 +830,7 @@ function initConnectConsole(): void {
       const badgeMap: Record<AlertState, readonly [string, string]> = {
         offline: ["offline", "AEGIS-DRAG \u00b7 Passive blanket standby (0 arm motors)"],
         clear: ["ready", "AEGIS-DRAG \u00b7 Passive drag ready (0 servos)"],
-        fire: ["fire", "AEGIS-DRAG \u00b7 Passive drag armed (>50% trigger)"],
+        fire: ["fire", "AEGIS-DRAG \u00b7 Passive drag armed (>20% trigger)"],
         deploying: ["deploying", "AEGIS-DRAG \u00b7 4WD floor-drag pass active"],
         smothered: ["smothered", "AEGIS-DRAG \u00b7 Blanket sealed \u00b7 Fire smothered"],
         estop: ["estop", "AEGIS-DRAG \u00b7 4WD motors locked (E-stop)"],
