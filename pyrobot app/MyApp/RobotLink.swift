@@ -22,6 +22,8 @@ struct Pairing: Codable, Equatable {
             || h.hasPrefix("https://")
             || h.hasSuffix(":7000")
             || h.contains(".trycloudflare.com")
+            || h.contains(".lhr.life")
+            || h.contains(".serveousercontent.com")
             || h.contains("q.local")
     }
 

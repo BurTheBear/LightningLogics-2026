@@ -54,6 +54,8 @@ export function ZeroLagCamera({
     let cancelled = false;
     let ws: WebSocket | null = null;
     let retryTimer: number | null = null;
+    let firstFrameTimer: number | null = null;
+    let gotFirstFrame = false;
     let failCount = 0;
     let frameTimes: number[] = [];
     let lastAckSent = performance.now();
@@ -69,6 +71,20 @@ export function ZeroLagCamera({
         return;
       }
 
+      // If a tunnel proxy stalls or blocks WebSocket upgrade, fall back to live MJPEG within 1.5s!
+      if (firstFrameTimer) window.clearTimeout(firstFrameTimer);
+      firstFrameTimer = window.setTimeout(() => {
+        if (!cancelled && !gotFirstFrame) {
+          try {
+            ws?.close();
+          } catch {
+            // ignore
+          }
+          setFailedWsUrl(key);
+          onStatsRef.current?.({ fps: 0, rttMs: 0, transport: "mjpeg" });
+        }
+      }, 1500);
+
       ws.onopen = () => {
         failCount = 0;
         lastAckSent = performance.now();
@@ -76,6 +92,13 @@ export function ZeroLagCamera({
 
       ws.onmessage = (ev) => {
         if (cancelled) return;
+        if (!gotFirstFrame) {
+          gotFirstFrame = true;
+          if (firstFrameTimer) {
+            window.clearTimeout(firstFrameTimer);
+            firstFrameTimer = null;
+          }
+        }
         const now = performance.now();
         const rttMs = Math.max(1, Math.round(now - lastAckSent));
         const blob = ev.data instanceof Blob ? ev.data : new Blob([ev.data], { type: "image/jpeg" });
@@ -146,6 +169,7 @@ export function ZeroLagCamera({
     return () => {
       cancelled = true;
       if (retryTimer) window.clearTimeout(retryTimer);
+      if (firstFrameTimer) window.clearTimeout(firstFrameTimer);
       try {
         ws?.close();
       } catch {
