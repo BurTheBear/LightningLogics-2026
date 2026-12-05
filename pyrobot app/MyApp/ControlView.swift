@@ -8,6 +8,8 @@ struct ControlView: View {
     @Binding var showPairing: Bool
     @State private var confirmBlanket = false
     @State private var stopTaps = 0
+    /// Height of the clock / notch area (the scroll view draws under it).
+    @State private var topInset: CGFloat = 59
 
     var body: some View {
         NavigationStack {
@@ -56,6 +58,7 @@ struct ControlView: View {
                 .presentationDetents([.height(380)])
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
     }
 
     // MARK: Hero: live camera as the poster
@@ -89,11 +92,11 @@ struct ControlView: View {
     }
 
     private var hero: some View {
-        ZStack(alignment: .bottom) {
+        Group {
             if let image = cameraImage {
-                // Show the WHOLE camera picture, sharp and uncovered, at the top.
-                // (Before, it was zoomed to fill 520 pt tall and mostly covered by a dark fade.)
-                VStack(spacing: 0) {
+                // Camera on top (below the clock and the "Control" title, never under them),
+                // then the title and Stop button underneath. Nothing covers the picture.
+                VStack(spacing: 24) {
                     image
                         .resizable()
                         .interpolation(.high)
@@ -104,53 +107,58 @@ struct ControlView: View {
                         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
                             .strokeBorder(Color.line, lineWidth: 1))
                         .padding(.horizontal, 12)
-                        .padding(.top, 8)
-                    Spacer(minLength: 0)
+                        .padding(.top, topInset + 60)
+                        .accessibilityLabel("Live camera from Pyro")
+                    heroText
+                }
+            } else {
+                ZStack(alignment: .bottom) {
+                    FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
+                    if cameraLoading {
+                        // Skeleton of the camera picture while the first frame is on its way.
+                        RoundedRectangle(cornerRadius: 26)
+                            .fill(Color.white.opacity(0.06))
+                            .frame(height: 220)
+                            .padding(.horizontal, 20)
+                            .shimmer()
+                            .overlay {
+                                Label("Loading camera", systemImage: "video.fill")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Color.ink2)
+                            }
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .padding(.top, 70)
+                            .transition(.opacity)
+                    } else {
+                        Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color.ink2)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule)
+                            .frame(maxHeight: .infinity)
+                    }
+                    heroText
                 }
                 .frame(height: 520)
-                .accessibilityLabel("Live camera from Pyro")
-            } else {
-                FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
-                if cameraLoading {
-                    // Skeleton of the camera picture while the first frame is on its way.
-                    RoundedRectangle(cornerRadius: 26)
-                        .fill(Color.white.opacity(0.06))
-                        .frame(height: 220)
-                        .padding(.horizontal, 20)
-                        .shimmer()
-                        .overlay {
-                            Label("Loading camera", systemImage: "video.fill")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Color.ink2)
-                        }
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 70)
-                        .transition(.opacity)
-                } else {
-                    Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.ink2)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .glassEffect(.regular, in: .capsule)
-                        .frame(maxHeight: .infinity)
-                }
             }
-
-            VStack(spacing: 14) {
-                HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera")
-                    .contentTransition(.interpolate)
-                HeroTitle(text: title, color: store.fireActive ? .amber : .ink)
-                StatusLine()
-                mainButton
-                    .padding(.top, 4)
-            }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 4)
         }
-        .frame(height: 520)
         .animation(.easeOut(duration: 0.3), value: title)
         .animation(.easeOut(duration: 0.4), value: cameraImage == nil)
+    }
+
+    private var heroText: some View {
+        VStack(spacing: 14) {
+            HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera")
+                .contentTransition(.interpolate)
+            HeroTitle(text: title, color: store.fireActive ? .amber : .ink)
+            StatusLine()
+            mainButton
+                .padding(.top, 4)
+        }
+        .padding(.horizontal, 32)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
     }
 
     /// No robot: pair it. Running: stop it. Stopped: start it again.
