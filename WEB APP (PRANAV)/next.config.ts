@@ -7,7 +7,12 @@ const nextConfig: NextConfig = {
   // The homepage is Shreyansh's site (public/index.html, built by scripts/build-site.mjs).
   // Cloudflare serves it at "/" automatically; in `next dev` this rewrite does the same.
   ...(process.env.NODE_ENV === "development"
-    ? { rewrites: async () => [{ source: "/", destination: "/index.html" }] }
+    ? {
+        rewrites: async () => [
+          { source: "/", destination: "/index.html" },
+          { source: "/simulator", destination: "/simulator/index.html" },
+        ],
+      }
     : {}),
   turbopack: {
     rules: {

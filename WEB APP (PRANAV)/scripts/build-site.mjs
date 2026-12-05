@@ -686,7 +686,7 @@ function getSimulatorSectionHtml() {
       </div>
       <iframe
         id="pyro-home-sim-iframe"
-        data-src="./simulator/index.html?tab=prove&embed=1&compact=1"
+        data-src="/simulator?tab=prove&embed=1&compact=1"
         title="PyroBot Interactive Physics Simulator"
         loading="lazy"
         allow="fullscreen; accelerometer; gyroscope"

@@ -103,8 +103,8 @@ enum PyroSimSource: String, CaseIterable, Identifiable, Equatable {
             components.path = "/index.html"
         case .liveWeb:
             components.scheme = "https"
-            components.host = "pyrobot.pages.dev"
-            components.path = "/simulator/index.html"
+            components.host = "pyrobot-six.vercel.app"
+            components.path = "/simulator"
         }
 
         var items: [URLQueryItem] = [
@@ -121,7 +121,7 @@ enum PyroSimSource: String, CaseIterable, Identifiable, Equatable {
         components.queryItems = items
 
         guard let resolved = components.url else {
-            return URL(string: "https://pyrobot.pages.dev/simulator/index.html?tab=prove&embed=1&compact=1&ios=1")!
+            return URL(string: "https://pyrobot-six.vercel.app/simulator?tab=prove&embed=1&compact=1&ios=1")!
         }
         return resolved
     }

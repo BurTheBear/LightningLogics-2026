@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
-  base: './',
+  base: '/simulator/',
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@examples': fileURLToPath(new URL('../../examples', import.meta.url)) } },
   server: { port: 5173, proxy: { '/api': 'http://localhost:8787' }, fs: { allow: ['../..'] } },

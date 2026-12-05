@@ -103,7 +103,7 @@ function buildSim() {
     }
 
     console.log(`[sim] Building PyroBot physics simulator with ${pnpmCmd}…`);
-    execSync(`${pnpmCmd} --filter @lab/web exec vite build --base=./ --logLevel warn`, {
+    execSync(`${pnpmCmd} --filter @lab/web exec vite build --base=/simulator/ --logLevel warn`, {
       cwd: simRoot,
       stdio: "inherit",
       env,

@@ -40,8 +40,8 @@ type PyroSimOutboundMessage =
   | { type: "pyro-sim:tab"; tab: SimTab; simMode?: SimMode }
   | { type: "pyro-sim:pause"; paused: boolean };
 
-const SIMULATOR_EMBED_SRC = "/simulator/index.html?tab=prove&embed=1&compact=1";
-const SIMULATOR_FULL_TAB_HREF = "/simulator/index.html?tab=prove";
+const SIMULATOR_EMBED_SRC = "/simulator?tab=prove&embed=1&compact=1";
+const SIMULATOR_FULL_TAB_HREF = "/simulator?tab=prove";
 
 const SIM_MODES: ReadonlyArray<SimModeConfig> = [
   {

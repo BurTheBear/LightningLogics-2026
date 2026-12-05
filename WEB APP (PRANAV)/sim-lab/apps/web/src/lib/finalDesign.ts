@@ -39,12 +39,18 @@ export const PART_COLOR = { black: '#1b1d21', red: '#b3242b' } as const;
  */
 export function assetUrl(relPath: string): string {
   const clean = relPath.replace(/^\/+/, '');
-  const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'http://localhost/';
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
   try {
-    return new URL(clean, base).toString();
+    if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+      return new URL(`${base}${clean}`, window.location.origin).toString();
+    }
+    if (typeof document !== 'undefined' && document.baseURI) {
+      return new URL(`${base}${clean}`, document.baseURI).toString();
+    }
   } catch {
-    return `./${clean}`;
+    // fall through
   }
+  return `${base}${clean}`;
 }
 
 export interface FinalPart {
