@@ -91,6 +91,70 @@ struct Pairing: Codable, Equatable {
     }
 }
 
+/// Finds the Arduino UNO Q on ANY Wi-Fi: the robot's address changes per network
+/// (192.168.68.82 is only Shreyansh's Wi-Fi), so we scan the phone's own subnet on port 7000.
+enum UnoQFinder {
+    /// The phone's Wi-Fi IPv4 address, e.g. "192.168.1.23" (en0 = Wi-Fi on iPhone).
+    static func phoneWiFiAddress() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        var fallback: String?
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let p = ptr {
+            defer { ptr = p.pointee.ifa_next }
+            guard let sa = p.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: p.pointee.ifa_name)
+            var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(sa, socklen_t(sa.pointee.sa_len), &buf, socklen_t(buf.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let ip = String(cString: buf)
+            if ip.hasPrefix("127.") || ip.hasPrefix("169.254.") { continue }
+            if name == "en0" { return ip }
+            if fallback == nil, name.hasPrefix("en") { fallback = ip }
+        }
+        return fallback
+    }
+
+    /// Every address on the phone's /24 Wi-Fi subnet, as "http://a.b.c.N:7000".
+    static func subnetCandidates() -> [String] {
+        guard let ip = phoneWiFiAddress() else { return [] }
+        let parts = ip.split(separator: ".")
+        guard parts.count == 4 else { return [] }
+        let prefix = parts[0...2].joined(separator: ".")
+        return (1...254).map { "http://\(prefix).\($0):7000" }.filter { !$0.contains("//\(ip):") }
+    }
+
+    /// True only if `raw` answers /api/status like the UNO Q does (Macs also use port 7000 for AirPlay).
+    static func isUnoQ(_ raw: String, timeout: TimeInterval) async -> Bool {
+        guard let url = URL(string: "\(raw)/api/status") else { return false }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = timeout
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return false }
+        return json["board"] != nil || json["camera_source"] != nil || json["frame_count"] != nil
+    }
+
+    /// Checks all `candidates` at once and returns the first real UNO Q.
+    static func firstUnoQ(in candidates: [String], timeout: TimeInterval) async -> String? {
+        await withTaskGroup(of: String?.self) { group in
+            for raw in candidates {
+                group.addTask { await isUnoQ(raw, timeout: timeout) ? raw : nil }
+            }
+            for await result in group {
+                if let hit = result {
+                    group.cancelAll()
+                    return hit
+                }
+            }
+            return nil
+        }
+    }
+}
+
 /// One WebSocket to the Pyro Connect server.
 final class RobotSocket {
     var onMessage: ([String: Any]) -> Void = { _ in }

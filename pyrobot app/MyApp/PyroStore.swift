@@ -271,9 +271,21 @@ final class PyroStore {
         }
     }
 
+    /// Only one Wi-Fi search at a time (several reconnect paths can ask for one).
+    @ObservationIgnored private var discoveringUnoQ = false
+
     private func autoDiscoverUnoQ(allowReplaceUnreachable: Bool = false) async {
+        let alreadyRunning = await MainActor.run { () -> Bool in
+            if self.discoveringUnoQ { return true }
+            self.discoveringUnoQ = true
+            return false
+        }
+        if alreadyRunning { return }
+        defer { Task { @MainActor [weak self] in self?.discoveringUnoQ = false } }
         // Parallel zero-config discovery for anyone on wormhole Wi-Fi OR remote HTTPS (zero USB cable ever needed).
-        let candidates = [
+        // The robot's last-used address goes first, so reconnecting on the same Wi-Fi is instant.
+        let lastDirect = UserDefaults.standard.string(forKey: "pyro.lastUnoQ")
+        let candidates = (lastDirect.map { [$0] } ?? []) + [
             "http://192.168.68.82:7000",
             "http://q.local:7000",
             "https://90a182fe1ca81db0-108-35-187-185.serveousercontent.com",
@@ -282,32 +294,16 @@ final class PyroStore {
         while true {
             if !allowReplaceUnreachable && pairing != nil { return }
             if allowReplaceUnreachable && link == .connected && roverOnline { return }
-            let found: String? = await withTaskGroup(of: String?.self) { group in
-                for raw in candidates {
-                    group.addTask {
-                        guard let url = URL(string: "\(raw)/api/status") else { return nil }
-                        var req = URLRequest(url: url)
-                        req.timeoutInterval = 4.0
-                        req.cachePolicy = .reloadIgnoringLocalCacheData
-                        if let (_, resp) = try? await URLSession.shared.data(for: req),
-                           (resp as? HTTPURLResponse)?.statusCode == 200 {
-                            return raw
-                        }
-                        return nil
-                    }
-                }
-                for await result in group {
-                    if let hit = result {
-                        group.cancelAll()
-                        return hit
-                    }
-                }
-                return nil
+            // 1) Known addresses first (fast). 2) Then scan this phone's whole Wi-Fi for the robot on :7000.
+            var found = await UnoQFinder.firstUnoQ(in: candidates, timeout: 4.0)
+            if found == nil {
+                found = await UnoQFinder.firstUnoQ(in: UnoQFinder.subnetCandidates(), timeout: 2.0)
             }
             if let hit = found {
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     if self.link == .connected && self.roverOnline { return }
+                    UserDefaults.standard.set(hit, forKey: "pyro.lastUnoQ")
                     self.pair(Pairing(host: hit, code: ""))
                 }
                 return
