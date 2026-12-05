@@ -213,6 +213,8 @@ final class PyroStore {
     var standoffCm: Double?
     var bearingDeg: Double?
     var movementGuidance = ""
+    var triangulatedPoseSummary: String?
+    var externalCamConnected = false
 
     // Controls
     var speed: DriveSpeed = .slow
@@ -568,6 +570,20 @@ final class PyroStore {
         link = .connected
         roverOnline = true
         isSimulator = false
+
+        if let tri = json["triangulation"] as? [String: Any] {
+            if let ext = tri["external_camera"] as? [String: Any] {
+                externalCamConnected = (ext["connected"] as? Bool) ?? false
+            }
+            if let pose = tri["robot_pose"] as? [String: Any],
+               let xm = doubleValue(pose["x_m"]),
+               let ym = doubleValue(pose["y_m"]),
+               let hdg = doubleValue(pose["heading_deg"]) {
+                let dist = doubleValue(pose["distance_traveled_m"]) ?? 0.0
+                let modeTag = externalCamConnected ? "Dual-Cam 3D" : "Car-Cam 3D"
+                triangulatedPoseSummary = String(format: "%@ · X:%.2fm Y:%.2fm · %.0f° (%.1fm)", modeTag, xm, ym, hdg, dist)
+            }
+        }
 
         if let bat = json["battery"] as? [String: Any] {
             if let pct = doubleValue(bat["percent"]) {

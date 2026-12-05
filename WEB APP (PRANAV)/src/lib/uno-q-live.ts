@@ -33,6 +33,29 @@ export type UnoQBatteryStatus = {
   note: string;
 };
 
+export type UnoQTriangulation = {
+  mode: string;
+  robot_pose?: {
+    x_m: number;
+    y_m: number;
+    heading_deg: number;
+    speed_mps: number;
+    distance_traveled_m: number;
+  };
+  external_camera?: {
+    connected: boolean;
+    source: string;
+    url?: string;
+    fps: number;
+    frame_count: number;
+  };
+  fire_world_xyz_m: [number, number, number] | null;
+  fire_bearing_from_robot_deg: number | null;
+  fire_distance_from_robot_cm: number | null;
+  ray_residual_cm: number | null;
+  external_guided_only?: boolean;
+};
+
 export type UnoQLiveSnapshot = {
   board: string;
   camera_source: string;
@@ -40,6 +63,7 @@ export type UnoQLiveSnapshot = {
   frame_count: number;
   fps: number;
   battery?: UnoQBatteryStatus | null;
+  triangulation?: UnoQTriangulation | null;
   inference_ms: { fire: number; obstacle: number; verifier?: number };
   fire_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
   obstacle_model?: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;

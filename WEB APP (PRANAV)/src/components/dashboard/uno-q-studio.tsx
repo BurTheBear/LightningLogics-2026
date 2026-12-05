@@ -25,6 +25,7 @@ import {
   saveUnoQUrl,
   type UnoQBatteryStatus,
   type UnoQSceneVerifier,
+  type UnoQTriangulation,
 } from "@/lib/uno-q-live";
 import type { TwinCameraPreset } from "@/components/dashboard/pyrobot-twin-3d";
 
@@ -65,6 +66,7 @@ type UnoQStatus = {
   frame_count: number;
   fps: number;
   battery?: UnoQBatteryStatus | null;
+  triangulation?: UnoQTriangulation | null;
   inference_ms: { fire: number; obstacle: number; verifier?: number };
   fire_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
   obstacle_model: { name: string; backend: string; imgsz: number; classes: Record<string, string> } | null;
@@ -896,6 +898,26 @@ export function UnoQStudio() {
                     className="shrink-0 rounded-lg border border-line bg-app px-2.5 py-1.5 text-[11.5px] font-semibold text-ink hover:bg-surface disabled:opacity-45"
                   >
                     Check Battery
+                  </button>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 border-t border-line pt-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">
+                      3D Triangulation · {status?.triangulation?.external_camera?.connected ? "Dual Cam" : "Car Cam"}
+                    </span>
+                    <p className="truncate font-mono text-[11px] font-semibold text-ink">
+                      {status?.triangulation?.robot_pose
+                        ? `X:${status.triangulation.robot_pose.x_m.toFixed(2)}m Y:${status.triangulation.robot_pose.y_m.toFixed(2)}m · ${Math.round(status.triangulation.robot_pose.heading_deg)}° · ${status.triangulation.robot_pose.distance_traveled_m.toFixed(1)}m`
+                        : "On-device odometry & dual-cam ready"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!online || busyAction}
+                    onClick={() => postApi("/api/triangulation/reset_pose", { x_m: 0, y_m: 0, heading_deg: 0 })}
+                    className="shrink-0 rounded-lg border border-line bg-app px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-surface disabled:opacity-45"
+                  >
+                    Zero Pose
                   </button>
                 </div>
               </div>
