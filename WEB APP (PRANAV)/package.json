@@ -10,7 +10,8 @@
     "lint": "eslint",
     "preview": "npx serve out",
     "deploy": "npm run build && wrangler pages deploy out --project-name pyrobot",
-    "prebuild": "node scripts/copy-demo-video.mjs && node scripts/build-site.mjs"
+    "prebuild": "node scripts/copy-demo-video.mjs && node scripts/build-site.mjs",
+    "telegram:test": "node scripts/telegram-test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
