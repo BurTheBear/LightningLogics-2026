@@ -331,7 +331,7 @@ const sampleScript: Record<ScriptId, { prompt: string; title: string; reply: Rep
     reply: {
       paragraphs: [
         "On my way. Pyro is in the center aisle, so the fryers are about 15 seconds away. I'll watch the fryer station with the camera for flame and smoke.",
-        "If I'm more than 80% sure it's a fire, I'll lay the fire blanket on my own and alert the fryer station. Hit Stop Pyro any time to halt the arm.",
+        "If I'm more than 50% sure it's a fire, I'll approach to 1.0 ft (30.5 cm), lay the fire blanket on my own, and alert the fryer station. Hit Stop Pyro any time to halt the arm.",
       ],
       status: [{ icon: "ok", text: "Fryers: no events tonight" }],
       link: { href: "/dashboard/overview", label: "Watch Pyro on the kitchen map" },
@@ -396,7 +396,9 @@ export function AssistantChat() {
   const [loadStatus, setLoadStatus] = useState<string | null>(null);
   const aiHistory = useRef<ChatTurn[]>([]); // what the free AI remembers of this chat
   const chatGen = useRef(0); // bumps on New chat so stale replies are ignored
-  const chatId = useRef(nextId());
+  const [currentChatId, setCurrentChatId] = useState<string>(() => nextId());
+  const chatId = useRef(currentChatId);
+  const sendRef = useRef<(text: string, scriptId?: ScriptId, spoken?: boolean) => void>(() => {});
   const kitchenNotes = useKitchenNotes();
   const robot = useRobot();
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -406,7 +408,15 @@ export function AssistantChat() {
   const [proactive, setProactiveState] = useState(true);
   const [alertActive, setAlertActive] = useState(false);
   const [unoqLive, setUnoqLive] = useState<UnoQLiveSnapshot | null>(null);
-  const say = (text: string, l: string = speechLang(lang)) => speak(text, l);
+  const langRef = useRef(lang);
+  const proactiveRef = useRef(proactive);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+  useEffect(() => {
+    proactiveRef.current = proactive;
+  }, [proactive]);
+  const say = (text: string, l?: string) => speak(text, l ?? speechLang(langRef.current));
 
   useEffect(() => {
     if (!historyOpen) return;
@@ -447,13 +457,16 @@ export function AssistantChat() {
       chatGen.current += 1;
       if (last && Date.now() - last.updated < RESUME_WITHIN_MS) {
         chatId.current = last.id;
+        setCurrentChatId(last.id);
         setMessages(last.messages);
         setTitle(last.title);
         aiHistory.current = last.messages.flatMap((m): ChatTurn[] =>
           m.role === "user" ? [{ role: "user", content: m.text }] : m.role === "assistant" && (m.ai || m.safety) ? [{ role: "assistant", content: m.reply.paragraphs.join("\n\n") }] : [],
         );
       } else {
-        chatId.current = nextId();
+        const freshId = nextId();
+        chatId.current = freshId;
+        setCurrentChatId(freshId);
         setMessages([]);
         aiHistory.current = [];
       }
@@ -472,7 +485,7 @@ export function AssistantChat() {
   // Pyro speaks first: follow-ups after a fire, robot alerts, and one tip when things go quiet.
   const post = (text: string) => {
     setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: { paragraphs: [text] }, demo: false, proactive: true }]);
-    if (speakAllEnabled()) say(text);
+    if (speakAllEnabled()) speak(text, speechLang(langRef.current));
   };
   const seenLive = useRef(live.length);
   useEffect(() => {
@@ -480,10 +493,12 @@ export function AssistantChat() {
     const newest = live[0];
     seenLive.current = live.length;
     setAlertActive(false);
-    if (!proactive) return;
-    const id = window.setTimeout(() => post(afterFire(lang, newest)), 4200);
+    if (!proactiveRef.current) return;
+    const id = window.setTimeout(() => {
+      if (!proactiveRef.current) return;
+      post(afterFire(langRef.current, newest));
+    }, 4200);
     return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
   const seenAlerts = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -493,11 +508,10 @@ export function AssistantChat() {
     }
     const fresh = robot.alerts.filter((a) => !seenAlerts.current!.has(a.id));
     fresh.forEach((a) => seenAlerts.current!.add(a.id));
-    if (!proactive || !fresh.length) return;
+    if (!proactiveRef.current || !fresh.length) return;
     const newest = fresh[0];
-    const text = robotEvent(lang, newest.level, newest.message);
+    const text = robotEvent(langRef.current, newest.level, newest.message);
     if (text) post(text);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [robot.alerts]);
   const seenUnoQFire = useRef(false);
   useEffect(() => {
@@ -522,22 +536,23 @@ export function AssistantChat() {
         return;
       }
       const onFire = Boolean(snap.navigation.is_dangerous_fire);
-      if (onFire && !seenUnoQFire.current && proactive) {
+      if (onFire && !seenUnoQFire.current && proactiveRef.current) {
         seenUnoQFire.current = true;
         setAlertActive(true);
-        const liveReply = buildLiveFireReply(snap, lang);
+        const curLang = langRef.current;
+        const liveReply = buildLiveFireReply(snap, curLang);
         setMessages((m) => [
           ...m,
           {
             id: nextId(),
             role: "assistant",
-            reply: { ...liveReply, link: { href: "/dashboard/uno-q", label: lang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio" } },
+            reply: { ...liveReply, link: { href: "/dashboard/uno-q", label: curLang === "es" ? "Abrir UNO Q AI Studio" : "Open UNO Q AI Studio" } },
             demo: false,
             proactive: true,
             sources: [{ id: "unoq", label: "Arduino UNO Q (live)" }],
           },
         ]);
-        if (speakAllEnabled()) say(liveReply.paragraphs.join(" "));
+        if (speakAllEnabled()) speak(liveReply.paragraphs.join(" "), speechLang(curLang));
       } else if (!onFire && seenUnoQFire.current) {
         seenUnoQFire.current = false;
         setAlertActive(false);
@@ -549,18 +564,17 @@ export function AssistantChat() {
       active = false;
       window.clearInterval(id);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang, proactive]);
+  }, []);
 
   const tips = useRef(0);
   useEffect(() => {
     if (!proactive || thinking || messages.length === 0 || tips.current >= 1) return;
     const id = window.setTimeout(() => {
-      post(tip(lang, Math.floor(Math.random() * 4)));
+      if (!proactiveRef.current) return;
+      post(tip(langRef.current, Math.floor(Math.random() * 4)));
       tips.current += 1;
     }, 75_000);
     return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, thinking, proactive]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -575,7 +589,7 @@ export function AssistantChat() {
     (heard) => setInput(heard),
     (said) => {
       mic.stop();
-      send(said, undefined, true);
+      sendRef.current(said, undefined, true);
     },
     speechLang(lang),
   );
@@ -603,11 +617,24 @@ export function AssistantChat() {
     if (messages.length === 0) setTitle(titles[action]);
     setInput("");
     const talk = spoken || speakAllEnabled();
+    const liveBatteryPct =
+      unoqLive?.battery?.measured && unoqLive.battery.percent != null
+        ? unoqLive.battery.percent
+        : robot.telemetry.batteryPct;
     const card: Message =
       action === "fire-demo"
         ? { id: nextId(), role: "alert", lang, spoken: talk }
         : action === "handoff"
-          ? { id: nextId(), role: "handoff", handoff: buildHandoff(lang, getLiveIncidents(), user.firstName), lang }
+          ? {
+              id: nextId(),
+              role: "handoff",
+              handoff: buildHandoff(lang, getLiveIncidents(), user.firstName, {
+                isSample,
+                batteryPct: isSample ? demoRobot.battery : liveBatteryPct,
+                blanketLoaded: isSample ? null : (unoqLive?.safety.blanket_loaded ?? robot.telemetry.blanketLoaded),
+              }),
+              lang,
+            }
           : action === "report"
             ? {
                 id: nextId(),
@@ -615,7 +642,8 @@ export function AssistantChat() {
                 report: buildOwnerReport(
                   lang,
                   isSample ? [...getLiveIncidents(), ...demoIncidents] : getLiveIncidents(),
-                  robot.telemetry.batteryPct ?? (isSample ? demoRobot.battery : null),
+                  isSample ? demoRobot.battery : liveBatteryPct,
+                  isSample,
                 ),
                 lang,
               }
@@ -835,10 +863,16 @@ export function AssistantChat() {
     }
   }
 
+  useEffect(() => {
+    sendRef.current = send;
+  });
+
   function newChat() {
     window.clearTimeout(timer.current);
     chatGen.current += 1;
-    chatId.current = nextId();
+    const freshId = nextId();
+    chatId.current = freshId;
+    setCurrentChatId(freshId);
     aiHistory.current = [];
     tips.current = 0;
     setAlertActive(false);
@@ -853,6 +887,7 @@ export function AssistantChat() {
   function openChat(c: SavedChat<Message>) {
     newChat();
     chatId.current = c.id;
+    setCurrentChatId(c.id);
     setMessages(c.messages);
     setTitle(c.title);
     aiHistory.current = c.messages.flatMap((m): ChatTurn[] =>
@@ -981,7 +1016,7 @@ export function AssistantChat() {
                           onClick={() => openChat(c)}
                           className={cn(
                             "min-w-0 flex-1 truncate rounded-xl px-2.5 py-2 text-left text-[13.5px] transition-colors hover:bg-white/[0.05]",
-                            c.id === chatId.current ? "bg-white/[0.04] font-semibold text-ink" : "text-ink/90",
+                            c.id === currentChatId ? "bg-white/[0.04] font-semibold text-ink" : "text-ink/90",
                           )}
                         >
                           {c.title}
@@ -991,7 +1026,7 @@ export function AssistantChat() {
                         </button>
                         <button
                           onClick={() => {
-                            const wasCurrent = c.id === chatId.current;
+                            const wasCurrent = c.id === currentChatId;
                             deleteChat(user.id, c.id);
                             setSavedChats(loadChats<Message>(user.id));
                             if (wasCurrent) newChat();

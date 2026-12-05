@@ -47,7 +47,17 @@ export function useKitchenNotes() {
   return useSyncExternalStore(
     (l) => {
       noteListeners.add(l);
-      return () => noteListeners.delete(l);
+      const onStorage = (e: StorageEvent) => {
+        if (e.key === null || e.key === NOTES_KEY) {
+          notesCache = null;
+          l();
+        }
+      };
+      window.addEventListener("storage", onStorage);
+      return () => {
+        noteListeners.delete(l);
+        window.removeEventListener("storage", onStorage);
+      };
     },
     notes,
     () => EMPTY_NOTES,

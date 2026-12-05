@@ -38,7 +38,7 @@ export function PyroPresence({ mood, stream, size = 168, lang = "en" }: { mood: 
           stream={mood === "listening" ? stream ?? undefined : undefined}
           level={mood === "speaking" ? speakingLevel : undefined}
           emotion={mood === "alert" ? "negative" : mood === "speaking" ? "positive" : "calm"}
-          theme="light"
+          theme="dark"
           hoverBend
           aria-label={`Pyro: ${label[lang][mood]}`}
           className="absolute inset-0"

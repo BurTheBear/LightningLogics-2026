@@ -1,6 +1,7 @@
 """Replay one file under several threshold settings in one inference pass."""
 import argparse
 import json
+import math
 from pathlib import Path
 from time import perf_counter
 
@@ -12,8 +13,8 @@ parser.add_argument("video", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument("--sample-fps", type=float, default=8)
 args = parser.parse_args()
-if args.sample_fps <= 0:
-    parser.error("Sample frame rate must be positive")
+if not math.isfinite(args.sample_fps) or args.sample_fps <= 0:
+    parser.error("Sample frame rate must be a finite positive number")
 thresholds = (.25, .5, .8)
 gates = {threshold: EventGate(3, 10, "grill") for threshold in thresholds}
 reports = {threshold: [] for threshold in thresholds}
@@ -57,4 +58,5 @@ report = {
     "inference_p95_ms": steady[round(.95 * (len(steady) - 1))],
     "persistence_frames": 3, "clear_frames": 10, "events": reports,
 }
-args.output.write_text(json.dumps(report, indent=2) + "\n")
+args.output.parent.mkdir(parents=True, exist_ok=True)
+args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

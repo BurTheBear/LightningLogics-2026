@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Radio, Cpu, ArrowUpRight, VideoOff } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Radio, Cpu, ArrowUpRight, VideoOff, RefreshCw } from "lucide-react";
 import { useRobot, statusLabel, type RobotAlert } from "@/lib/robot";
 import { useDataMode } from "@/lib/data-mode";
-import { getSavedUnoQUrl, getDefaultUnoQUrl, subscribeUnoQUrl } from "@/lib/uno-q-live";
+import { getSavedUnoQUrl, getDefaultUnoQUrl, subscribeUnoQUrl, type UnoQLiveDetection } from "@/lib/uno-q-live";
 import { ZeroLagCamera } from "@/components/dashboard/zero-lag-camera";
 import { AnalogJoystick } from "@/components/dashboard/analog-joystick";
 import { useDemoUser } from "@/lib/demo-user";
@@ -43,8 +43,12 @@ export function RobotControl() {
   const battery = t.batteryPct != null ? `${Math.round(t.batteryPct)}% battery` : null;
   const blanket = blanketLaid ? "blanket used, reload it" : t.blanketLoaded ? "blanket loaded" : null;
   const arm = t.armAngleDeg != null ? `arm ${Math.round(t.armAngleDeg)}°` : null;
+  const standoff =
+    robot.standoffCm != null
+      ? `standoff ~${(robot.standoffCm / 30.48).toFixed(1)} ft (${Math.round(robot.standoffCm)} cm)`
+      : null;
   const confidence = t.fireActive && t.confidence != null ? `${t.confidence}% fire confidence` : null;
-  const details = [confidence, battery, blanket, arm].filter(Boolean);
+  const details = [confidence, standoff, battery, blanket, arm].filter(Boolean);
 
   return (
     <div className="mx-auto grid max-w-[1100px] gap-5 p-5 md:p-6 lg:grid-cols-[1.5fr_1fr]">
@@ -143,6 +147,20 @@ export function RobotControl() {
           online={connected && !isSample}
           locked={robot.manualStop}
           onEstop={() => void run("Pyro is stopped", robot.estop)}
+          onDrive={
+            robot.relayConnected
+              ? (throttle, steer, speedLimit) => {
+                  void robot.drive(throttle, steer, speedLimit);
+                }
+              : undefined
+          }
+          onStop={
+            robot.relayConnected
+              ? () => {
+                  void robot.stopMotors();
+                }
+              : undefined
+          }
         />
 
         {/* Fire blanket: always behind a confirm */}
@@ -290,6 +308,8 @@ function CameraPanel({
 }) {
   const robot = useRobot();
   const [now, setNow] = useState(0);
+  const [streamNonce, setStreamNonce] = useState(0);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     if (isSample) return;
     const id = window.setInterval(() => setNow(Date.now()), 2000);
@@ -300,19 +320,90 @@ function CameraPanel({
   const isRelayDataFrame = Boolean(robot.camera.src?.startsWith("data:"));
   const fpsLabel = showFeed && robot.camera.fps != null && robot.camera.fps > 0 ? ` · ${robot.camera.fps.toFixed(1)} fps` : "";
 
+  // Render HiDPI bounding boxes + calibrated distance (~X.X ft / XX cm) directly over the live feed
+  useEffect(() => {
+    const canvas = overlayCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const drawOverlay = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth || 640;
+      const h = canvas.clientHeight || 360;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      if (!showFeed) return;
+      const [srcW, srcH] = robot.frameSize ?? [1280, 720];
+      const scale = Math.min(w / srcW, h / srcH);
+      const dispW = srcW * scale;
+      const dispH = srcH * scale;
+      const offX = (w - dispW) / 2;
+      const offY = (h - dispH) / 2;
+
+      const drawBox = (det: UnoQLiveDetection, stroke: string) => {
+        const [x1, y1, x2, y2] = det.bbox_xyxy;
+        const bx = offX + x1 * scale;
+        const by = offY + y1 * scale;
+        const bw = Math.max(8, (x2 - x1) * scale);
+        const bh = Math.max(8, (y2 - y1) * scale);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, by, bw, bh);
+
+        const distCm = det.distance_cm;
+        const distLabel =
+          typeof distCm === "number" && Number.isFinite(distCm)
+            ? ` · ~${(det.distance_ft ?? distCm / 30.48).toFixed(1)} ft (${Math.round(distCm)} cm)`
+            : "";
+        const label = `${det.label.toUpperCase()} ${Math.round(det.confidence * 100)}%${distLabel}`;
+        ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const tw = ctx.measureText(label).width + 12;
+        const maxLabelX = Math.max(offX, offX + dispW - tw);
+        const labelX = Math.max(offX, Math.min(bx, maxLabelX));
+        const labelY = Math.max(offY, by - 20);
+        ctx.fillStyle = "rgba(2, 7, 10, 0.85)";
+        ctx.fillRect(labelX, labelY, tw, 18);
+        ctx.fillStyle = stroke;
+        ctx.fillText(label, labelX + 6, labelY + 13);
+      };
+
+      for (const ob of robot.obstacleDetections) {
+        drawBox(ob, ob.label === "person" ? "#F59E0B" : "#0297DE");
+      }
+      for (const fd of robot.fireDetections) {
+        drawBox(fd, fd.label === "dangerous_fire" ? "#FC734D" : fd.label === "safe_candle_or_flame" ? "#2ECC71" : "#94A3B8");
+      }
+    };
+
+    drawOverlay();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => drawOverlay());
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [showFeed, robot.fireDetections, robot.obstacleDetections, robot.frameSize]);
+
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-[#07080a]">
-      <div className="relative aspect-video">
+      <div className="relative aspect-video bg-black">
         {isSample ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src="/images/demo-detect.jpg" alt="Sample preview of PyroBot camera" className="absolute inset-0 size-full object-cover opacity-80" />
         ) : showFeed ? (
-          isRelayDataFrame ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={robot.camera.src!} alt="Live camera feed from PyroBot relay" className="absolute inset-0 size-full object-cover" />
-          ) : (
-            <ZeroLagCamera baseUrl={unoqBaseUrl} objectFit="cover" />
-          )
+          <>
+            {isRelayDataFrame ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={robot.camera.src!} alt="Live camera feed from PyroBot relay" className="absolute inset-0 size-full object-contain" />
+            ) : (
+              <ZeroLagCamera baseUrl={unoqBaseUrl} streamNonce={streamNonce} objectFit="contain" />
+            )}
+            <canvas ref={overlayCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+          </>
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2.5 px-6 text-center text-white/80">
             <VideoOff className="size-8 text-white/50" />
@@ -321,7 +412,7 @@ function CameraPanel({
             </p>
             <p className="max-w-sm text-[13px] text-white/60">
               {robot.roverConnected
-                ? "The Arduino UNO Q is connected. The live MJPEG stream will appear as soon as frames arrive."
+                ? "The Arduino UNO Q is connected. The live stream will appear as soon as frames arrive."
                 : "Arduino UNO Q is offline. Connect real hardware in UNO Q AI Studio to view the live stream."}
             </p>
             {!robot.roverConnected && (
@@ -347,7 +438,24 @@ function CameraPanel({
           </span>
           {!isSample && robot.manualStop && <span className="rounded-full bg-estop px-2.5 py-1 text-[12px] font-semibold text-white">STOPPED</span>}
           {!isSample && robot.telemetry.fireActive && <span className="rounded-full bg-ember px-2.5 py-1 text-[12px] font-semibold text-on-ink">Fire</span>}
+          {!isSample && robot.standoffCm != null && (
+            <span className="rounded-full bg-black/65 px-2.5 py-1 font-mono text-[11.5px] font-semibold text-white backdrop-blur">
+              ~{(robot.standoffCm / 30.48).toFixed(1)} ft ({Math.round(robot.standoffCm)} cm)
+            </span>
+          )}
         </div>
+        {showFeed && !isRelayDataFrame && (
+          <div className="absolute bottom-3 right-3">
+            <button
+              type="button"
+              onClick={() => setStreamNonce((n) => n + 1)}
+              aria-label="Refresh live camera stream"
+              className="press inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 text-[12px] font-medium text-white backdrop-blur hover:bg-black/85"
+            >
+              <RefreshCw className="size-3.5" /> Refresh stream
+            </button>
+          </div>
+        )}
         {isSample && (
           <div className="absolute bottom-3 right-3">
             <button

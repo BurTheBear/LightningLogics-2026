@@ -3624,6 +3624,9 @@ export function createHardwareBridge(options: HardwareBridgeOptions = {}): Hardw
     state.estopLatched = false;
     estopReason = null;
     emitState();
+    if (state.connected) {
+      void sendCommand({ type: "command", cmd: "clear_estop" }).catch(() => false);
+    }
   };
 
   const ingestDigitalTwinPacket = (

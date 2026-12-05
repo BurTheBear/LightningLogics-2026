@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import re
 from collections import Counter
 from pathlib import Path
@@ -63,14 +64,18 @@ def dataset_config(root, output, class_order, pilot=False):
             label = image.parent.parent / "labels" / image.with_suffix(".txt").name
             if not label.is_file():
                 raise ValueError(f"Missing annotation: {label}")
-            rows = label.read_text().splitlines()
+            rows = label.read_text(encoding="utf-8").splitlines()
             annotations = Counter()
             for row in filter(str.strip, rows):
-                class_id, *coordinates = row.split()
-                category = int(class_id)
-                values = [float(value) for value in coordinates]
+                try:
+                    class_id, *coordinates = row.split()
+                    category = int(class_id)
+                    values = [float(value) for value in coordinates]
+                except ValueError:
+                    invalid_images.append(str(image))
+                    break
                 if category not in (0, 1) or len(values) != 4 or not all(
-                    0 <= value <= 1 for value in values
+                    math.isfinite(value) and 0 <= value <= 1 for value in values
                 ) or min(values[2:]) <= 0:
                     invalid_images.append(str(image))
                     break
@@ -86,13 +91,23 @@ def dataset_config(root, output, class_order, pilot=False):
         if not kept or not all(counts[label] for label in classes):
             raise ValueError(f"{name} must contain images and annotations for both classes")
         split_file = output / f"{name}.txt"
-        split_file.write_text("\n".join(kept) + "\n")
+        split_file.write_text("\n".join(kept) + "\n", encoding="utf-8")
         config[name] = split_file.name
         audit[name] = {"images": len(kept), **counts, "invalid_images": invalid_images}
 
-    (output / "dataset-audit.json").write_text(json.dumps(audit, indent=2) + "\n")
-    (output / "data.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    (output / "dataset-audit.json").write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
+    (output / "data.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     print(json.dumps(audit, indent=2))
+
+
+def _is_cuda_device(device: str) -> bool:
+    dev = str(device).strip().lower()
+    if not dev or dev in ("cpu", "mps"):
+        return False
+    if dev.startswith("cuda"):
+        return True
+    parts = [p.strip() for p in dev.split(",") if p.strip()]
+    return bool(parts) and all(p.isdecimal() for p in parts)
 
 
 def main():
@@ -148,7 +163,7 @@ def main():
             data=str(args.data.resolve()), project=str(run.parent), name=run.name,
             epochs=args.epochs, imgsz=args.imgsz, batch=args.batch, workers=args.workers,
             device=args.device, seed=26, patience=12, save_period=5, plots=True,
-            amp=args.device.isdecimal(), fliplr=0.5, flipud=0.0, mosaic=0.5,
+            amp=_is_cuda_device(args.device), fliplr=0.5, flipud=0.0, mosaic=0.5,
         )
     elif args.task == "evaluate":
         metrics = model.val(
@@ -164,7 +179,8 @@ def main():
             "per_class": metrics.summary(),
             "milliseconds_per_image": metrics.speed,
         }
-        args.report.write_text(json.dumps(report, indent=2, default=float) + "\n")
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(report, indent=2, default=float) + "\n", encoding="utf-8")
     else:
         model.export(
             format="onnx", imgsz=args.imgsz, batch=1, dynamic=False,

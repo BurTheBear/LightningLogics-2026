@@ -126,7 +126,7 @@ function Segmented({ defaultValue, label }: { defaultValue: (typeof levels)[numb
 function SupervisorSettings() {
   return (
     <>
-      <Section title="Safety" desc="Above 80% fire confidence, Pyro lays the fire blanket on its own.">
+      <Section title="Safety" desc="Above 50% fire confidence, Pyro approaches to 1.0 ft (30.5 cm) and lays the fire blanket on its own.">
         <Row label="Pyro lays the blanket on its own" hint="Anyone can hit Stop Pyro or the red E-stop to halt the arm.">
           <Toggle defaultOn locked label="Pyro lays the blanket on its own" />
         </Row>
@@ -147,7 +147,7 @@ function SupervisorSettings() {
 function GuestSettings() {
   return (
     <Section title="Safety (view-only)" desc="Kitchen-wide settings require the Supervisor role.">
-      <Row label="Pyro lays the blanket on its own" hint="Above 80% fire confidence. Anyone can hit Stop Pyro or the red E-stop.">
+      <Row label="Pyro lays the blanket on its own" hint="Above 50% fire confidence at 1.0 ft (30.5 cm). Anyone can hit Stop Pyro or the red E-stop.">
         <Toggle defaultOn locked label="Pyro lays the blanket on its own" />
       </Row>
       {zones.map((z) => (

@@ -4,8 +4,8 @@
 // cards: for each question Pyro picks the few that match (see pickDocs), so
 // it can know far more than fits in the small model's memory at once.
 //
-// Team decision (Nov 29): Pyro deploys the blanket automatically above 80%
-// fire confidence; the hardware and app E-stops always override it.
+// Team decision (Nov 29): Pyro deploys the blanket automatically above 50%
+// fire confidence at 1.0 ft (30.5 cm); the hardware and app E-stops always override it.
 // Update these cards when the project changes. No imports: Node tests load it.
 
 export type PyroDoc = { id: string; title: string; keywords: string[]; text: string };
@@ -32,8 +32,8 @@ export const PYRO_DOCS: PyroDoc[] = [
   {
     id: "how",
     title: "How it handles a fire",
-    keywords: ["how", "work", "works", "fire", "sees", "detect", "happens", "steps", "automatic", "auto", "confidence", "80", "deploy", "own", "asking", "confirm", "como", "funciona", "fuego", "detecta", "automatico", "solo", "confirmar"],
-    text: "When Pyro's camera sees flames, the AI on its Arduino UNO Q checks them locally in about 18 milliseconds, with no cloud. If it is more than 80% sure it's a fire, Pyro deploys automatically: one servo swings its straight arm down 180 degrees and lays the pre-spread fire blanket over the pan. At the same time the crew gets a live alert in the app. The red E-stop button on the robot, or the E-stop in the app, stops it instantly at any time. Every fire is logged.",
+    keywords: ["how", "work", "works", "fire", "sees", "detect", "happens", "steps", "automatic", "auto", "confidence", "50", "80", "deploy", "own", "asking", "confirm", "como", "funciona", "fuego", "detecta", "automatico", "solo", "confirmar"],
+    text: "When Pyro's camera sees flames, the AI on its Arduino UNO Q checks them locally in about 18 milliseconds, with no cloud. If it is more than 50% sure it's a fire, Pyro approaches to 1.0 ft (30.5 cm) and deploys automatically: one servo swings its straight arm down 180 degrees and lays the pre-spread fire blanket over the pan. At the same time the crew gets a live alert in the app. The red E-stop button on the robot, or the E-stop in the app, stops it instantly at any time. Every fire is logged.",
   },
   {
     id: "blanket",

@@ -172,7 +172,7 @@ extension PyroStore.FirePhase {
     var detail: String {
         switch self {
         case .none: ""
-        case .spotted: "Pyro lays the blanket on its own when it's over 80% sure."
+        case .spotted: "Pyro lays the blanket on its own when it's over 50% sure."
         case .laying: "The arm is swinging over the fire. Tap Stop Pyro to halt it."
         case .blanketDown: "Check the pan. Is the fire out?"
         }

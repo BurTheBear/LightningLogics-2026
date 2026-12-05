@@ -94,7 +94,7 @@
           </div>
 
           <div class="video-wrap" data-hud-mode="optical">
-            <img id="live-stream" src="/api/stream.mjpg" alt="Live PyroBot Webcam Stream" />
+            <img id="live-stream" alt="Live PyroBot Webcam Stream" />
             <canvas id="vision-hud-canvas"></canvas>
             <div id="vision-status-overlay">Connect USB webcam to Arduino UNO Q (or run bench USB bridge)…</div>
           </div>
@@ -121,7 +121,7 @@
             <div id="nav-arrow" class="move-arrow">•</div>
             <div>
               <div id="nav-text" class="move-text">Connecting to webcam and local AI model…</div>
-              <div id="nav-sub" class="move-sub">Target standoff: 32 cm · Single-servo 180° fire blanket</div>
+              <div id="nav-sub" class="move-sub">Target standoff: 1.0 ft (30.5 cm) · Single-servo 180° fire blanket</div>
             </div>
           </div>
 
@@ -153,7 +153,7 @@
             </label>
             <label class="toggle">
               <input type="checkbox" id="chk-autodeploy" checked />
-              <span>Auto-deploy blanket (&ge;80%)</span>
+              <span>Auto-deploy blanket (&ge;50%)</span>
             </label>
           </div>
 
@@ -187,7 +187,7 @@
         <article class="card radar-card">
           <div class="card-head">
             <h2>Spatial Kitchen Radar &amp; Path</h2>
-            <span class="badge">65° FOV · 32 cm TARGET</span>
+            <span class="badge">70.4° FOV · 1.0 FT / 30.5 CM TARGET</span>
           </div>
 
           <div id="three-radar-stage" class="stage-3d"></div>
@@ -249,16 +249,16 @@
 
           <div class="slider-grid">
             <div class="field">
-              <label for="rng-conf">Detection Confidence Threshold: <strong id="val-conf">35%</strong></label>
-              <input type="range" id="rng-conf" min="15" max="90" value="35" />
+              <label for="rng-conf">Detection Confidence Threshold: <strong id="val-conf">50%</strong></label>
+              <input type="range" id="rng-conf" min="15" max="90" value="50" />
             </div>
             <div class="field">
-              <label for="rng-deploy">Auto-Deploy Threshold: <strong id="val-deploy">80%</strong></label>
-              <input type="range" id="rng-deploy" min="50" max="95" value="80" />
+              <label for="rng-deploy">Auto-Deploy Threshold: <strong id="val-deploy">50%</strong></label>
+              <input type="range" id="rng-deploy" min="40" max="95" value="50" />
             </div>
           </div>
 
-          <div id="dropzone-model" class="upload-box dropzone">
+          <div id="dropzone-model" class="upload-box dropzone" tabindex="0">
             <label class="label" for="file-model">Drag &amp; drop an .onnx AI model (fire or obstacle) to load onto Arduino UNO Q</label>
             <div class="upload-row">
               <input type="file" id="file-model" accept=".onnx" />

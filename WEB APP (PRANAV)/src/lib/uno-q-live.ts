@@ -125,8 +125,11 @@ export type UnoQCommandResult = {
 };
 
 export const PUBLIC_UNOQ_TUNNEL_URL = "https://irrigation-cingular-bedrooms-alot.trycloudflare.com";
+export const UNOQ_DEFAULT_TUNNEL_KEY = "pyro.unoq.default_tunnel";
 export const LAN_UNOQ_URL = "http://192.168.68.82:7000";
 export const UNOQ_URL_CHANGE_EVENT = "pyro-unoq-url-change";
+
+let defaultTunnelSynced = false;
 
 export function subscribeUnoQUrl(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
@@ -153,6 +156,10 @@ export function saveUnoQUrl(url: string): string {
   try {
     const prev = window.localStorage.getItem(UNOQ_STORAGE_KEY);
     window.localStorage.setItem(UNOQ_STORAGE_KEY, clean);
+    // Record the built-in default separately so explicit user-entered tunnel URLs are never overwritten
+    if (!window.localStorage.getItem(UNOQ_DEFAULT_TUNNEL_KEY) || clean === PUBLIC_UNOQ_TUNNEL_URL) {
+      window.localStorage.setItem(UNOQ_DEFAULT_TUNNEL_KEY, PUBLIC_UNOQ_TUNNEL_URL);
+    }
     if (prev !== clean) {
       window.dispatchEvent(new Event(UNOQ_URL_CHANGE_EVENT));
     }
@@ -162,24 +169,24 @@ export function saveUnoQUrl(url: string): string {
   return clean;
 }
 
+/**
+ * Pure read for useSyncExternalStore — NEVER mutates localStorage or dispatches events.
+ * Always honors explicit ?unoq=... params and user-saved URLs.
+ */
 export function getSavedUnoQUrl(): string {
+  if (typeof window === "undefined") return getDefaultUnoQUrl();
   try {
-    // One-tap setup via ?unoq=https://... query parameter
+    // One-tap setup via ?unoq=https://... query parameter (pure read)
     const params = new URLSearchParams(window.location.search);
     const qp = params.get("unoq");
     if (qp && qp.trim()) {
-      return saveUnoQUrl(qp);
+      return qp.trim().replace(/\/+$/, "");
     }
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY);
     if (saved && saved.trim()) {
       const clean = saved.trim().replace(/\/+$/, "");
-      // Automatically discard stale ephemeral tunnel URLs cached in localStorage so browsers connect immediately!
-      const isEphemeralTunnel = /\.(trycloudflare\.com|serveousercontent\.com|lhr\.life|pinggy-free\.link|pinggy\.net)/i.test(clean);
-      if (isEphemeralTunnel && clean !== PUBLIC_UNOQ_TUNNEL_URL) {
-        return saveUnoQUrl(PUBLIC_UNOQ_TUNNEL_URL);
-      }
-      // Avoid stale http://127.0.0.1 or plain LAN http:// when loaded from an HTTPS website
-      const isHttpsPage = typeof window !== "undefined" && window.location.protocol === "https:";
+      // Avoid stale plain LAN http:// when loaded from an HTTPS website (read-only fallback)
+      const isHttpsPage = window.location.protocol === "https:";
       if (isHttpsPage && clean.startsWith("http://") && !clean.includes("127.0.0.1") && !clean.includes("localhost")) {
         return PUBLIC_UNOQ_TUNNEL_URL;
       }
@@ -189,6 +196,35 @@ export function getSavedUnoQUrl(): string {
     // ignore storage errors
   }
   return getDefaultUnoQUrl();
+}
+
+/**
+ * Client-side one-time sync: persists explicit ?unoq=... query params and upgrades a previously
+ * auto-saved built-in tunnel URL if PUBLIC_UNOQ_TUNNEL_URL changed, while preserving any explicit user URL.
+ */
+export function syncUnoQDefaultTunnelOnce(): void {
+  if (typeof window === "undefined" || defaultTunnelSynced) return;
+  defaultTunnelSynced = true;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qp = params.get("unoq");
+    if (qp && qp.trim()) {
+      saveUnoQUrl(qp);
+      return;
+    }
+    const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY)?.trim().replace(/\/+$/, "") || "";
+    const lastBuiltIn = window.localStorage.getItem(UNOQ_DEFAULT_TUNNEL_KEY)?.trim().replace(/\/+$/, "") || "";
+    if (saved && lastBuiltIn && lastBuiltIn !== PUBLIC_UNOQ_TUNNEL_URL && saved === lastBuiltIn) {
+      window.localStorage.setItem(UNOQ_DEFAULT_TUNNEL_KEY, PUBLIC_UNOQ_TUNNEL_URL);
+      saveUnoQUrl(PUBLIC_UNOQ_TUNNEL_URL);
+      return;
+    }
+    if (!lastBuiltIn) {
+      window.localStorage.setItem(UNOQ_DEFAULT_TUNNEL_KEY, PUBLIC_UNOQ_TUNNEL_URL);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function isValidSnapshot(data: unknown): data is UnoQLiveSnapshot {
@@ -221,13 +257,14 @@ async function discoverUnoQWithSnapshot(
   timeoutMs = 3500,
 ): Promise<{ url: string; snapshot: UnoQLiveSnapshot } | null> {
   if (typeof window === "undefined") return null;
+  syncUnoQDefaultTunnelOnce();
   const isHttpsPage = window.location.protocol === "https:";
   const saved = getSavedUnoQUrl();
   const envUrl = DEFAULT_UNOQ_URL.replace(/\/+$/, "");
-  // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race LAN + tunnel + USB.
+  // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race saved + LAN + tunnel + USB.
   const rawList = isHttpsPage
-    ? [PUBLIC_UNOQ_TUNNEL_URL, saved, envUrl, "http://127.0.0.1:7000"]
-    : [LAN_UNOQ_URL, "http://q.local:7000", PUBLIC_UNOQ_TUNNEL_URL, saved, envUrl, "http://127.0.0.1:7000"];
+    ? [saved, PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"]
+    : [saved, LAN_UNOQ_URL, "http://q.local:7000", PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"];
 
   const candidates = Array.from(
     new Set(
@@ -260,6 +297,7 @@ export async function discoverUnoQUrl(timeoutMs = 3500): Promise<string | null> 
 
 export async function fetchUnoQSnapshot(timeoutMs = 3500): Promise<UnoQLiveSnapshot | null> {
   if (typeof window === "undefined") return null;
+  syncUnoQDefaultTunnelOnce();
   const primary = await probeUnoQEndpoint(getSavedUnoQUrl(), timeoutMs);
   if (primary) return primary;
   const discovered = await discoverUnoQWithSnapshot(timeoutMs);
@@ -556,9 +594,9 @@ export function buildLiveFireReply(
     ? `v5 Scene Verifier: ${ver.scene_class} · level ${ver.fire_level} · fire ${Math.round(ver.fire_present_prob * 100)}% · danger ${Math.round(ver.is_dangerous_prob * 100)}% (${ver.inference_ms} ms)`
     : null;
   const navBullet: { icon: "ok" | "warn"; text: string } = {
-    icon: nav.is_dangerous_fire || !nav.person_clear || safety.manual_stop ? "warn" : "ok",
+    icon: nav.is_dangerous_fire || safety.manual_stop ? "warn" : "ok",
     text: `Navigation: ${nav.arrow ? `${nav.arrow} ` : ""}${nav.action} · Motors L:${nav.motor_left_pct}% / R:${nav.motor_right_pct}%${
-      nav.standoff_cm != null ? ` · Standoff ~${Math.round(nav.standoff_cm)} cm (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°)` : ""
+      nav.standoff_cm != null ? ` · Standoff ~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm, ${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°)` : ""
     }`,
   };
   const baseStatus: { icon: "ok" | "warn"; text: string }[] = [
@@ -571,8 +609,8 @@ export function buildLiveFireReply(
       text: `Fire detections: ${fireSummary}`,
     },
     {
-      icon: !nav.person_clear || nav.obstacle_blocking ? "warn" : "ok",
-      text: `Humans / obstacles: ${obstacleSummary}${!nav.person_clear ? " — HOLD (<55 cm safety zone)" : ""}`,
+      icon: nav.obstacle_blocking ? "warn" : "ok",
+      text: `Humans / obstacles: ${obstacleSummary}${!nav.person_clear ? " — person logged for awareness (PyroBot continues moving)" : ""}`,
     },
     {
       icon: models.activeCount > 0 ? "ok" : "warn",
@@ -640,7 +678,10 @@ export function buildLiveFireReply(
 
   if (nav.is_dangerous_fire) {
     const pct = Math.round(nav.confidence * 100);
-    const dist = nav.standoff_cm != null ? `~${Math.round(nav.standoff_cm)} cm` : "unknown distance";
+    const dist =
+      nav.standoff_cm != null
+        ? `~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm)`
+        : "unknown distance";
     return {
       heading: lang === "es" ? "🔥 Fuego detectado en vivo (Arduino UNO Q)" : "🔥 Live Fire Detected (Arduino UNO Q)",
       paragraphs: [
@@ -679,11 +720,11 @@ export function buildLiveFireReply(
 
   if (!nav.person_clear) {
     return {
-      heading: lang === "es" ? "✋ Persona cerca · PyroBot en espera (UNO Q)" : "✋ Person Nearby · Safety Hold (Arduino UNO Q)",
+      heading: lang === "es" ? "👀 Persona detectada · Monitoreando (UNO Q)" : "👀 Person Logged · Active Monitoring (Arduino UNO Q)",
       paragraphs: [
         lang === "es"
-          ? `No hay fuego peligroso, pero el detector de obstáculos/personas vio a alguien demasiado cerca. ${nav.direction_text}`
-          : `No dangerous fire, and Atharv's Obstacle/Human Detector spotted a person inside the 55 cm safety zone. ${nav.direction_text}`,
+          ? `No hay fuego peligroso. El detector de obstáculos/personas registró a una persona cerca solo para visibilidad — PyroBot continúa moviéndose y atendiendo incendios sin detenerse por personas. ${nav.direction_text}`
+          : `No dangerous fire. Atharv's Obstacle/Human Detector logged a person nearby for awareness — PyroBot continues moving and pursuing fires without halting for people. ${nav.direction_text}`,
       ],
       status: baseStatus,
       snapshotUrl,
@@ -832,9 +873,9 @@ export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
           `- Atharv v5 scene verifier output: class=${snap.scene_verifier.scene_class}, fire_level=${snap.scene_verifier.fire_level}, fire_present=${Math.round(snap.scene_verifier.fire_present_prob * 100)}%, danger=${Math.round(snap.scene_verifier.is_dangerous_prob * 100)}% (${snap.scene_verifier.inference_ms} ms)`,
         ]
       : []),
-    `- Humans/obstacles detected: ${obstacles} (person clear: ${nav.person_clear ? "yes" : "NO — holding for safety"}, obstacle blocking: ${nav.obstacle_blocking ? "yes" : "no"})`,
+    `- Humans/obstacles detected: ${obstacles} (person nearby: ${nav.person_clear ? "no" : "yes — logged for awareness; PyroBot continues moving/pursuing fire without halting for people"}, obstacle blocking: ${nav.obstacle_blocking ? "yes" : "no"})`,
     `- Robot movement guidance: ${nav.action} — ${nav.direction_text}`,
-    `- Drive motors: left ${nav.motor_left_pct}%, right ${nav.motor_right_pct}% | bearing ${nav.bearing_deg} deg | standoff ${nav.standoff_cm != null ? `${Math.round(nav.standoff_cm)} cm` : "n/a"} (target ${nav.target_standoff_cm} cm)`,
+    `- Drive motors: left ${nav.motor_left_pct}%, right ${nav.motor_right_pct}% | bearing ${nav.bearing_deg} deg | standoff ${nav.standoff_cm != null ? `~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm)` : "n/a"} (target 1.0 ft / ${nav.target_standoff_cm ?? 30.5} cm)`,
     `- Safety: E-STOP ${safety.manual_stop ? "ACTIVE (locked)" : "clear"} | 180-deg blanket arm ${safety.arm_angle_deg} deg (${safety.blanket_loaded ? "loaded" : "deployed"})`,
     "- Recent hardware events from Arduino UNO Q:",
     ...recentLogs,

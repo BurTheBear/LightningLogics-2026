@@ -43,10 +43,10 @@ export const QUIZ: QuizQuestion[] = [
     why: { en: "If it's bigger than one pan, spreading, or in the hood, get out and call 911. Pyro is only for small pan fires.", es: "Si es más grande que una sartén, se extiende o llega a la campana, salgan y llamen al 911. Pyro es solo para fuegos pequeños." },
   },
   {
-    q: { en: "What does PyroBot do when it's more than 80% sure it sees a fire?", es: "¿Qué hace PyroBot cuando está más de 80% seguro de ver fuego?" },
+    q: { en: "What does PyroBot do when it's more than 50% sure it sees a fire?", es: "¿Qué hace PyroBot cuando está más de 50% seguro de ver fuego?" },
     options: { en: ["Sprays water", "Lays its fire blanket over the pan", "Only beeps"], es: ["Rocía agua", "Pone su manta sobre la sartén", "Solo pita"] },
     answer: 1,
-    why: { en: "Above 80% it automatically swings its arm and lays the 14×14 in blanket over the pan, and alerts the crew.", es: "Arriba de 80% mueve su brazo y pone la manta de 14×14 in sobre la sartén, y avisa al equipo." },
+    why: { en: "Above 50% it approaches to 1.0 ft (30.5 cm), automatically swings its arm to lay the 14×14 in blanket over the pan, and alerts the crew.", es: "Arriba de 50% se acerca a 1.0 ft (30.5 cm), mueve su brazo automáticamente para poner la manta de 14×14 in sobre la sartén y avisa al equipo." },
   },
   {
     q: { en: "How do you stop PyroBot instantly?", es: "¿Cómo detienes a PyroBot al instante?" },

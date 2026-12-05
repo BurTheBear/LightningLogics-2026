@@ -247,8 +247,8 @@ export default function OverviewPage() {
           ? { tone: "alert", text: `Dangerous fire · ${Math.round(nav.confidence * 100)}%` }
           : safety?.deploying
             ? { tone: "warn", text: "Deploying fire blanket" }
-            : nav && (!nav.person_clear || nav.obstacle_blocking)
-              ? { tone: "warn", text: `${nav.action} · Path watch` }
+            : nav && nav.obstacle_blocking
+              ? { tone: "warn", text: `${nav.action} · Obstacle watch` }
               : { tone: "ok", text: `Arduino UNO Q Online · ${nav?.action ?? "Idle"}` };
 
   const liveActivityItems: ActivityItem[] = liveIncidents.map((inc, idx): ActivityItem => ({
@@ -404,7 +404,7 @@ export default function OverviewPage() {
                       tone={
                         safety?.manual_stop || nav?.is_dangerous_fire
                           ? "alert"
-                          : nav?.ready_to_deploy || !nav?.person_clear || nav?.obstacle_blocking
+                          : nav?.ready_to_deploy || nav?.obstacle_blocking
                             ? "warn"
                             : "ok"
                       }
@@ -430,15 +430,17 @@ export default function OverviewPage() {
                       </p>
                     </div>
                     <div className="rounded-lg border border-line bg-surface px-3 py-2">
-                      <p className="text-ink-3">Standoff</p>
+                      <p className="text-ink-3">Standoff (1.0 ft target)</p>
                       <p className="tabular mt-0.5 font-medium text-ink">
-                        {nav?.standoff_cm != null ? `${Math.round(nav.standoff_cm)} cm` : "—"}
+                        {nav?.standoff_cm != null
+                          ? `~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm)`
+                          : "—"}
                       </p>
                     </div>
                     <div className="rounded-lg border border-line bg-surface px-3 py-2">
-                      <p className="text-ink-3">Deploy gate</p>
+                      <p className="text-ink-3">Deploy gate (&ge;50%)</p>
                       <p className="mt-0.5 font-medium text-ink">
-                        {nav?.ready_to_deploy ? "Ready" : nav?.person_clear ? "Standby" : "Human in path"}
+                        {nav?.ready_to_deploy ? "Ready (1.0 ft)" : nav?.obstacle_blocking ? "Obstacle ahead" : "Standby"}
                       </p>
                     </div>
                   </div>
@@ -471,9 +473,9 @@ export default function OverviewPage() {
                     />
                     <DetectionCard
                       icon={Users}
-                      title="Humans"
+                      title="Humans (awareness)"
                       detections={humansOnly}
-                      emptyText={nav?.person_clear ? "Clear — no humans in path" : "No human bounding boxes"}
+                      emptyText="No humans in frame"
                       alertTone="warn"
                     />
                     <DetectionCard

@@ -75,8 +75,8 @@ struct SettingsView: View {
                         Text(store.role == .supervisor
                              ? "Supervisors can start Pyro again after a stop."
                              : store.role == .guest
-                                ? "Guests can inspect status and stop Pyro in an emergency."
-                                : "Chefs can drive Pyro and stop it. A supervisor starts it again.")
+                                ? "Guests can inspect status, drive, and stop Pyro in an emergency."
+                                : "Chefs can drive Pyro, manage the blanket, and stop it. A supervisor starts it again.")
                             .font(.footnote)
                             .foregroundStyle(Color.ink3)
                     }
@@ -198,8 +198,10 @@ struct PairingView: View {
                 }
             }
             .onAppear {
-                host = store.pairing?.host ?? ""
-                code = store.pairing?.code ?? ""
+                if host.isEmpty && code.isEmpty {
+                    host = store.pairing?.host ?? ""
+                    code = store.pairing?.code ?? ""
+                }
             }
         }
         .presentationBackground(Color.night)

@@ -13,7 +13,13 @@
  * estop / command_ack / confirm_token.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { fetchUnoQSnapshot, getSavedUnoQUrl, postUnoQCommand } from "@/lib/uno-q-live";
+import {
+  fetchUnoQSnapshot,
+  getSavedUnoQUrl,
+  postUnoQCommand,
+  type UnoQLiveDetection,
+  type UnoQLiveSnapshot,
+} from "@/lib/uno-q-live";
 
 export type RobotMode = "demo" | "live";
 export type LinkState = "idle" | "connecting" | "connected" | "error";
@@ -43,6 +49,10 @@ export type RobotState = {
   manualStopReason: string | null;
   telemetry: Telemetry;
   camera: { src: string | null; fps: number | null; at: number | null };
+  fireDetections: UnoQLiveDetection[];
+  obstacleDetections: UnoQLiveDetection[];
+  frameSize: [number, number] | null;
+  standoffCm: number | null;
   alerts: RobotAlert[];
   serverUrl: string;
   pairingCode: string;
@@ -55,6 +65,7 @@ type RobotApi = RobotState & {
   disconnect: () => void;
   estop: () => Promise<Result>;
   clearEstop: () => Promise<Result>;
+  drive: (throttle: number, steer: number, speedLimit?: number) => Promise<Result>;
   stopMotors: () => Promise<Result>;
   setLedBar: (on: boolean) => Promise<Result>;
   deployBlanket: () => Promise<Result>;
@@ -89,6 +100,10 @@ const initial: RobotState = {
   manualStopReason: null,
   telemetry: offlineTelemetry,
   camera: { src: null, fps: null, at: null },
+  fireDetections: [],
+  obstacleDetections: [],
+  frameSize: null,
+  standoffCm: null,
   alerts: [],
   serverUrl: DEFAULT_URL,
   pairingCode: "",
@@ -165,6 +180,8 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             : nav.is_dangerous_fire
               ? "fire_detected"
               : nav.action.toLowerCase();
+        const explicitLedBar = (safety as { led_bar_on?: unknown }).led_bar_on;
+        const unoqAlerts = mapUnoQEventLog(snap.event_log);
         patch((s) => ({
           mode: "live",
           link: "connected",
@@ -182,9 +199,14 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             deploying: safety.deploying,
             deployProgress: safety.deploying ? Math.round((safety.arm_angle_deg / 180) * 100) : safety.blanket_loaded ? 0 : 100,
             batteryPct: snap.battery?.measured && snap.battery.percent != null ? snap.battery.percent : null,
-            ledBarOn: safety.stm32_bridge_connected,
+            ledBarOn: typeof explicitLedBar === "boolean" ? explicitLedBar : null,
             armAngleDeg: safety.arm_angle_deg,
           },
+          fireDetections: snap.fire_detections ?? [],
+          obstacleDetections: snap.obstacle_detections ?? [],
+          frameSize: snap.frame_size ?? null,
+          standoffCm: nav.standoff_cm ?? null,
+          alerts: mergeUnoQAlerts(s.alerts, unoqAlerts),
           camera:
             snap.frame_count > 0
               ? { src: s.camera.src === streamUrl ? s.camera.src : streamUrl, fps: snap.fps, at: Date.now() }
@@ -193,7 +215,16 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       } else {
         unoqOnline.current = false;
         setState((s) => {
-          if (!s.roverConnected && !s.relayConnected && s.link === "idle" && s.telemetry.status === "disconnected" && !s.manualStop) {
+          if (
+            !s.roverConnected &&
+            !s.relayConnected &&
+            s.link === "idle" &&
+            s.telemetry.status === "disconnected" &&
+            !s.manualStop &&
+            s.fireDetections.length === 0 &&
+            s.obstacleDetections.length === 0 &&
+            s.standoffCm === null
+          ) {
             return s;
           }
           return {
@@ -207,6 +238,10 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             manualStop: false,
             manualStopReason: null,
             telemetry: offlineTelemetry,
+            fireDetections: [],
+            obstacleDetections: [],
+            frameSize: null,
+            standoffCm: null,
             camera: { src: null, fps: null, at: null },
           };
         });
@@ -278,6 +313,10 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
                   ? null
                   : "Lost the connection to the robot server.",
           telemetry: offlineTelemetry,
+          fireDetections: [],
+          obstacleDetections: [],
+          frameSize: null,
+          standoffCm: null,
           manualStop: false,
           roverConnected: false,
           camera: { src: null, fps: null, at: null },
@@ -338,7 +377,20 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     ws.current = null;
     flushPending("Disconnected from the robot server.");
     s?.close(1000);
-    patch({ mode: "live", link: "idle", relayConnected: false, error: null, roverConnected: false, telemetry: offlineTelemetry, manualStop: false, camera: { src: null, fps: null, at: null } });
+    patch({
+      mode: "live",
+      link: "idle",
+      relayConnected: false,
+      error: null,
+      roverConnected: false,
+      telemetry: offlineTelemetry,
+      fireDetections: [],
+      obstacleDetections: [],
+      frameSize: null,
+      standoffCm: null,
+      manualStop: false,
+      camera: { src: null, fps: null, at: null },
+    });
   }, [flushPending, patch]);
 
   useEffect(
@@ -405,6 +457,34 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
     return { ok: false, error: "Arduino UNO Q is offline." };
   }, [command, patch, pushAlert]);
 
+  const drive = useCallback(async (throttle: number, steer: number, speedLimit = 0.5): Promise<Result> => {
+    const sock = ws.current;
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(
+        JSON.stringify({
+          type: "command",
+          cmd: "drive",
+          throttle,
+          steer,
+          speedLimit,
+          speed_limit: speedLimit,
+          duration_ms: 300,
+        }),
+      );
+      return { ok: true };
+    }
+    if (unoqOnline.current) {
+      const res = await postUnoQCommand("/api/drive", {
+        throttle,
+        steer,
+        speed_limit: speedLimit,
+        duration_ms: 300,
+      });
+      return res.ok ? { ok: true } : { ok: false, error: res.error || "Could not send drive command to Arduino UNO Q." };
+    }
+    return { ok: false, error: "Arduino UNO Q is offline." };
+  }, []);
+
   const stopMotors = useCallback(async (): Promise<Result> => {
     if (ws.current?.readyState === WebSocket.OPEN) return command("stop");
     if (unoqOnline.current) {
@@ -464,8 +544,8 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const api = useMemo<RobotApi>(
-    () => ({ ...state, connect, disconnect, estop, clearEstop, stopMotors, setLedBar, deployBlanket, reloadBlanket, startSimulator, discoverPairingCode }),
-    [state, connect, disconnect, estop, clearEstop, stopMotors, setLedBar, deployBlanket, reloadBlanket, startSimulator, discoverPairingCode],
+    () => ({ ...state, connect, disconnect, estop, clearEstop, drive, stopMotors, setLedBar, deployBlanket, reloadBlanket, startSimulator, discoverPairingCode }),
+    [state, connect, disconnect, estop, clearEstop, drive, stopMotors, setLedBar, deployBlanket, reloadBlanket, startSimulator, discoverPairingCode],
   );
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
@@ -481,6 +561,57 @@ function pick(t: Partial<Telemetry>): Partial<Telemetry> {
   const out: Partial<Telemetry> = {};
   for (const k of ["status", "fireActive", "confidence", "blanketLoaded", "deploying", "deployProgress", "batteryPct", "ledBarOn", "armAngleDeg"] as const) {
     if (t[k] !== undefined) (out as Record<string, unknown>)[k] = t[k];
+  }
+  // Normalize deployProgress from either 0..1 fraction or 0..100 percentage
+  if (typeof out.deployProgress === "number" && Number.isFinite(out.deployProgress)) {
+    const v = out.deployProgress;
+    out.deployProgress = v <= 1 && v > 0 ? Math.round(v * 100) : Math.round(v);
+  }
+  return out;
+}
+
+function mapUnoQEventLog(log: UnoQLiveSnapshot["event_log"]): RobotAlert[] {
+  if (!Array.isArray(log) || log.length === 0) return [];
+  const seen = new Map<string, number>();
+  return log
+    .map((ev) => {
+      const lvl = (ev.level || "").toLowerCase();
+      const msg = ev.message || "UNO Q event";
+      const ts = ev.timestamp || new Date().toISOString();
+      const level: RobotAlert["level"] = /e-?stop|manual stop/i.test(msg)
+        ? "estop"
+        : /blanket|deploy/i.test(msg)
+          ? "deploy"
+          : /fire/i.test(msg) || lvl === "error" || lvl === "alert" || lvl === "critical" || lvl === "danger"
+            ? "fire"
+            : lvl === "ok" || lvl === "clear" || lvl === "resolved" || /clear/i.test(msg)
+              ? "clear"
+              : "info";
+      const baseId = `unoq-${ts}-${msg.slice(0, 24)}`;
+      const dup = seen.get(baseId) ?? 0;
+      seen.set(baseId, dup + 1);
+      return {
+        id: dup === 0 ? baseId : `${baseId}-${dup}`,
+        level,
+        message: msg,
+        timestamp: ts,
+      };
+    })
+    .sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
+}
+
+function mergeUnoQAlerts(existing: RobotAlert[], fromUnoQ: RobotAlert[]): RobotAlert[] {
+  if (fromUnoQ.length === 0) return existing;
+  const localOnly = existing.filter((a) => !a.id.startsWith("unoq-"));
+  const merged = [...localOnly, ...fromUnoQ];
+  merged.sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
+  const out: RobotAlert[] = [];
+  const ids = new Set<string>();
+  for (const a of merged) {
+    if (ids.has(a.id)) continue;
+    ids.add(a.id);
+    out.push(a);
+    if (out.length >= 40) break;
   }
   return out;
 }

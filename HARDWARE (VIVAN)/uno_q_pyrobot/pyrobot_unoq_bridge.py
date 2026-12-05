@@ -9,13 +9,13 @@ fire detections + robot movement guidance.
 
 Examples:
   # Deploy app + local AI models onto Arduino UNO Q and start live webcam bridge:
-  python "AI VISION (ATHARV)/pyrobot_unoq_bridge.py" --deploy --bridge
+  python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --deploy --bridge
 
   # Load/hot-swap a custom local .onnx AI model onto the Arduino UNO Q:
-  python "AI VISION (ATHARV)/pyrobot_unoq_bridge.py" --load-model D:\\LightningLogics-FireLLM\\models\\detector\\yolo11m_fire_v5.onnx
+  python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --load-model "AI VISION (ATHARV)/models/PyroBot-Fire-Spotter-YOLO26n.onnx"
 
   # Run only the live Logitech C925e webcam -> Arduino UNO Q bridge:
-  python "AI VISION (ATHARV)/pyrobot_unoq_bridge.py" --bridge
+  python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --bridge
 """
 
 from __future__ import annotations
@@ -225,7 +225,12 @@ def deploy_to_uno_q(
         if local_sub.is_dir():
             for f in sorted(local_sub.iterdir()):
                 if f.is_file():
-                    push_file(adb, f, f"{REMOTE_APP_DIR}/{sub}/{f.name}", skip_if_same_size=True)
+                    push_file(
+                        adb,
+                        f,
+                        f"{REMOTE_APP_DIR}/{sub}/{f.name}",
+                        skip_if_same_size=(sub == "assets/vendor"),
+                    )
 
     # 1b. Install ARM64 cloudflared for one-and-done auto-connect over internet when on Wi-Fi
     if DEFAULT_CLOUDFLARED_BIN.is_file():

@@ -20,12 +20,20 @@ thresholds = (0.25, 0.5, 0.8)
 counts = {threshold: Counter() for threshold in thresholds}
 detector = Detector(args.weights, min(thresholds), threads=2)
 frames = 0
-for path in map(Path, args.manifest.read_text().splitlines()):
+for raw_line in args.manifest.read_text(encoding="utf-8").splitlines():
+    stripped = raw_line.strip()
+    if not stripped:
+        continue
+    path = Path(stripped)
     image = cv2.imread(str(path))
     if image is None:
         raise ValueError(f"Cannot read {path}")
     label_file = path.parent.parent / "labels" / path.with_suffix(".txt").name
-    labels = {classes[int(row.split()[0])] for row in label_file.read_text().splitlines() if row.strip()}
+    labels = {
+        classes[int(row.split()[0])]
+        for row in label_file.read_text(encoding="utf-8").splitlines()
+        if row.strip()
+    }
     scores = detector.predict(image)
     frames += 1
     for threshold, counter in counts.items():
@@ -42,4 +50,5 @@ report = {
     "frames": frames,
     "scene_level_counts": counts,
 }
-args.output.write_text(json.dumps(report, indent=2) + "\n")
+args.output.parent.mkdir(parents=True, exist_ok=True)
+args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

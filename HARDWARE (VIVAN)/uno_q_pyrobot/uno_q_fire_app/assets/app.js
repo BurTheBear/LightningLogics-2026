@@ -159,6 +159,10 @@ function wireFallbackMjpegRecovery() {
   const overlay = $("vision-status-overlay");
   if (!img) return;
 
+  if (!img.getAttribute("src")) {
+    img.src = `/api/stream.mjpg?t=${Date.now()}`;
+  }
+
   let retryTimer = null;
 
   img.addEventListener("load", () => {
@@ -261,7 +265,7 @@ function boot() {
         return;
       }
       const state = await res.json();
-      setBoardLinkStatus(true);
+      if (!movementController) setBoardLinkStatus(true);
       if (!visionHud) updateFallbackVisionUi(state);
       if (!movementController) updateFallbackMovementUi(state);
       fanOutState(modules, state);

@@ -45,7 +45,7 @@ export function UserSwitcher() {
         <div
           role="menu"
           aria-label="Switch demo user"
-          className="absolute bottom-0 left-full z-50 ml-2 w-[260px] origin-bottom-left rounded-xl border border-line bg-surface p-1.5 shadow-[0_16px_32px_-16px_rgba(27,25,22,0.3),0_1px_3px_rgba(27,25,22,0.08)]"
+          className="obsidian-popover absolute bottom-0 left-full z-50 ml-2 w-[260px] origin-bottom-left rounded-xl p-1.5"
         >
           <p className="px-2.5 pb-1.5 pt-1 text-[12px] font-medium text-ink-3">View the dashboard as</p>
           {users.map((u) => {

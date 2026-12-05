@@ -14,11 +14,11 @@
  */
 
 const VALID_MODES = new Set(["optical", "thermal", "raw"]);
-const DEFAULT_SRC_WIDTH = 640;
-const DEFAULT_SRC_HEIGHT = 480;
-const CAMERA_HFOV_DEG = 65.0;
-const CENTER_DEADBAND_NORM = 0.14; // matches python/main.py (±14% of dx_norm => ±7% frame width)
-const COMPASS_SPAN_DEG = 30.0; // -30° ... 0° ... +30°
+const DEFAULT_SRC_WIDTH = 1280;
+const DEFAULT_SRC_HEIGHT = 720;
+const CAMERA_HFOV_DEG = 70.42;
+const CENTER_DEADBAND_NORM = 0.32; // matches python/main.py (±32% of dx_norm dead-straight fire pursuit band)
+const COMPASS_SPAN_DEG = 35.0; // -35° ... 0° ... +35°
 
 let activeStreamUrl = "/api/stream.mjpg";
 let activeSnapshotUrl = "/api/snapshot.jpg";
@@ -264,26 +264,12 @@ export function initVisionHud({
   let mjpegStartedAt = performance.now();
   let lastSeenFrameCount = 0;
   let lastFrameCountAdvanceTs = 0;
-  let frameCountAtLastPixelChange = 0;
-  let lastPixelChangeTs = performance.now();
-  let lastPixelSig = "";
   let snapshotTimer = null;
   let snapshotController = null;
   let activeObjectUrl = null;
   let mjpegRecoveryTimer = null;
   let mjpegProbeImg = null;
   let stallCheckInterval = null;
-
-  // Tiny offscreen canvas for same-origin MJPEG stall detection
-  let probeCanvas = null;
-  let probeCtx = null;
-  let probeAllowed = true;
-  if (typeof document !== "undefined") {
-    probeCanvas = document.createElement("canvas");
-    probeCanvas.width = 16;
-    probeCanvas.height = 12;
-    probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true });
-  }
 
   // Normalized mode buttons
   const boundModeButtons = normalizeModeButtons(modeButtons);
@@ -517,9 +503,6 @@ export function initVisionHud({
     clearMjpegTimers();
     transportMode = "mjpeg";
     mjpegStartedAt = performance.now();
-    lastPixelSig = "";
-    lastPixelChangeTs = performance.now();
-    frameCountAtLastPixelChange = lastSeenFrameCount;
 
     const currentAttr = imgEl.getAttribute("src") || "";
     const alreadyLiveMjpeg =
@@ -653,30 +636,6 @@ export function initVisionHud({
     scheduleMjpegRecoveryProbe();
   }
 
-  function sampleImageSignature() {
-    if (!imgEl || !probeCtx || !probeAllowed) return null;
-    if (!imgEl.complete || imgEl.naturalWidth === 0 || imgEl.naturalHeight === 0) {
-      return null;
-    }
-    try {
-      probeCtx.drawImage(imgEl, 0, 0, 16, 12);
-      const data = probeCtx.getImageData(0, 0, 16, 12).data;
-      let hash1 = 2166136261;
-      let hash2 = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const luma = (data[i] + data[i + 1] * 2 + data[i + 2]) >> 2;
-        hash1 ^= luma;
-        hash1 = Math.imul(hash1, 16777619);
-        hash2 = (hash2 + luma * ((i >> 2) + 1)) | 0;
-      }
-      return `${hash1 >>> 0}:${hash2 >>> 0}`;
-    } catch (_) {
-      // Cross-origin image prevents pixel readback; rely on naturalWidth + error events
-      probeAllowed = false;
-      return null;
-    }
-  }
-
   function onImgLoad() {
     if (disposed) return;
     if (transportMode === "ws") {
@@ -692,8 +651,6 @@ export function initVisionHud({
     } else if (transportMode === "mjpeg") {
       mjpegErrorCount = 0;
       mjpegConnectedAt = performance.now();
-      lastPixelChangeTs = mjpegConnectedAt;
-      frameCountAtLastPixelChange = lastSeenFrameCount;
     }
     syncCanvasSize();
   }
@@ -1502,7 +1459,7 @@ export function initVisionHud({
     c.lineWidth = 1;
     c.stroke();
 
-    // Highlighted ±14% deadband span (±4.55° for 65° HFOV) along baseline
+    // Highlighted ±32% center band (±11.27° for 70.4° HFOV) along baseline
     const deadbandDeg = CENTER_DEADBAND_NORM * (CAMERA_HFOV_DEG * 0.5);
     const dbLeft = degToX(-deadbandDeg);
     const dbRight = degToX(deadbandDeg);

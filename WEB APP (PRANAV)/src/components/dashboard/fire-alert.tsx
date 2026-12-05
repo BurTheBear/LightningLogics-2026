@@ -1,8 +1,8 @@
 "use client";
 
 // A live (simulated) fire alert: what staff see when Pyro spots a small fire.
-// Above 80% confidence Pyro lays the fire blanket on its own; staff see it
-// happen and can hit the manual stop the whole time. Used in the assistant chat.
+// Above 50% confidence Pyro approaches to 1.0 ft (30.5 cm) and lays the fire blanket on its own;
+// staff see it happen and can hit the manual stop the whole time. Used in the assistant chat.
 
 import { useEffect, useRef, useState } from "react";
 import { BorderBeam } from "border-beam";
@@ -27,8 +27,8 @@ function strings(lang: Lang, zone: string, who: string) {
         stop: "Paro manual",
         steps: [
           "Detectado por la IA a bordo",
-          "Pyro se detuvo a distancia segura, brazo retraído",
-          "Más de 80% seguro: coloca la manta solo",
+          "Pyro se detuvo a 1.0 ft (30.5 cm), brazo retraído",
+          "Más de 50% seguro: coloca la manta solo",
           "El brazo coloca la manta",
           "Fuego apagado y registrado",
         ],
@@ -49,8 +49,8 @@ function strings(lang: Lang, zone: string, who: string) {
         stop: "Manual stop",
         steps: [
           "Spotted by the on-board AI",
-          "Pyro stopped at a safe distance, arm retracted",
-          "Over 80% sure: lays the blanket on its own",
+          "Pyro stopped at 1.0 ft (30.5 cm), arm retracted",
+          "Over 50% sure: lays the blanket on its own",
           "Arm lays the fire blanket",
           "Fire out and logged",
         ],

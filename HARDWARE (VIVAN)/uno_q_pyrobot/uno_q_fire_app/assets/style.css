@@ -2306,12 +2306,42 @@ body > .engineering-grid {
   color: var(--warn);
 }
 
+#event-log li.log-deploy,
+#event-log li[data-level="deploy"],
+#event-log li[data-level="DEPLOY"] {
+  border-color: rgba(252, 115, 77, 0.42);
+  background-color: rgba(252, 115, 77, 0.08);
+}
+
+#event-log li.log-deploy::before,
+#event-log li[data-level="deploy"]::before,
+#event-log li[data-level="DEPLOY"]::before {
+  background-color: var(--ember);
+}
+
+.log-tag-deploy,
+#event-log li.log-deploy strong {
+  color: var(--ember);
+}
+
+#event-log li.log-ok,
+#event-log li.log-clear,
+#event-log li[data-level="clear"],
+#event-log li[data-level="CLEAR"] {
+  border-color: rgba(61, 190, 139, 0.34);
+}
+
 #event-log li.log-ok::before,
-#event-log li[data-level="ok"]::before {
+#event-log li.log-clear::before,
+#event-log li[data-level="ok"]::before,
+#event-log li[data-level="clear"]::before,
+#event-log li[data-level="CLEAR"]::before {
   background-color: var(--ok);
 }
 
-.log-tag-ok {
+.log-tag-ok,
+.log-tag-clear,
+#event-log li.log-clear strong {
   color: var(--ok);
 }
 

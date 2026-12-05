@@ -29,6 +29,7 @@ const MAX_ALERTS = 40;
 const MAX_USED_NONCES = 2000;
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80;
 const VALID_ALERT_LEVELS = new Set(["fire", "deploy", "clear", "estop", "info"]);
 
 function clamp(n, min, max, fallback = min) {
@@ -226,6 +227,7 @@ export function createPyroBackend(options = {}) {
       motorLeftPct: null,
       motorRightPct: null,
       armAngleDeg: null,
+      autoDeployThresholdPct: AUTO_DEPLOY_CONFIDENCE_THRESHOLD,
       detections: [],
       updatedAt: null,
     },
@@ -245,7 +247,7 @@ export function createPyroBackend(options = {}) {
       {
         id: "sys-welcome",
         sender: "system",
-        text: "Pyro backend online. Connect a physical UNO Q rover over WebSocket/HTTP or start the built-in simulated Pyro rover to stream live video, autonomous >80% protection, and on-car AI telemetry.",
+        text: `Pyro backend online. Connect a physical UNO Q rover over WebSocket/HTTP or start the built-in simulated Pyro rover to stream live video, autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% protection, and on-car AI telemetry.`,
         timestamp: nowIso(),
       },
     ],
@@ -500,7 +502,7 @@ export function createPyroBackend(options = {}) {
       code: "estop_engaged",
       level: "estop",
       title: "Emergency stop engaged",
-      detail: `${state.manualStopReason}. Straight arm and autonomous >80% deployment frozen until cleared.`,
+      detail: `${state.manualStopReason}. Straight arm and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% deployment frozen until cleared.`,
       fireDetected: Boolean(state.telemetry.fireActive),
       confidence: state.telemetry.confidence,
       autonomous: false,
@@ -576,7 +578,7 @@ export function createPyroBackend(options = {}) {
       code: "estop_cleared",
       level: "info",
       title: "Emergency stop cleared",
-      detail: "Emergency stop interlock cleared. Autonomous >80% fire monitoring resumed.",
+      detail: `Emergency stop interlock cleared. Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% fire monitoring resumed.`,
       fireDetected: Boolean(state.telemetry.fireActive),
       confidence: state.telemetry.confidence,
       autonomous: false,
@@ -602,7 +604,7 @@ export function createPyroBackend(options = {}) {
     });
     appendChat({
       sender: "system",
-      text: "Emergency Stop cleared. Autonomous >80% fire monitoring and controls re-enabled.",
+      text: `Emergency Stop cleared. Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% fire monitoring and controls re-enabled.`,
     });
     return {
       ok: true,
@@ -687,6 +689,14 @@ export function createPyroBackend(options = {}) {
     if (typeof raw.confidence === "number") {
       const c = raw.confidence <= 1.0 && raw.confidence >= 0 ? raw.confidence * 100 : raw.confidence;
       t.confidence = Math.round(clamp(c, 0, 100) * 10) / 10;
+    }
+    if (
+      typeof raw.autoDeployThresholdPct === "number" ||
+      typeof raw.auto_deploy_threshold_pct === "number"
+    ) {
+      const rawThresh = raw.autoDeployThresholdPct ?? raw.auto_deploy_threshold_pct;
+      const pct = rawThresh <= 1.0 && rawThresh > 0 ? rawThresh * 100 : rawThresh;
+      t.autoDeployThresholdPct = Math.round(clamp(pct, 0, 100, AUTO_DEPLOY_CONFIDENCE_THRESHOLD) * 10) / 10;
     }
     if (typeof raw.peakTempC === "number" || typeof raw.peak_temp_c === "number") {
       t.peakTempC = Math.round(clamp(raw.peakTempC ?? raw.peak_temp_c, -20, 1200) * 10) / 10;
@@ -943,8 +953,11 @@ export function createPyroBackend(options = {}) {
     }
 
     if (cmd === "deploy_blanket") {
-      if (typeof payload.confirmationToken === "string" && payload.confirmationToken.trim()) {
-        consumeConfirmToken(payload.confirmationToken, "deploy_blanket");
+      if (payload.confirmationToken !== undefined && payload.confirmationToken !== null) {
+        const consumed = consumeConfirmToken(payload.confirmationToken, "deploy_blanket");
+        if (!consumed.ok) {
+          return { ok: false, error: consumed.error };
+        }
       }
       if (state.telemetry.blanketLoaded === false) {
         return { ok: false, error: "Blanket already deployed. Reload blanket before re-deploying." };

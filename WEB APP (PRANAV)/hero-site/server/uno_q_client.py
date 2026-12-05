@@ -34,6 +34,8 @@ ARM_DEPLOYED_ANGLE_DEG = 180
 BLANKET_SERVO_CHANNEL = 0
 DEFAULT_SWEEP_STEP_DEG = 6
 DEFAULT_SWEEP_STEP_DELAY_S = 0.05
+RECONNECT_BASE_DELAY_S = 1.0
+RECONNECT_MAX_DELAY_S = 30.0
 
 
 def _utc_iso_now() -> str:
@@ -56,10 +58,13 @@ def build_local_ai_reply(prompt: str, telemetry: dict[str, Any]) -> str:
         return f"HC-SR04 standoff reads {telemetry.get('standoffCm', 42)} cm."
     if "arm" in q or "blanket" in q or "deploy" in q or "servo" in q:
         loaded = "loaded" if telemetry.get("blanketLoaded") else "deployed"
+        threshold = float(
+            telemetry.get("autoDeployThresholdPct", AUTO_DEPLOY_CONFIDENCE_THRESHOLD)
+        )
         return (
             f"Single-servo straight blanket arm is at {telemetry.get('armAngleDeg', 0)}° "
             f"(0°–180° swing), pre-spread blanket is {loaded}. Autonomous deploy triggers "
-            f"above {AUTO_DEPLOY_CONFIDENCE_THRESHOLD:.0f}% fire confidence while E-stop is clear."
+            f"above {threshold:.0f}% fire confidence while E-stop is clear."
         )
     return (
         f"PyroBot UNO Q status: {telemetry.get('status', 'patrolling')}, "
@@ -186,7 +191,7 @@ class UnoQBridge:
     async def trigger_estop(self, reason: str = "Hardware/operator E-stop") -> None:
         """Immediately halt drive motors, cut servo power, and lock out autonomous deploy."""
         self.telemetry["manualStop"] = True
-        self.telemetry["status"] = "manual_stop"
+        self.telemetry["status"] = "estop_latched"
         self.telemetry["motorLeftPct"] = 0
         self.telemetry["motorRightPct"] = 0
         self._estop_event.set()
@@ -459,6 +464,7 @@ class UnoQBridge:
                 peak = max(1.0, abs(raw_l), abs(raw_r))
                 self.telemetry["motorLeftPct"] = int(round((raw_l / peak) * lim * 100))
                 self.telemetry["motorRightPct"] = int(round((raw_r / peak) * lim * 100))
+                await self.emit_telemetry()
             else:
                 self._write_serial(msg)
             return
@@ -513,70 +519,108 @@ async def run_client(
     cap = cv2.VideoCapture(camera_index) if cv2 is not None else None
     ser = serial.Serial(serial_port, baud, timeout=0.05) if (serial and serial_port) else None
 
+    backoff_s = RECONNECT_BASE_DELAY_S
     try:
-        async with websockets.connect(
-            ws_url, max_size=4 * 1024 * 1024, ping_interval=20, ping_timeout=10
-        ) as ws:
-            bridge = UnoQBridge(
-                ws,
-                ser=ser,
-                cap=cap,
-                auto_deploy_threshold=auto_deploy_threshold,
-            )
-
-            await bridge._send_ws(
-                {
-                    "type": "hello",
-                    "name": "PyroBot 4WD (Physical UNO Q)",
-                    "board": "Qualcomm Arduino UNO Q",
-                    "firmware": "uno-q-bridge-2.0-single-servo-180",
-                    "isSimulator": False,
-                }
-            )
-
-            async def receiver() -> None:
-                async for raw in ws:
-                    if isinstance(raw, bytes):
-                        continue
-                    try:
-                        msg = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    if not isinstance(msg, dict):
-                        continue
-                    await bridge.handle_message(msg)
-
-            async def streamer() -> None:
-                last_tel = 0.0
-                while True:
-                    if ser is not None and ser.in_waiting:
-                        line = ser.readline().decode("utf-8", errors="ignore").strip()
-                        if line.startswith("{"):
-                            try:
-                                pkt = json.loads(line)
-                                if isinstance(pkt, dict):
-                                    hw_estop = bridge.ingest_serial_packet(pkt)
-                                    if hw_estop and not bridge.telemetry["manualStop"]:
-                                        await bridge.trigger_estop("Hardware E-stop switch latched")
-                                    else:
-                                        await bridge.evaluate_autonomous_deploy()
-                            except Exception:
-                                pass
-
-                    await bridge.send_camera_frame()
-
-                    now = time.monotonic()
-                    if now - last_tel >= 0.25:
-                        last_tel = now
-                        await bridge.evaluate_autonomous_deploy()
-                        await bridge.emit_telemetry()
-
-                    await asyncio.sleep(0.08)
-
+        while True:
             try:
-                await asyncio.gather(receiver(), streamer())
-            finally:
-                await bridge.shutdown()
+                async with websockets.connect(
+                    ws_url, max_size=4 * 1024 * 1024, ping_interval=20, ping_timeout=10
+                ) as ws:
+                    bridge = UnoQBridge(
+                        ws,
+                        ser=ser,
+                        cap=cap,
+                        auto_deploy_threshold=auto_deploy_threshold,
+                    )
+
+                    await bridge._send_ws(
+                        {
+                            "type": "hello",
+                            "name": "PyroBot 4WD (Physical UNO Q)",
+                            "board": "Qualcomm Arduino UNO Q",
+                            "firmware": "uno-q-bridge-2.0-single-servo-180",
+                            "isSimulator": False,
+                        }
+                    )
+                    backoff_s = RECONNECT_BASE_DELAY_S
+
+                    async def receiver() -> None:
+                        async for raw in ws:
+                            if isinstance(raw, bytes):
+                                continue
+                            try:
+                                msg = json.loads(raw)
+                            except json.JSONDecodeError:
+                                continue
+                            if not isinstance(msg, dict):
+                                continue
+                            await bridge.handle_message(msg)
+
+                    async def streamer() -> None:
+                        last_tel = 0.0
+                        while True:
+                            if ser is not None and ser.in_waiting:
+                                line = ser.readline().decode("utf-8", errors="ignore").strip()
+                                if line.startswith("{"):
+                                    try:
+                                        pkt = json.loads(line)
+                                        if isinstance(pkt, dict):
+                                            hw_estop = bridge.ingest_serial_packet(pkt)
+                                            if hw_estop and not bridge.telemetry["manualStop"]:
+                                                await bridge.trigger_estop(
+                                                    "Hardware E-stop switch latched"
+                                                )
+                                            else:
+                                                await bridge.evaluate_autonomous_deploy()
+                                    except Exception:
+                                        pass
+
+                            await bridge.send_camera_frame()
+
+                            now = time.monotonic()
+                            if now - last_tel >= 0.25:
+                                last_tel = now
+                                await bridge.evaluate_autonomous_deploy()
+                                await bridge.emit_telemetry()
+
+                            await asyncio.sleep(0.08)
+
+                    recv_task = asyncio.create_task(receiver())
+                    stream_task = asyncio.create_task(streamer())
+                    try:
+                        done, pending = await asyncio.wait(
+                            {recv_task, stream_task},
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for task in pending:
+                            task.cancel()
+                        await asyncio.gather(*pending, return_exceptions=True)
+                        for task in done:
+                            exc = task.exception()
+                            if exc is not None:
+                                raise exc
+                    finally:
+                        for task in (recv_task, stream_task):
+                            if not task.done():
+                                task.cancel()
+                        await asyncio.gather(recv_task, stream_task, return_exceptions=True)
+                        await bridge.shutdown()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(
+                    f"[uno_q_client] WebSocket disconnected ({exc}); "
+                    f"reconnecting in {backoff_s:.1f}s...",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[uno_q_client] WebSocket closed; reconnecting in {backoff_s:.1f}s...",
+                    flush=True,
+                )
+
+            await asyncio.sleep(backoff_s)
+            backoff_s = min(RECONNECT_MAX_DELAY_S, backoff_s * 2.0)
     finally:
         if cap is not None:
             cap.release()

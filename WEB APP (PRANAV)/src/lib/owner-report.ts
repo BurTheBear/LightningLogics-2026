@@ -14,7 +14,7 @@ export type OwnerReport = {
 
 const ZONE_ES: Record<string, string> = { Grill: "Parrilla", Fryers: "Freidoras", Prep: "Preparación", Pass: "Pase", Dish: "Lavado", "Walk-in": "Cámara fría" };
 
-export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: number | null): OwnerReport {
+export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: number | null, isSample = true): OwnerReport {
   const es = lang === "es";
   const zn = (z: string) => (es ? ZONE_ES[z] ?? z : z);
   const fires = all.filter((i) => i.kind === "Fire");
@@ -42,13 +42,18 @@ export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: nu
         { label: "False alarms", value: String(dismissed.length) },
       ];
 
-  const summary = es
-    ? `En los últimos ${days} días con actividad, Pyro detectó ${fires.length} fuego(s) y apagó ${handled.length} con la manta, sin usar agua. ` +
-      (handled.length ? "Ningún fuego pasó de la sartén." : "") +
-      (busiest ? ` La estación con más actividad fue ${zn(busiest[0])} (${busiest[1]} eventos).` : "")
-    : `Over the last ${days} active days, Pyro caught ${fires.length} fire(s) and smothered ${handled.length} with the blanket, with no water. ` +
-      (handled.length ? "No fire spread past the pan." : "") +
-      (busiest ? ` The busiest station was the ${busiest[0].toLowerCase()} (${busiest[1]} events).` : "");
+  const summary =
+    all.length === 0
+      ? es
+        ? "No se han registrado fuegos ni alertas de humo en esta sesión en vivo."
+        : "No fires or smoke alerts have been recorded yet in this live session."
+      : es
+        ? `En los últimos ${days} días con actividad, Pyro detectó ${fires.length} fuego(s) y apagó ${handled.length} con la manta, sin usar agua. ` +
+          (handled.length ? "Ningún fuego pasó de la sartén." : "") +
+          (busiest ? ` La estación con más actividad fue ${zn(busiest[0])} (${busiest[1]} eventos).` : "")
+        : `Over the last ${days} active days, Pyro caught ${fires.length} fire(s) and smothered ${handled.length} with the blanket, with no water. ` +
+          (handled.length ? "No fire spread past the pan." : "") +
+          (busiest ? ` The busiest station was the ${busiest[0].toLowerCase()} (${busiest[1]} events).` : "");
 
   const highlights = fires.map((i) =>
     es
@@ -78,11 +83,11 @@ export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: nu
   const value = es
     ? [
         "Cada fuego pequeño apagado a tiempo evita comida perdida, cierres y lesiones.",
-        `Confianza promedio de detección: ${avgConf ?? "—"}%.`,
+        `Confianza promedio de detección: ${avgConf != null ? `${avgConf}%` : "sin fuegos registrados"}.`,
       ]
     : [
         "Every small fire stopped early avoids lost food, closures and injuries, and gives you a log to show inspectors and your insurer.",
-        `Average detection confidence: ${avgConf ?? "—"}%.`,
+        `Average detection confidence: ${avgConf != null ? `${avgConf}%` : "no fires recorded yet"}.`,
       ];
 
   const sections = [
@@ -92,7 +97,13 @@ export function buildOwnerReport(lang: "en" | "es", all: Incident[], battery: nu
     { label: es ? "Por qué importa" : "Why it matters", lines: value },
   ];
   const title = es ? "Reporte semanal para el dueño" : "Weekly owner report";
-  const period = es ? "Esta semana · datos de demo" : "This week · demo data";
+  const period = isSample
+    ? es
+      ? "Esta semana · datos de muestra"
+      : "This week · sample data"
+    : es
+      ? "Esta semana · datos en vivo (UNO Q)"
+      : "This week · live UNO Q data";
   const text = [
     `${title} (${period})`,
     stats.map((s) => `${s.label}: ${s.value}`).join(" · "),

@@ -1526,5 +1526,169 @@ describe("Connect your Pyro — Autonomous Backend, Alerts, E-Stop & Security", 
       await backend.stop();
     }
   });
+
+  it("10. Rejects invalid, empty, wrong-action, and replayed deploy_blanket confirmation tokens without relaying to rover", async () => {
+    const backend = createPyroBackend({ host: "127.0.0.1", port: 0 });
+    const { port } = await backend.start();
+    const code = backend.getPairingCode();
+    const base = `http://127.0.0.1:${port}`;
+    const ws = new WebSocket(operatorWsUrl(port, code));
+    const roverWs = new WebSocket(
+      `ws://127.0.0.1:${port}/ws?role=rover&code=${encodeURIComponent(code)}`,
+    );
+
+    const relayedToRover: Array<Record<string, unknown>> = [];
+    const onRoverMsg = (raw: WebSocket.RawData) => {
+      try {
+        const parsed = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+        if (parsed.type === "command") {
+          relayedToRover.push(parsed);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    try {
+      await Promise.all([waitForWsOpen(ws), waitForWsOpen(roverWs)]);
+      roverWs.on("message", onRoverMsg);
+      roverWs.send(
+        JSON.stringify({
+          type: "hello",
+          name: "PyroBot Token Test Rover",
+          isSimulator: false,
+        }),
+      );
+      roverWs.send(
+        JSON.stringify({
+          type: "telemetry",
+          payload: { status: "fire_detected", fireActive: true, blanketLoaded: true, confidence: 92 },
+        }),
+      );
+      await sleep(80);
+
+      // 1. Forged / invalid token over HTTP must be rejected and never relayed
+      const forgedHttp = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "deploy_blanket", confirmationToken: "pyro.deploy_blanket.forged" }),
+      });
+      assert.equal(forgedHttp.status, 400);
+      const forgedBody = (await forgedHttp.json()) as { ok: boolean; error?: string };
+      assert.equal(forgedBody.ok, false);
+      assert.match(forgedBody.error ?? "", /invalid|expired|already-used/i);
+
+      // 2. Empty / whitespace token must be rejected
+      const emptyHttp = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "deploy_blanket", confirmationToken: "   " }),
+      });
+      assert.equal(emptyHttp.status, 400);
+      const emptyBody = (await emptyHttp.json()) as { ok: boolean; error?: string };
+      assert.equal(emptyBody.ok, false);
+
+      // 3. Token issued for a different action must be rejected
+      const wrongActionRes = await fetch(`${base}/api/confirm-token`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ action: "other_action" }),
+      });
+      assert.equal(wrongActionRes.status, 200);
+      const wrongActionTok = ((await wrongActionRes.json()) as { token: string }).token;
+      const mismatchHttp = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "deploy_blanket", confirmationToken: wrongActionTok }),
+      });
+      assert.equal(mismatchHttp.status, 400);
+      const mismatchBody = (await mismatchHttp.json()) as { ok: boolean; error?: string };
+      assert.equal(mismatchBody.ok, false);
+      assert.match(mismatchBody.error ?? "", /action mismatch/i);
+
+      // 4. Forged token over WebSocket must be rejected via command_ack and never relayed
+      const wsRejectPromise = waitForWsMessage(
+        ws,
+        (m) => m.type === "command_ack" && m.cmd === "deploy_blanket",
+        3000,
+      );
+      ws.send(
+        JSON.stringify({
+          type: "command",
+          cmd: "deploy_blanket",
+          confirmationToken: "pyro.deploy_blanket.wsforged",
+        }),
+      );
+      const wsReject = await wsRejectPromise;
+      assert.equal(wsReject.ok, false);
+      assert.match(String(wsReject.error ?? ""), /invalid|expired|already-used/i);
+
+      await sleep(80);
+      assert.equal(
+        relayedToRover.filter((c) => c.cmd === "deploy_blanket").length,
+        0,
+        "Invalid/forged deploy_blanket tokens must never be relayed to the rover",
+      );
+
+      // 5. Valid single-use token succeeds once, and replaying the same token is rejected
+      const validTokRes = await fetch(`${base}/api/confirm-token`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ action: "deploy_blanket" }),
+      });
+      assert.equal(validTokRes.status, 200);
+      const validToken = ((await validTokRes.json()) as { token: string }).token;
+
+      const validDeploy = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "deploy_blanket", confirmationToken: validToken }),
+      });
+      assert.equal(validDeploy.status, 200);
+      const validDeployBody = (await validDeploy.json()) as { ok: boolean; relayed: boolean };
+      assert.equal(validDeployBody.ok, true);
+      assert.equal(validDeployBody.relayed, true);
+
+      // Immediate replay while deploying must be rejected
+      const immediateReplay = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "deploy_blanket", confirmationToken: validToken }),
+      });
+      assert.equal(immediateReplay.status, 400);
+      assert.equal(((await immediateReplay.json()) as { ok: boolean }).ok, false);
+
+      // Reload blanket and replay again -> still rejected and never relayed a second time
+      assert.equal(
+        (
+          await fetch(`${base}/api/command`, {
+            method: "POST",
+            headers: authHeaders(code, true),
+            body: JSON.stringify({ cmd: "reload_blanket" }),
+          })
+        ).status,
+        200,
+      );
+      const postReloadReplay = await fetch(`${base}/api/command`, {
+        method: "POST",
+        headers: authHeaders(code, true),
+        body: JSON.stringify({ cmd: "deploy_blanket", confirmationToken: validToken }),
+      });
+      assert.equal(postReloadReplay.status, 400);
+      assert.equal(((await postReloadReplay.json()) as { ok: boolean }).ok, false);
+
+      await sleep(80);
+      assert.equal(
+        relayedToRover.filter((c) => c.cmd === "deploy_blanket").length,
+        1,
+        "Only the single valid deploy_blanket token should be relayed to the rover",
+      );
+    } finally {
+      roverWs.off("message", onRoverMsg);
+      await closeWs(roverWs);
+      await closeWs(ws);
+      await backend.stop();
+    }
+  });
 });
 

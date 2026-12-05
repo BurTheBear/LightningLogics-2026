@@ -1072,10 +1072,10 @@ export function initModelManager(elements, { onStateRefresh } = {}) {
 
     dz.addEventListener("click", (e) => {
       if (!els.fileModel || isUploading) return;
-      // Avoid double-opening when clicking nested interactive controls or the input itself
+      // Avoid double-opening when clicking nested interactive controls, labels, or the input itself
       if (
         e.target === els.fileModel ||
-        (e.target && e.target.closest && e.target.closest("select, button, input"))
+        (e.target && e.target.closest && e.target.closest("select, button, input, label"))
       ) {
         return;
       }

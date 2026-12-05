@@ -308,11 +308,11 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
         : sim.visionMode;
 
     if (sim.manualStop) {
-      return `Emergency Stop is latched on the UNO Q hardware interlock. Drive motors, straight arm (${Math.round(sim.armAngleDeg)}°), and autonomous >80% blanket deployment are frozen (pan reading ${temp}, standoff ${standoff}, vision ${modeDesc}). Clear E-stop to resume monitoring.`;
+      return `Emergency Stop is latched on the UNO Q hardware interlock. Drive motors, straight arm (${Math.round(sim.armAngleDeg)}°), and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% blanket deployment are frozen (pan reading ${temp}, standoff ${standoff}, vision ${modeDesc}). Clear E-stop to resume monitoring.`;
     }
     if (/(see|camera|vision|look|detect|status|report|scan|mode|palette|led)/.test(q)) {
       if (sim.fireActive) {
-        return `On-device UNO Q vision (${modeDesc}, sensitivity ${sim.sensitivity}, LED bar ${sim.ledBarOn ? "on" : "off"}) sees an active small pan flare-up at ${standoff} standoff (${conf} confidence, peak ${temp}, ambient ${amb}, inference ${sim.inferenceMs.toFixed(1)} ms). Blanket is ${sim.blanketLoaded ? "loaded for autonomous >80% straight-arm deployment" : "already deployed"}.`;
+        return `On-device UNO Q vision (${modeDesc}, sensitivity ${sim.sensitivity}, LED bar ${sim.ledBarOn ? "on" : "off"}) sees an active small pan flare-up at ${standoff} standoff (${conf} confidence, peak ${temp}, ambient ${amb}, inference ${sim.inferenceMs.toFixed(1)} ms). Blanket is ${sim.blanketLoaded ? `loaded for autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% straight-arm deployment` : "already deployed"}.`;
       }
       return `Camera feed (${modeDesc}) is all clear at ${standoff} standoff (confidence ${conf}, surface ${temp}, ambient ${amb}). ${!sim.blanketLoaded ? "Previous pan fire was autonomously smothered by the 14×14″ fiberglass blanket." : "No active flame detected."}`;
     }
@@ -329,12 +329,12 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       if (!sim.blanketLoaded) {
         return `The 14×14″ woven fiberglass fire blanket is already deployed over the pan at 180° (current peak ${temp}, status ${sim.status}). Use reload_blanket to reset for the next run.`;
       }
-      return `Pyro deploys autonomously — no human permission token required. Whenever fire confidence holds above 80%, the single straight arm automatically rotates 0° → 180° to smother the pan (current confidence ${conf}, peak ${temp}, standoff ${standoff}).`;
+      return `Pyro deploys autonomously — no human permission token required. Whenever fire confidence holds above ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}%, the single straight arm automatically rotates 0° → 180° to smother the pan (current confidence ${conf}, peak ${temp}, standoff ${standoff}).`;
     }
     if (/(water|spill|clean|extinguisher)/.test(q)) {
       return `Pyro uses a dry 14×14″ fiberglass blanket for small contained pan fires only — zero water on grease and no spill cleanup. For large or spreading fires, evacuate and use a UL-listed Class K extinguisher.`;
     }
-    return `UNO Q on-car AI received “${text.slice(0, 80)}”. Live readout (${modeDesc}): ${sim.fireActive ? "active pan fire" : !sim.blanketLoaded ? "smothered" : "all clear"}, confidence ${conf}, peak ${temp} (ambient ${amb}), standoff ${standoff}, arm ${Math.round(sim.armAngleDeg)}°, battery ${sim.batteryPct}% (${sim.batteryV.toFixed(2)} V). Autonomous >80% protection active.`;
+    return `UNO Q on-car AI received “${text.slice(0, 80)}”. Live readout (${modeDesc}): ${sim.fireActive ? "active pan fire" : !sim.blanketLoaded ? "smothered" : "all clear"}, confidence ${conf}, peak ${temp} (ambient ${amb}), standoff ${standoff}, arm ${Math.round(sim.armAngleDeg)}°, battery ${sim.batteryPct}% (${sim.batteryV.toFixed(2)} V). Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% protection active.`;
   }
 
   function sendJson(obj) {
@@ -370,6 +370,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       motorLeftPct: sim.motorLeftPct,
       motorRightPct: sim.motorRightPct,
       armAngleDeg: Math.round(sim.armAngleDeg),
+      autoDeployThresholdPct: AUTO_DEPLOY_CONFIDENCE_THRESHOLD,
       detections: sim.fireActive
         ? [
             {
@@ -430,7 +431,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       level: "deploy",
       code: autonomous ? "autonomous_deploy" : "manual_deploy",
       title: autonomous
-        ? "Autonomous >80% straight-arm deploy triggered"
+        ? `Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% straight-arm deploy triggered`
         : "Straight-arm blanket deploy triggered",
       detail: autonomous
         ? `Vision confidence ${sim.confidence.toFixed(1)}% exceeded ${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% threshold. Rotating single straight arm 0° → 180° onto pan automatically.`
@@ -533,7 +534,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       title: "Emergency stop engaged",
       detail: wasDeploying
         ? `${reason}. Deployment frozen mid-swing at ${Math.round(sim.armAngleDeg)}° (${Math.round(sim.deployProgress * 100)}%) and autonomous deployment locked out.`
-        : `${reason}. Motors halted and autonomous >80% deployment locked out until cleared.`,
+        : `${reason}. Motors halted and autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% deployment locked out until cleared.`,
       fireDetected: sim.fireActive,
       confidence: sim.confidence,
       autonomous: false,
@@ -558,7 +559,7 @@ export function createRoverSimulator({ wsUrl, pairingCode } = {}) {
       level: "info",
       code: "estop_cleared",
       title: "Emergency stop cleared",
-      detail: "Emergency stop released. Autonomous >80% fire monitoring resumed.",
+      detail: `Emergency stop released. Autonomous >${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% fire monitoring resumed.`,
       fireDetected: sim.fireActive,
       confidence: sim.confidence,
       autonomous: false,

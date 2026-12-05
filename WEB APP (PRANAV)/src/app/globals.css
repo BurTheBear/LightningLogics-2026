@@ -74,99 +74,6 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
-  /* PyroBot brand: warm paper, graphite ink, one ember accent */
-  --paper: #f4f2ee;
-  --surface: #ffffff;
-  --ink: #1b1916;
-  --ink-2: #57514a;
-  --ink-3: #716a61; /* 4.5:1+ on every light ground */
-  --line: #e5e1da;
-  --ember: #c2410c;
-  --ember-soft: #fbeee6;
-  --ok: #24724a;
-  --ok-soft: #e7f3ec;
-  --alert: #b42318;
-  --alert-soft: #fdecea;
-  --warn: #9a5a00;
-  --warn-soft: #fdf3dc;
-  --banner: #dfeafa;
-  --banner-line: #c9daf3;
-  --app: #eaf1fa;
-  --fill: #eef2f7;
-  --fill-strong: #d5dde8;
-  --line-strong: #cdd6e2;
-  --on-ink: #ffffff;
-  --estop: #dc2626; /* Shreyansh's E-stop red */
-
-  --background: var(--paper);
-  --foreground: var(--ink);
-  --card: var(--surface);
-  --card-foreground: var(--ink);
-  --popover: var(--surface);
-  --popover-foreground: var(--ink);
-  --primary: var(--ink);
-  --primary-foreground: #ffffff;
-  --secondary: #ece8e1;
-  --secondary-foreground: var(--ink);
-  --muted: #ece8e1;
-  --muted-foreground: var(--ink-2);
-  --accent: #ece8e1;
-  --accent-foreground: var(--ink);
-  --destructive: var(--alert);
-  --border: var(--line);
-  --input: var(--line);
-  --ring: #c9c2b8;
-  --chart-1: #c2410c;
-  --chart-2: #24724a;
-  --chart-3: #57514a;
-  --chart-4: #9a5a00;
-  --chart-5: #8a837a;
-  --radius: 0.75rem;
-  --sidebar: var(--surface);
-  --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--ink);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f1eee9;
-  --sidebar-accent-foreground: var(--ink);
-  --sidebar-border: var(--line);
-  --sidebar-ring: var(--ring);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -179,14 +86,8 @@
   }
 }
 
-/* Browser surfaces carry the design too */
-::selection {
-  background: #f6d5c3;
-  color: var(--ink);
-}
 html {
   caret-color: var(--ember);
-  scrollbar-color: #cfc8be transparent;
   -webkit-font-smoothing: antialiased;
 }
 @layer base {
@@ -300,7 +201,7 @@ html {
   --fill-strong: #1f252b;
   --ink: #f5f5f7;
   --ink-2: #a1a8ae;
-  --ink-3: #6e777e;
+  --ink-3: #8d969e; /* WCAG AA >= 4.5:1 on #14181c, #1a2026, #1f252b */
   --line: rgba(255, 255, 255, 0.10);
   --line-strong: rgba(255, 255, 255, 0.18);
   --banner: #14181c;
@@ -336,6 +237,7 @@ html {
   --muted-foreground: var(--ink-2);
   --accent: var(--fill-strong);
   --accent-foreground: var(--ink);
+  --destructive: var(--alert);
   --border: var(--line);
   --input: var(--line);
   --ring: #0297de;
@@ -351,6 +253,7 @@ html {
   --sidebar-accent: var(--fill-strong);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
+  --sidebar-ring: var(--ring);
 }
 ::selection {
   background: rgba(2, 151, 222, 0.42);
@@ -384,7 +287,12 @@ html {
     radial-gradient(75% 46% at 50% -6%, rgba(232, 69, 44, 0.34) 0%, rgba(110, 20, 8, 0.24) 40%, rgba(2, 7, 10, 0) 78%),
     radial-gradient(48% 34% at 24% 0%, rgba(255, 180, 94, 0.18) 0%, transparent 70%),
     radial-gradient(50% 36% at 78% -2%, rgba(252, 115, 77, 0.22) 0%, transparent 72%);
-  animation: iosFlameDrift 14s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .obsidian-stage {
+    animation: iosFlameDrift 14s ease-in-out infinite;
+  }
 }
 
 .ios-flame-hero {

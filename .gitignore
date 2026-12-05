@@ -3,3 +3,8 @@
 # Xcode / macOS junk
 xcuserdata/
 .DS_Store
+
+# Python virtualenvs & caches (never commit site-packages or .pyd binaries)
+**/.venv/
+**/__pycache__/
+*.pyc

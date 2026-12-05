@@ -33,7 +33,12 @@ struct Pairing: Codable, Equatable {
     var unoQBaseURL: URL? {
         var raw = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
-        if !raw.lowercased().hasPrefix("http://") && !raw.lowercased().hasPrefix("https://") {
+        let lower = raw.lowercased()
+        if lower.hasPrefix("wss://") {
+            raw = "https://" + raw.dropFirst(6)
+        } else if lower.hasPrefix("ws://") {
+            raw = "http://" + raw.dropFirst(5)
+        } else if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
             raw = "http://\(raw)"
         }
         while raw.hasSuffix("/") { raw.removeLast() }
@@ -140,19 +145,165 @@ enum UnoQFinder {
         return json["board"] != nil || json["camera_source"] != nil || json["frame_count"] != nil
     }
 
-    /// Checks all `candidates` at once and returns the first real UNO Q.
+    /// Checks `candidates` with bounded concurrency (max 24 in flight) and returns the first real UNO Q.
     static func firstUnoQ(in candidates: [String], timeout: TimeInterval) async -> String? {
-        await withTaskGroup(of: String?.self) { group in
-            for raw in candidates {
+        guard !candidates.isEmpty else { return nil }
+        let maxConcurrency = 24
+        return await withTaskGroup(of: String?.self) { group in
+            var nextIndex = 0
+            let initialCount = min(maxConcurrency, candidates.count)
+            while nextIndex < initialCount {
+                let raw = candidates[nextIndex]
+                nextIndex += 1
                 group.addTask { await isUnoQ(raw, timeout: timeout) ? raw : nil }
             }
-            for await result in group {
+            while let result = await group.next() {
                 if let hit = result {
                     group.cancelAll()
                     return hit
                 }
+                if !Task.isCancelled && nextIndex < candidates.count {
+                    let raw = candidates[nextIndex]
+                    nextIndex += 1
+                    group.addTask { await isUnoQ(raw, timeout: timeout) ? raw : nil }
+                }
             }
             return nil
+        }
+    }
+}
+
+/// Lightweight persistent WebSocket to Arduino UNO Q `/ws/control` for ~15 ms joystick driving
+/// and instant E-STOP/brake, with seamless fallback to single-connection HTTP `/api/drive`.
+final class UnoQControlSocket {
+    nonisolated private final class Delegate: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+        var onOpen: (@Sendable () -> Void)?
+        var onClose: (@Sendable () -> Void)?
+
+        nonisolated func urlSession(
+            _ session: URLSession,
+            webSocketTask: URLSessionWebSocketTask,
+            didOpenWithProtocol proto: String?
+        ) {
+            onOpen?()
+        }
+
+        nonisolated func urlSession(
+            _ session: URLSession,
+            webSocketTask: URLSessionWebSocketTask,
+            didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
+            reason: Data?
+        ) {
+            onClose?()
+        }
+
+        nonisolated func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            didCompleteWithError error: Error?
+        ) {
+            if error != nil {
+                onClose?()
+            }
+        }
+    }
+
+    private var session: URLSession?
+    private var delegate: Delegate?
+    private var task: URLSessionWebSocketTask?
+    private var currentURL: URL?
+    private(set) var isOpen = false
+
+    static func socketURL(for base: URL) -> URL? {
+        guard var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        c.scheme = c.scheme?.lowercased() == "https" ? "wss" : "ws"
+        c.path = "/ws/control"
+        c.query = nil
+        return c.url
+    }
+
+    func connect(to baseURL: URL) {
+        guard let url = Self.socketURL(for: baseURL) else { return }
+        if currentURL == url, task != nil { return }
+        disconnect()
+        currentURL = url
+
+        let del = Delegate()
+        let queue = OperationQueue()
+        queue.name = "com.pyrobot.unoq.control"
+        queue.maxConcurrentOperationCount = 1
+        let config = URLSessionConfiguration.ephemeral
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let sess = URLSession(configuration: config, delegate: del, delegateQueue: queue)
+        let wsTask = sess.webSocketTask(with: url)
+
+        del.onOpen = { [weak self, weak wsTask] in
+            Task { @MainActor [weak self, weak wsTask] in
+                guard let self, let wsTask, self.task === wsTask else { return }
+                self.isOpen = true
+            }
+        }
+        del.onClose = { [weak self, weak wsTask] in
+            Task { @MainActor [weak self, weak wsTask] in
+                guard let self, let wsTask, self.task === wsTask else { return }
+                self.teardownCurrent()
+            }
+        }
+
+        self.delegate = del
+        self.session = sess
+        self.task = wsTask
+        wsTask.resume()
+        drainReplies(on: wsTask)
+    }
+
+    func disconnect() {
+        currentURL = nil
+        teardownCurrent()
+    }
+
+    private func teardownCurrent() {
+        isOpen = false
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+        session?.invalidateAndCancel()
+        session = nil
+        delegate = nil
+    }
+
+    /// Sends JSON immediately over `/ws/control` if open. Returns false if unavailable so caller falls back to HTTP.
+    @discardableResult
+    func send(_ payload: [String: Any], onFailure: (@MainActor @Sendable () -> Void)? = nil) -> Bool {
+        guard isOpen, let wsTask = task, wsTask.state == .running,
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let text = String(data: data, encoding: .utf8)
+        else { return false }
+
+        wsTask.send(.string(text)) { [weak self, weak wsTask] error in
+            guard error != nil else { return }
+            Task { @MainActor [weak self, weak wsTask] in
+                if let self, let wsTask, self.task === wsTask {
+                    self.teardownCurrent()
+                }
+                onFailure?()
+            }
+        }
+        return true
+    }
+
+    private func drainReplies(on wsTask: URLSessionWebSocketTask) {
+        Task { [weak self] in
+            while true {
+                do {
+                    _ = try await wsTask.receive()
+                    guard self?.task === wsTask else { return }
+                } catch {
+                    guard let self, self.task === wsTask else { return }
+                    self.teardownCurrent()
+                    return
+                }
+            }
         }
     }
 }
@@ -291,41 +442,157 @@ nonisolated enum CameraStream {
         return clock.status().frames > 0
     }
 
-    /// Fallback when WebSockets are blocked: read /api/stream.mjpg in big chunks (not byte by byte).
-    @concurrent
-    static func runMJPEG(_ url: URL, onFrame: @escaping @Sendable (CameraPicture) async -> Void) async {
-        var req = URLRequest(url: url)
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.timeoutInterval = 10
-        guard let (bytes, resp) = try? await URLSession.shared.bytes(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
-        var buffer = Data()
-        buffer.reserveCapacity(256 * 1024)
-        var chunk = [UInt8]()
-        chunk.reserveCapacity(16 * 1024)
-        let soi = Data([0xFF, 0xD8]), eoi = Data([0xFF, 0xD9])
-        do {
-            for try await byte in bytes {
-                chunk.append(byte)
-                if chunk.count < 16 * 1024 && !(byte == 0xD9 && chunk.count >= 2 && chunk[chunk.count - 2] == 0xFF) {
-                    continue
-                }
-                buffer.append(contentsOf: chunk)
-                chunk.removeAll(keepingCapacity: true)
-                // Keep only the NEWEST complete frame in the buffer; drop older ones (no lag build-up).
-                guard let end = buffer.range(of: eoi, options: .backwards),
-                      let start = buffer.range(of: soi, options: .backwards, in: buffer.startIndex..<end.lowerBound)
-                else {
-                    if buffer.count > 2_000_000 { buffer.removeAll(keepingCapacity: true) }
-                    continue
-                }
+    nonisolated private final class MJPEGDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private var buffer = Data()
+        private var latestJPEG: Data?
+        private var isDecoding = false
+        private var finished = false
+        private var continuation: CheckedContinuation<Void, Never>?
+        private let onFrame: @Sendable (CameraPicture) async -> Void
+        private let soi = Data([0xFF, 0xD8])
+        private let eoi = Data([0xFF, 0xD9])
+
+        init(onFrame: @escaping @Sendable (CameraPicture) async -> Void) {
+            self.onFrame = onFrame
+            self.buffer.reserveCapacity(256 * 1024)
+        }
+
+        func setContinuation(_ continuation: CheckedContinuation<Void, Never>) {
+            lock.lock()
+            if finished {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                self.continuation = continuation
+                lock.unlock()
+            }
+        }
+
+        func finish() {
+            lock.lock()
+            guard !finished else {
+                lock.unlock()
+                return
+            }
+            finished = true
+            let cont = continuation
+            continuation = nil
+            latestJPEG = nil
+            buffer.removeAll(keepingCapacity: false)
+            lock.unlock()
+            cont?.resume()
+        }
+
+        nonisolated func urlSession(
+            _ session: URLSession,
+            dataTask: URLSessionDataTask,
+            didReceive response: URLResponse,
+            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+        ) {
+            if let http = response as? HTTPURLResponse, http.statusCode == 200 {
+                completionHandler(.allow)
+            } else {
+                completionHandler(.cancel)
+                finish()
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            lock.lock()
+            guard !finished else {
+                lock.unlock()
+                return
+            }
+            buffer.append(data)
+            var extracted: Data?
+            // Keep only the NEWEST complete frame in the buffer; drop older ones (no lag build-up).
+            if let end = buffer.range(of: eoi, options: .backwards),
+               let start = buffer.range(of: soi, options: .backwards, in: buffer.startIndex..<end.lowerBound) {
                 let jpeg = buffer.subdata(in: start.lowerBound..<end.upperBound)
                 buffer.removeSubrange(buffer.startIndex..<end.upperBound)
-                if Task.isCancelled { return }
-                if jpeg.count > 1000, let picture = decode(jpeg) {
+                if jpeg.count > 1000 {
+                    extracted = jpeg
+                }
+            } else if buffer.count > 2_000_000 {
+                buffer.removeAll(keepingCapacity: true)
+            }
+
+            var shouldStartDecode = false
+            if let jpeg = extracted {
+                latestJPEG = jpeg
+                if !isDecoding {
+                    isDecoding = true
+                    shouldStartDecode = true
+                }
+            }
+            lock.unlock()
+
+            if shouldStartDecode {
+                Task.detached(priority: .userInitiated) { [weak self] in
+                    await self?.drainDecodeLoop()
+                }
+            }
+        }
+
+        private func popNextJPEG() -> Data? {
+            lock.lock()
+            defer { lock.unlock() }
+            if finished {
+                isDecoding = false
+                latestJPEG = nil
+                return nil
+            }
+            if let jpeg = latestJPEG {
+                latestJPEG = nil
+                return jpeg
+            }
+            isDecoding = false
+            return nil
+        }
+
+        private func drainDecodeLoop() async {
+            while let jpeg = popNextJPEG() {
+                if let picture = CameraStream.decode(jpeg) {
                     await onFrame(picture)
                 }
             }
-        } catch {}
+        }
+
+        nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            finish()
+        }
+    }
+
+    /// Fallback when WebSockets are blocked: stream `/api/stream.mjpg` in full OS network chunks via `URLSessionDataDelegate`.
+    @concurrent
+    static func runMJPEG(_ url: URL, onFrame: @escaping @Sendable (CameraPicture) async -> Void) async {
+        let delegate = MJPEGDelegate(onFrame: onFrame)
+        let queue = OperationQueue()
+        queue.name = "com.pyrobot.mjpeg"
+        queue.maxConcurrentOperationCount = 1
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 10
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+        var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.timeoutInterval = 10
+        let dataTask = session.dataTask(with: req)
+        defer {
+            dataTask.cancel()
+            delegate.finish()
+            session.invalidateAndCancel()
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                delegate.setContinuation(continuation)
+                dataTask.resume()
+            }
+        } onCancel: {
+            dataTask.cancel()
+            delegate.finish()
+            session.invalidateAndCancel()
+        }
     }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -10,6 +10,14 @@ type Props = {
   objectFit?: "contain" | "cover";
   onStats?: (stats: { fps: number; rttMs: number; transport: "ws" | "mjpeg" }) => void;
 };
+
+const RETRY_DELAYS_MS = [500, 1200] as const;
+const MAX_WS_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
+const WS_RECOVERY_INTERVAL_MS = 20_000;
+
+const emptySubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 function toWsCameraUrl(baseUrl: string): string | null {
   try {
@@ -27,7 +35,8 @@ function toWsCameraUrl(baseUrl: string): string | null {
  * Zero-bufferbloat live camera viewer.
  * Connects to Arduino UNO Q's ACK-paced binary WebSocket (`/ws/camera`) with 1 frame in flight,
  * rendering via GPU `createImageBitmap` directly to `<canvas>` for instantaneous glass-to-glass
- * latency (< 45 ms on Wi-Fi, 0 queued frames). Falls back automatically to `/api/stream.mjpg`.
+ * latency (< 45 ms on Wi-Fi, 0 queued frames). Falls back automatically to `/api/stream.mjpg`
+ * and probes for WebSocket recovery every 20 s so brief Wi-Fi drops recover automatically.
  */
 export function ZeroLagCamera({
   baseUrl,
@@ -42,15 +51,19 @@ export function ZeroLagCamera({
     onStatsRef.current = onStats;
   }, [onStats]);
 
+  // Hydration-safe client check: avoids server/client HTML mismatch during SSR hydration
+  const mounted = useSyncExternalStore(emptySubscribe, getClientSnapshot, getServerSnapshot);
   const wsUrl = toWsCameraUrl(baseUrl);
-  const canUseWs = Boolean(wsUrl && typeof window !== "undefined" && typeof createImageBitmap !== "undefined");
-  const [failedWsUrl, setFailedWsUrl] = useState<string | null>(null);
-  const useMjpegFallback = !canUseWs || failedWsUrl === `${baseUrl}|${streamNonce}`;
+  const canUseWs = mounted && Boolean(wsUrl && typeof createImageBitmap !== "undefined");
+
+  const [recoveryTick, setRecoveryTick] = useState(0);
+  const [failedWsKey, setFailedWsKey] = useState<string | null>(null);
+  const activeKey = `${baseUrl}|${streamNonce}|${recoveryTick}`;
+  const useMjpegFallback = mounted && (!canUseWs || failedWsKey === activeKey);
   const [liveBadge, setLiveBadge] = useState<{ fps: number; rttMs: number; transport: "ws" | "mjpeg" } | null>(null);
 
   useEffect(() => {
-    if (!canUseWs || !wsUrl) return;
-    const key = `${baseUrl}|${streamNonce}`;
+    if (!canUseWs || !wsUrl || failedWsKey === activeKey) return;
     let cancelled = false;
     let ws: WebSocket | null = null;
     let retryTimer: number | null = null;
@@ -61,31 +74,53 @@ export function ZeroLagCamera({
     let lastAckSent = performance.now();
     let lastUiUpdate = 0;
 
+    const fallbackToMjpeg = () => {
+      if (cancelled) return;
+      cancelled = true;
+      failCount = MAX_WS_ATTEMPTS;
+      if (retryTimer) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (firstFrameTimer) {
+        window.clearTimeout(firstFrameTimer);
+        firstFrameTimer = null;
+      }
+      const sock = ws;
+      ws = null;
+      try {
+        sock?.close();
+      } catch {
+        // ignore
+      }
+      setLiveBadge(null);
+      setFailedWsKey(activeKey);
+      onStatsRef.current?.({ fps: 0, rttMs: 0, transport: "mjpeg" });
+    };
+
     const connect = () => {
       if (cancelled) return;
+      // Reset per-connection state so reconnections never inherit stale frame timing
+      gotFirstFrame = false;
+      frameTimes = [];
+      lastAckSent = performance.now();
+      lastUiUpdate = 0;
+
       let sock: WebSocket;
       try {
         sock = new WebSocket(wsUrl);
         sock.binaryType = "blob";
         ws = sock;
       } catch {
-        setLiveBadge(null);
-        setFailedWsUrl(key);
+        fallbackToMjpeg();
         return;
       }
 
-      // If a tunnel proxy stalls or blocks WebSocket upgrade, fall back to live MJPEG within 3.5s
+      // If a tunnel proxy stalls or blocks WebSocket upgrade, fall back cleanly to live MJPEG within 3.5s
       if (firstFrameTimer) window.clearTimeout(firstFrameTimer);
       firstFrameTimer = window.setTimeout(() => {
         if (!cancelled && ws === sock && !gotFirstFrame) {
-          try {
-            sock.close();
-          } catch {
-            // ignore
-          }
-          setLiveBadge(null);
-          setFailedWsUrl(key);
-          onStatsRef.current?.({ fps: 0, rttMs: 0, transport: "mjpeg" });
+          fallbackToMjpeg();
         }
       }, 3500);
 
@@ -167,14 +202,18 @@ export function ZeroLagCamera({
       sock.onclose = () => {
         if (cancelled || ws !== sock) return;
         ws = null;
+        if (firstFrameTimer) {
+          window.clearTimeout(firstFrameTimer);
+          firstFrameTimer = null;
+        }
         setLiveBadge(null);
         failCount += 1;
-        if (failCount >= 2) {
-          setFailedWsUrl(key);
-          onStatsRef.current?.({ fps: 0, rttMs: 0, transport: "mjpeg" });
+        if (failCount >= MAX_WS_ATTEMPTS) {
+          fallbackToMjpeg();
           return;
         }
-        retryTimer = window.setTimeout(connect, 500);
+        const delay = RETRY_DELAYS_MS[Math.min(failCount - 1, RETRY_DELAYS_MS.length - 1)];
+        retryTimer = window.setTimeout(connect, delay);
       };
     };
 
@@ -193,7 +232,80 @@ export function ZeroLagCamera({
       }
       setLiveBadge(null);
     };
-  }, [baseUrl, canUseWs, streamNonce, wsUrl]);
+  }, [activeKey, canUseWs, failedWsKey, wsUrl]);
+
+  // Periodic WebSocket recovery probe while in MJPEG fallback so brief Wi-Fi drops self-heal
+  useEffect(() => {
+    if (!useMjpegFallback || !canUseWs || !wsUrl) return;
+    let cancelled = false;
+    let probeSock: WebSocket | null = null;
+    let probeTimeout: number | null = null;
+    let scheduleTimer: number | null = null;
+
+    const cleanupProbe = () => {
+      if (probeTimeout) {
+        window.clearTimeout(probeTimeout);
+        probeTimeout = null;
+      }
+      const s = probeSock;
+      probeSock = null;
+      try {
+        s?.close();
+      } catch {
+        // ignore
+      }
+    };
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      scheduleTimer = window.setTimeout(runProbe, WS_RECOVERY_INTERVAL_MS);
+    };
+
+    const runProbe = () => {
+      if (cancelled) return;
+      cleanupProbe();
+      try {
+        const sock = new WebSocket(wsUrl);
+        sock.binaryType = "blob";
+        probeSock = sock;
+
+        probeTimeout = window.setTimeout(() => {
+          if (cancelled || probeSock !== sock) return;
+          cleanupProbe();
+          scheduleNext();
+        }, 3500);
+
+        sock.onmessage = (ev) => {
+          if (cancelled || probeSock !== sock) return;
+          if (!(ev.data instanceof Blob) && !(ev.data instanceof ArrayBuffer)) return;
+          cleanupProbe();
+          setRecoveryTick((n) => n + 1);
+        };
+
+        sock.onerror = () => {
+          if (cancelled || probeSock !== sock) return;
+          cleanupProbe();
+          scheduleNext();
+        };
+
+        sock.onclose = () => {
+          if (cancelled || probeSock !== sock) return;
+          cleanupProbe();
+          scheduleNext();
+        };
+      } catch {
+        scheduleNext();
+      }
+    };
+
+    scheduleNext();
+
+    return () => {
+      cancelled = true;
+      if (scheduleTimer) window.clearTimeout(scheduleTimer);
+      cleanupProbe();
+    };
+  }, [canUseWs, useMjpegFallback, wsUrl]);
 
   if (useMjpegFallback) {
     return (

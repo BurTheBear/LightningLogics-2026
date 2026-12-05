@@ -159,25 +159,32 @@ export function IncidentTable() {
     const boardZone = snap?.config.zone || "Arduino UNO Q";
     const boardName = snap?.board || "Qualcomm Arduino UNO Q";
 
-    const fromUnoQ: RealIncidentRow[] = unoqEvents
-      .map((ev, idx) => {
-        const { label, sortMs } = formatEventTime(ev.timestamp);
-        const { kind, status, tone } = classifyUnoQEvent(ev.level, ev.message);
-        const confMatch = ev.message.match(/(\d{1,3})%/);
-        return {
-          id: `UNOQ-${idx + 1}`,
-          when: label,
-          kind,
-          zone: boardZone,
-          action: ev.message,
-          confirmedBy: boardName,
-          confidence: confMatch ? `${confMatch[1]}%` : "—",
-          status,
-          tone,
-          sortMs: sortMs || idx,
-        };
-      })
-      .sort((a, b) => b.sortMs - a.sortMs);
+    const fromUnoQ: RealIncidentRow[] = (() => {
+      const seenKeys = new Map<string, number>();
+      return unoqEvents
+        .map((ev, idx) => {
+          const { label, sortMs } = formatEventTime(ev.timestamp);
+          const { kind, status, tone } = classifyUnoQEvent(ev.level, ev.message);
+          const confMatch = ev.message.match(/(\d{1,3})%/);
+          const baseKey = `UNOQ-${ev.timestamp}-${ev.message.slice(0, 24)}`;
+          const dup = seenKeys.get(baseKey) ?? 0;
+          seenKeys.set(baseKey, dup + 1);
+          const stableId = dup === 0 ? baseKey : `${baseKey}-${dup}`;
+          return {
+            id: stableId,
+            when: label,
+            kind,
+            zone: boardZone,
+            action: ev.message,
+            confirmedBy: boardName,
+            confidence: confMatch ? `${confMatch[1]}%` : "—",
+            status,
+            tone,
+            sortMs: sortMs || idx,
+          };
+        })
+        .sort((a, b) => b.sortMs - a.sortMs);
+    })();
 
     return [...fromLive, ...fromUnoQ];
   }, [isSample, liveIncidents, snap]);
@@ -303,7 +310,10 @@ export function IncidentTable() {
             <tbody className="divide-y divide-line">
               {shown.map((i) => (
                 <tr key={i.id} className="transition-colors hover:bg-fill">
-                  <td className="tabular px-4 py-3.5 font-mono text-[12.5px] text-ink-2">
+                  <td
+                    title={i.id}
+                    className="tabular max-w-[190px] truncate px-4 py-3.5 font-mono text-[12.5px] text-ink-2"
+                  >
                     {i.id}
                   </td>
                   <td className="tabular whitespace-nowrap px-4 py-3.5">

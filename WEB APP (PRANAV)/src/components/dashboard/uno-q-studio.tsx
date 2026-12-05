@@ -24,10 +24,13 @@ import {
   getDefaultUnoQUrl,
   getSavedUnoQUrl,
   saveUnoQUrl,
+  subscribeUnoQUrl,
+  syncUnoQDefaultTunnelOnce,
   type UnoQBatteryStatus,
   type UnoQSceneVerifier,
   type UnoQTriangulation,
 } from "@/lib/uno-q-live";
+import { useDemoUser } from "@/lib/demo-user";
 import type { TwinCameraPreset } from "@/components/dashboard/pyrobot-twin-3d";
 import { ZeroLagCamera } from "@/components/dashboard/zero-lag-camera";
 import { AnalogJoystick } from "@/components/dashboard/analog-joystick";
@@ -144,6 +147,8 @@ function normalizeBaseUrl(raw: string): string {
 }
 
 export function UnoQStudio() {
+  const { user, isSupervisor } = useDemoUser();
+  const isGuest = user.role === "Guest";
   const [urlInput, setUrlInput] = useState(() => getDefaultUnoQUrl());
   const [baseUrl, setBaseUrl] = useState(() => getDefaultUnoQUrl());
   const [status, setStatus] = useState<UnoQStatus | null>(null);
@@ -152,6 +157,7 @@ export function UnoQStudio() {
   const [twinPreset, setTwinPreset] = useState<TwinCameraPreset>("hero");
   const [streamNonce, setStreamNonce] = useState(0);
   const [busyAction, setBusyAction] = useState(false);
+  const [confirmDeploy, setConfirmDeploy] = useState(false);
   const [batteryMsg, setBatteryMsg] = useState<string | null>(null);
 
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
@@ -171,26 +177,19 @@ export function UnoQStudio() {
     };
   }, []);
 
-  // Zero-setup auto-connect: respects saved/?unoq= URL first, then auto-discovers Wi-Fi LAN or HTTPS tunnel
+  // Sync with saved/?unoq= URL and any discovery completed by RobotProvider without duplicate mount discovery
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const initial = getSavedUnoQUrl();
-      if (!cancelled) {
-        setUrlInput(initial);
-        setBaseUrl(initial);
-      }
-      lastDiscoverAtRef.current = Date.now();
-      const found = await discoverUnoQUrl(3500);
-      if (!cancelled && found && found !== baseUrlRef.current) {
-        setUrlInput(found);
-        setBaseUrl(found);
+    syncUnoQDefaultTunnelOnce();
+    const syncSaved = () => {
+      const saved = getSavedUnoQUrl();
+      if (saved && saved !== baseUrlRef.current) {
+        setUrlInput(saved);
+        setBaseUrl(saved);
         setStreamNonce((n) => n + 1);
       }
-    })();
-    return () => {
-      cancelled = true;
     };
+    queueMicrotask(syncSaved);
+    return subscribeUnoQUrl(syncSaved);
   }, []);
 
   // Smooth Lenis scroll + GSAP entrance animations
@@ -289,77 +288,88 @@ export function UnoQStudio() {
     };
   }, [fetchStatus]);
 
-  // Crisp HiDPI optical detection overlay over the live UNO Q RGB webcam stream
+  // Crisp HiDPI optical detection overlay over the live UNO Q RGB webcam stream (updates on resize too)
   useEffect(() => {
     const canvas = hudCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = canvas.clientWidth || 640;
-    const h = canvas.clientHeight || 360;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    const drawHud = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth || 640;
+      const h = canvas.clientHeight || 360;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
 
-    if (hudMode === "raw" || !status) return;
+      if (!online || hudMode === "raw" || !status) return;
 
-    const [srcW, srcH] = status?.frame_size ?? [1280, 720];
-    const scale = Math.min(w / srcW, h / srcH);
-    const dispW = srcW * scale;
-    const dispH = srcH * scale;
-    const offX = (w - dispW) / 2;
-    const offY = (h - dispH) / 2;
+      const [srcW, srcH] = status?.frame_size ?? [1280, 720];
+      const scale = Math.min(w / srcW, h / srcH);
+      const dispW = srcW * scale;
+      const dispH = srcH * scale;
+      const offX = (w - dispW) / 2;
+      const offY = (h - dispH) / 2;
 
-    // Subtle center ±14% alignment corridor
-    const cx = offX + dispW / 2;
-    const band = dispW * 0.07;
-    ctx.strokeStyle = "rgba(2, 151, 222, 0.35)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.moveTo(cx - band, offY + 14);
-    ctx.lineTo(cx - band, offY + dispH - 14);
-    ctx.moveTo(cx + band, offY + 14);
-    ctx.lineTo(cx + band, offY + dispH - 14);
-    ctx.stroke();
-    ctx.setLineDash([]);
+      // Subtle center ±14% alignment corridor
+      const cx = offX + dispW / 2;
+      const band = dispW * 0.07;
+      ctx.strokeStyle = "rgba(2, 151, 222, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(cx - band, offY + 14);
+      ctx.lineTo(cx - band, offY + dispH - 14);
+      ctx.moveTo(cx + band, offY + 14);
+      ctx.lineTo(cx + band, offY + dispH - 14);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-    const drawBox = (det: Detection, stroke: string) => {
-      const [x1, y1, x2, y2] = det.bbox_xyxy;
-      const bx = offX + x1 * scale;
-      const by = offY + y1 * scale;
-      const bw = Math.max(8, (x2 - x1) * scale);
-      const bh = Math.max(8, (y2 - y1) * scale);
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(bx, by, bw, bh);
+      const drawBox = (det: Detection, stroke: string) => {
+        const [x1, y1, x2, y2] = det.bbox_xyxy;
+        const bx = offX + x1 * scale;
+        const by = offY + y1 * scale;
+        const bw = Math.max(8, (x2 - x1) * scale);
+        const bh = Math.max(8, (y2 - y1) * scale);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, by, bw, bh);
 
-      const distCm = det.distance_cm;
-      const distLabel =
-        typeof distCm === "number" && Number.isFinite(distCm)
-          ? ` · ~${(det.distance_ft ?? distCm / 30.48).toFixed(1)} ft (${Math.round(distCm)} cm)`
-          : "";
-      const label = `${det.label.toUpperCase()} ${Math.round(det.confidence * 100)}%${distLabel}`;
-      ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-      const tw = ctx.measureText(label).width + 12;
-      ctx.fillStyle = "rgba(2, 7, 10, 0.85)";
-      ctx.fillRect(bx, Math.max(offY, by - 20), tw, 18);
-      ctx.fillStyle = stroke;
-      ctx.fillText(label, bx + 6, Math.max(offY + 13, by - 7));
+        const distCm = det.distance_cm;
+        const distLabel =
+          typeof distCm === "number" && Number.isFinite(distCm)
+            ? ` · ~${(det.distance_ft ?? distCm / 30.48).toFixed(1)} ft (${Math.round(distCm)} cm)`
+            : "";
+        const label = `${det.label.toUpperCase()} ${Math.round(det.confidence * 100)}%${distLabel}`;
+        ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const tw = ctx.measureText(label).width + 12;
+        const maxLabelX = Math.max(offX, offX + dispW - tw);
+        const labelX = Math.max(offX, Math.min(bx, maxLabelX));
+        const labelY = Math.max(offY, by - 20);
+        ctx.fillStyle = "rgba(2, 7, 10, 0.85)";
+        ctx.fillRect(labelX, labelY, tw, 18);
+        ctx.fillStyle = stroke;
+        ctx.fillText(label, labelX + 6, labelY + 13);
+      };
+
+      for (const ob of status.obstacle_detections || []) {
+        drawBox(ob, ob.label === "person" ? "#F59E0B" : "#0297DE");
+      }
+      for (const fd of status.fire_detections || []) {
+        drawBox(fd, fd.label === "dangerous_fire" ? "#FC734D" : fd.label === "safe_candle_or_flame" ? "#2ECC71" : "#94A3B8");
+      }
     };
 
-    for (const ob of status.obstacle_detections || []) {
-      drawBox(ob, ob.label === "person" ? "#F59E0B" : "#0297DE");
-    }
-    for (const fd of status.fire_detections || []) {
-      drawBox(fd, fd.label === "dangerous_fire" ? "#FC734D" : fd.label === "safe_candle_or_flame" ? "#2ECC71" : "#94A3B8");
-    }
-  }, [status, hudMode]);
+    drawHud();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => drawHud());
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [status, hudMode, online]);
 
   async function postApi(path: string, payload?: Record<string, unknown>) {
     setBusyAction(true);
@@ -627,7 +637,7 @@ export function UnoQStudio() {
                   <span
                     className={cn(
                       "size-2 shrink-0 rounded-full",
-                      !status?.obstacle_model ? "bg-ink-3" : nav?.person_clear === false ? "bg-ember" : "bg-brand",
+                      !status?.obstacle_model ? "bg-ink-3" : nav?.obstacle_blocking ? "bg-ember" : "bg-brand",
                     )}
                   />
                 </div>
@@ -969,42 +979,87 @@ export function UnoQStudio() {
 
             <div className="flex flex-col gap-2">
               {safety?.manual_stop ? (
-                <button
-                  type="button"
-                  disabled={!online || busyAction}
-                  onClick={() => postApi("/api/clear_estop")}
-                  className="ios-cta-primary h-12 w-full text-[14px] disabled:opacity-50"
-                >
-                  Clear E-STOP
-                </button>
+                isSupervisor ? (
+                  <button
+                    type="button"
+                    disabled={!online || busyAction}
+                    onClick={() => postApi("/api/clear_estop")}
+                    className="ios-cta-primary h-12 w-full text-[14px] disabled:opacity-50"
+                  >
+                    Clear E-STOP
+                  </button>
+                ) : (
+                  <div className="rounded-xl border border-estop/40 bg-alert-soft px-3.5 py-2.5 text-center text-[12.5px] font-medium text-ink">
+                    E-STOP latched — ask a <span className="font-semibold text-alert">Supervisor</span> (Dana) to clear E-STOP.
+                  </div>
+                )
               ) : (
                 <button
                   type="button"
                   disabled={!online || busyAction}
-                  onClick={() => postApi("/api/estop")}
+                  onClick={() => {
+                    setConfirmDeploy(false);
+                    void postApi("/api/estop");
+                  }}
                   className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-estop text-[14px] font-bold uppercase tracking-wider text-white shadow-[0_10px_28px_-10px_rgba(229,72,77,0.7)] hover:brightness-110 disabled:opacity-50"
                 >
                   <OctagonX className="size-5" /> Emergency Stop (E-STOP)
                 </button>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!online || busyAction || Boolean(safety?.manual_stop) || Boolean(safety?.deploying) || !safety?.blanket_loaded}
-                  onClick={() => postApi("/api/deploy_blanket")}
-                  className="ios-cta-flame inline-flex h-11 items-center justify-center gap-1.5 text-[13px] disabled:opacity-40"
+              {confirmDeploy && online && !safety?.manual_stop && !safety?.deploying && safety?.blanket_loaded ? (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirm fire blanket deployment"
+                  className="msg-in rounded-2xl border border-ember/45 bg-ember-soft p-3.5"
                 >
-                  <Flame className="size-4" /> Deploy 180° Blanket
-                </button>
-                <button
-                  type="button"
-                  disabled={!online || busyAction}
-                  onClick={() => postApi("/api/reload_blanket")}
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-fill text-[13px] font-medium text-ink hover:border-brand/60 disabled:opacity-40"
-                >
-                  <RotateCcw className="size-4" /> Reload (0°)
-                </button>
-              </div>
+                  <p className="text-[14px] font-semibold text-ink">Deploy 180° fire blanket now?</p>
+                  <p className="mt-0.5 text-[12.5px] text-ink-2">
+                    Only for a small pan fire at ~1.0 ft (30.5 cm). Keep hands clear of the arm.
+                  </p>
+                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeploy(false)}
+                      className="press h-10 rounded-xl border border-line bg-surface text-[13px] font-medium text-ink hover:bg-fill"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => {
+                        setConfirmDeploy(false);
+                        void postApi("/api/deploy_blanket");
+                      }}
+                      className="ios-cta-flame h-10 text-[13px] disabled:opacity-40"
+                    >
+                      Yes, deploy
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={!online || busyAction || Boolean(safety?.manual_stop) || Boolean(safety?.deploying) || !safety?.blanket_loaded}
+                    onClick={() => setConfirmDeploy(true)}
+                    className="ios-cta-flame inline-flex h-11 items-center justify-center gap-1.5 text-[13px] disabled:opacity-40"
+                  >
+                    <Flame className="size-4" /> Deploy 180° Blanket
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!online || busyAction}
+                    onClick={() => {
+                      setConfirmDeploy(false);
+                      void postApi("/api/reload_blanket");
+                    }}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-fill text-[13px] font-medium text-ink hover:border-brand/60 disabled:opacity-40"
+                  >
+                    <RotateCcw className="size-4" /> Reload (0°)
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -1102,7 +1157,7 @@ export function UnoQStudio() {
                         <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-on-brand">
                           <CheckCircle2 className="size-3" /> {online ? "Active" : "Installed"}
                         </span>
-                        {online && (m.activeFire || m.activeObstacle) && (
+                        {online && !isGuest && (m.activeFire || m.activeObstacle) && (
                           <button
                             type="button"
                             disabled={busyAction}
@@ -1123,7 +1178,8 @@ export function UnoQStudio() {
                     ) : (
                       <button
                         type="button"
-                        disabled={!online || busyAction}
+                        disabled={!online || busyAction || isGuest}
+                        title={isGuest ? "Switch to Supervisor or Chef to change on-chip models" : undefined}
                         onClick={() =>
                           postApi(
                             "/api/model",
@@ -1141,8 +1197,18 @@ export function UnoQStudio() {
             </div>
 
             <div className="mt-auto rounded-xl border border-line bg-fill/60 px-3.5 py-2.5 font-mono text-[11px] text-ink-2">
-              All 3 Atharv ONNX networks execute locally on the Arduino UNO Q with zero cloud round-trip. Click{" "}
-              <span className="text-ink">Activate</span> on any installed model to hot-swap on-chip.
+              {isGuest ? (
+                <>
+                  Guest mode: live telemetry, joystick, E-STOP, Check Battery, and Zero Pose are active. Switch to{" "}
+                  <span className="text-ink">Dana (Supervisor)</span> or <span className="text-ink">Priya (Chef)</span>{" "}
+                  in the top bar to hot-swap or unload on-chip models.
+                </>
+              ) : (
+                <>
+                  All 3 Atharv ONNX networks execute locally on the Arduino UNO Q with zero cloud round-trip. Click{" "}
+                  <span className="text-ink">Activate</span> on any installed model to hot-swap on-chip.
+                </>
+              )}
             </div>
           </div>
         </section>

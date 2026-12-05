@@ -20,6 +20,8 @@ type Props = {
   speedLimit?: number;
   onSpeedChange?: (limit: number) => void;
   onEstop?: () => void;
+  onDrive?: (throttle: number, steer: number, speedLimit: number) => void;
+  onStop?: () => void;
 };
 
 function toWsControlUrl(baseUrl: string): string | null {
@@ -37,7 +39,8 @@ function toWsControlUrl(baseUrl: string): string | null {
 /**
  * Web twin of the iOS Liquid Glass `AnalogJoystickView` (pyrobot app/MyApp/ControlView.swift).
  * Supports touch/mouse pointer drag + WASD/Arrow keys + Spacebar instant brake, streaming
- * directly over zero-RTT WebSocket `/ws/control` (with HTTP `/api/drive` fallback).
+ * directly over zero-RTT WebSocket `/ws/control` (or optional Pyro Connect relay callbacks,
+ * with serialized HTTP `/api/drive` fallback).
  */
 export function AnalogJoystick({
   baseUrl,
@@ -46,6 +49,8 @@ export function AnalogJoystick({
   speedLimit = 0.5,
   onSpeedChange,
   onEstop,
+  onDrive,
+  onStop,
 }: Props) {
   const padSize = 216;
   const knobSize = 72;
@@ -53,9 +58,14 @@ export function AnalogJoystick({
 
   const padRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const httpAbortRef = useRef<AbortController | null>(null);
+  const httpInFlightRef = useRef(false);
+  const activePointerIdRef = useRef<number | null>(null);
   const loopRef = useRef<number | null>(null);
   const draggingRef = useRef(false);
   const onlineRef = useRef(online);
+  const onDriveRef = useRef(onDrive);
+  const onStopRef = useRef(onStop);
   const lastImmediateSendRef = useRef(0);
   const vecRef = useRef<{ throttle: number; steer: number }>({ throttle: 0, steer: 0 });
   const speedRef = useRef<number>(speedLimit);
@@ -68,17 +78,22 @@ export function AnalogJoystick({
   const [wsReady, setWsReady] = useState(false);
 
   const activeSpeed = onSpeedChange ? speedLimit : localSpeed;
+  const useRelay = Boolean(onDrive);
   useEffect(() => {
     speedRef.current = activeSpeed;
   }, [activeSpeed]);
   useEffect(() => {
     onlineRef.current = online;
   }, [online]);
+  useEffect(() => {
+    onDriveRef.current = onDrive;
+    onStopRef.current = onStop;
+  }, [onDrive, onStop]);
   const isReady = online && !locked;
 
-  // Persistent zero-RTT WebSocket control channel to UNO Q
+  // Persistent zero-RTT WebSocket control channel to UNO Q (skipped when routing via Pyro Connect relay)
   useEffect(() => {
-    if (!online) {
+    if (!online || useRelay) {
       wsRef.current?.close();
       wsRef.current = null;
       return;
@@ -123,22 +138,56 @@ export function AnalogJoystick({
       }
       setWsReady(false);
     };
-  }, [baseUrl, online]);
+  }, [baseUrl, online, useRelay]);
 
   const sendPayload = useCallback(
-    (payload: Record<string, unknown>) => {
+    (payload: Record<string, unknown>, urgent = false) => {
+      const isStop = payload.cmd === "stop";
+      if (isStop && onStopRef.current) {
+        onStopRef.current();
+        return;
+      }
+      if (!isStop && onDriveRef.current) {
+        onDriveRef.current(
+          Number(payload.throttle ?? 0),
+          Number(payload.steer ?? 0),
+          Number(payload.speed_limit ?? speedRef.current),
+        );
+        return;
+      }
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(payload));
         return;
       }
       if (!onlineRef.current) return;
+
+      // Serialize HTTP fallback: skip overlapping keepalive ticks while one is in flight,
+      // but immediately abort any pending request before sending "stop" or a newer drive vector.
+      if (!isStop && !urgent && httpInFlightRef.current) return;
+      if (httpAbortRef.current) {
+        httpAbortRef.current.abort();
+        httpAbortRef.current = null;
+        httpInFlightRef.current = false;
+      }
+      const ctrl = new AbortController();
+      httpAbortRef.current = ctrl;
+      if (!isStop) httpInFlightRef.current = true;
+
       void fetch(`${baseUrl}/api/drive`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        keepalive: true,
-      }).catch(() => {});
+        signal: ctrl.signal,
+        keepalive: isStop,
+      })
+        .catch(() => {})
+        .finally(() => {
+          if (httpAbortRef.current === ctrl) {
+            httpAbortRef.current = null;
+            httpInFlightRef.current = false;
+          }
+        });
     },
     [baseUrl],
   );
@@ -157,6 +206,7 @@ export function AnalogJoystick({
         loopRef.current !== null ||
         vecRef.current.throttle !== 0 ||
         vecRef.current.steer !== 0;
+      activePointerIdRef.current = null;
       draggingRef.current = false;
       keysDown.current.clear();
       clearDriveLoop();
@@ -165,32 +215,38 @@ export function AnalogJoystick({
       setKnob({ x: 0, y: 0 });
       setReadout({ thr: 0, str: 0 });
       if (sendStop && onlineRef.current && wasActive) {
-        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 }, true);
       }
     },
     [clearDriveLoop, sendPayload],
   );
 
-  const sendDriveTick = useCallback(() => {
-    const { throttle, steer } = vecRef.current;
-    lastImmediateSendRef.current = performance.now();
-    sendPayload({
-      cmd: "drive",
-      throttle,
-      steer,
-      speed_limit: speedRef.current,
-      duration_ms: 300,
-    });
-  }, [sendPayload]);
+  const sendDriveTick = useCallback(
+    (urgent = false) => {
+      const { throttle, steer } = vecRef.current;
+      lastImmediateSendRef.current = performance.now();
+      sendPayload(
+        {
+          cmd: "drive",
+          throttle,
+          steer,
+          speed_limit: speedRef.current,
+          duration_ms: 300,
+        },
+        urgent,
+      );
+    },
+    [sendPayload],
+  );
 
   const startDriveLoop = useCallback(
     (immediate = false) => {
       if (loopRef.current) {
-        if (immediate) sendDriveTick();
+        if (immediate) sendDriveTick(true);
         return;
       }
-      sendDriveTick();
-      loopRef.current = window.setInterval(sendDriveTick, 95);
+      sendDriveTick(true);
+      loopRef.current = window.setInterval(() => sendDriveTick(false), 95);
     },
     [sendDriveTick],
   );
@@ -198,32 +254,45 @@ export function AnalogJoystick({
   useEffect(() => {
     if (locked || !online) {
       const wasMoving = loopRef.current !== null || vecRef.current.throttle !== 0 || vecRef.current.steer !== 0;
+      activePointerIdRef.current = null;
       draggingRef.current = false;
       keysDown.current.clear();
       clearDriveLoop();
       vecRef.current = { throttle: 0, steer: 0 };
+      // Clear React drag/knob state cleanly so clearing E-STOP never restores a stale mid-drag knob
+      queueMicrotask(() => {
+        setDragging(false);
+        setKnob({ x: 0, y: 0 });
+        setReadout({ thr: 0, str: 0 });
+      });
       if (online && locked && wasMoving) {
-        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 }, true);
       }
     }
   }, [clearDriveLoop, locked, online, sendPayload]);
 
-  const wsConnected = online && wsReady;
+  const wsConnected = online && (useRelay || wsReady);
   const activeKnob = isReady ? knob : { x: 0, y: 0 };
   const activeDragging = isReady && dragging;
   const activeReadout = isReady ? readout : { thr: 0, str: 0 };
 
-  // On unmount: clear timers/keys and send stop only if actively driving while online (no setState after unmount)
+  // On unmount: clear timers/keys, abort pending HTTP drive, and send stop only if actively driving while online
   useEffect(() => {
     const keys = keysDown.current;
     return () => {
       const wasMoving = loopRef.current !== null || vecRef.current.throttle !== 0 || vecRef.current.steer !== 0;
+      activePointerIdRef.current = null;
       draggingRef.current = false;
       keys.clear();
       clearDriveLoop();
       vecRef.current = { throttle: 0, steer: 0 };
+      if (httpAbortRef.current) {
+        httpAbortRef.current.abort();
+        httpAbortRef.current = null;
+        httpInFlightRef.current = false;
+      }
       if (onlineRef.current && wasMoving) {
-        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+        sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 }, true);
       }
     };
   }, [clearDriveLoop, sendPayload]);
@@ -256,7 +325,7 @@ export function AnalogJoystick({
       if (thr === 0 && str === 0) {
         clearDriveLoop();
         if (prev.throttle !== 0 || prev.steer !== 0) {
-          sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 });
+          sendPayload({ cmd: "stop", throttle: 0, steer: 0, speed_limit: speedRef.current, duration_ms: 0 }, true);
         }
       } else {
         const now = performance.now();
@@ -381,7 +450,7 @@ export function AnalogJoystick({
               wsConnected && isReady ? "bg-ok" : locked ? "bg-estop" : "bg-ink-3",
             )}
           />
-          {locked ? "LOCKED" : wsConnected ? "ZERO-LAG WS" : online ? "HTTP" : "OFFLINE"}
+          {locked ? "LOCKED" : useRelay && online ? "RELAY WS" : wsConnected ? "ZERO-LAG WS" : online ? "HTTP" : "OFFLINE"}
         </span>
       </div>
 
@@ -391,23 +460,26 @@ export function AnalogJoystick({
         role="application"
         aria-label="PyroBot analog drive joystick"
         onPointerDown={(e) => {
-          if (!isReady) return;
+          if (!isReady || activePointerIdRef.current !== null) return;
+          activePointerIdRef.current = e.pointerId;
           e.currentTarget.setPointerCapture(e.pointerId);
           draggingRef.current = true;
           setDragging(true);
           updateFromClientXY(e.clientX, e.clientY);
         }}
         onPointerMove={(e) => {
-          if (!draggingRef.current || !isReady) return;
+          if (!draggingRef.current || !isReady || activePointerIdRef.current !== e.pointerId) return;
           updateFromClientXY(e.clientX, e.clientY);
         }}
         onPointerUp={(e) => {
+          if (activePointerIdRef.current !== e.pointerId) return;
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
           if (draggingRef.current) stopNow();
         }}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          if (activePointerIdRef.current !== e.pointerId) return;
           if (draggingRef.current) stopNow();
         }}
         style={{ width: padSize, height: padSize }}

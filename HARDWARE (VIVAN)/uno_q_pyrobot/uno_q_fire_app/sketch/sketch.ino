@@ -121,6 +121,13 @@ bool set_drive(int leftPct, int rightPct) {
   //   Right forward = D3 LOW  (PWM on D5)
   driveFreenoveChannel(PIN_DIRECTION_LEFT, PIN_MOTOR_PWM_LEFT, true, leftPct);
   driveFreenoveChannel(PIN_DIRECTION_RIGHT, PIN_MOTOR_PWM_RIGHT, false, rightPct);
+
+  // Re-check E-STOP after writing pins to close TOCTOU window with concurrent trigger_estop()
+  if (g_estopLatched) {
+    cutMotorsNow();
+    cutServoNow();
+    return false;
+  }
   return true;
 }
 
@@ -137,6 +144,12 @@ bool set_arm(int angleDeg) {
   g_servoStartMs        = millis();
   g_servoPulseImmediate = true;
   g_servoActive         = true;
+
+  if (g_estopLatched) {
+    cutMotorsNow();
+    cutServoNow();
+    return false;
+  }
   return true;
 }
 
@@ -262,19 +275,28 @@ void setup() {
 }
 
 void loop() {
-  unsigned long nowMs = millis();
-  unsigned long nowUs = micros();
+  // 0. Enforce latched E-STOP unconditionally (closes any TOCTOU window with Zephyr RPC threads)
+  if (g_estopLatched && (g_leftPct != 0 || g_rightPct != 0 || g_servoActive)) {
+    cutMotorsNow();
+    cutServoNow();
+  }
 
-  // 1. 650 ms dead-man motor watchdog (unsigned wraparound-safe)
-  unsigned long lastDriveMs = g_lastDriveMs;
-  if ((g_leftPct != 0 || g_rightPct != 0) && (nowMs - lastDriveMs > DEADMAN_WATCHDOG_MS)) {
+  // Snapshot RPC-updated timestamps BEFORE reading millis() so concurrent updates never underflow
+  unsigned long lastDriveMs  = g_lastDriveMs;
+  unsigned long servoStartMs = g_servoStartMs;
+  unsigned long nowMs        = millis();
+  unsigned long nowUs        = micros();
+
+  // 1. 650 ms dead-man motor watchdog (unsigned underflow-safe)
+  if ((g_leftPct != 0 || g_rightPct != 0) &&
+      nowMs >= lastDriveMs &&
+      (nowMs - lastDriveMs > DEADMAN_WATCHDOG_MS)) {
     cutMotorsNow();
   }
 
   // 2. 50 Hz servo pulse generation while blanket arm is positioning
   if (g_servoActive && !g_estopLatched) {
-    unsigned long servoStartMs = g_servoStartMs;
-    if (nowMs - servoStartMs >= SERVO_HOLD_MS) {
+    if (nowMs >= servoStartMs && (nowMs - servoStartMs >= SERVO_HOLD_MS)) {
       cutServoNow();
     } else if (g_servoPulseImmediate || (nowUs - g_lastServoPulseUs >= SERVO_PERIOD_US)) {
       g_servoPulseImmediate = false;

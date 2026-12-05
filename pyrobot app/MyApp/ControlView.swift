@@ -17,7 +17,10 @@ struct ControlView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     hero
                     VStack(alignment: .leading, spacing: 28) {
-                        if store.firePhase != .none {
+                        if store.isSampleMode {
+                            sampleModeBanner.riseIn()
+                        }
+                        if !store.isSampleMode && store.firePhase != .none {
                             VStack(spacing: 12) {
                                 FireProgressCard()
                                 if store.firePhase == .blanketDown {
@@ -29,9 +32,9 @@ struct ControlView: View {
                             }
                             .transition(.move(edge: .top).combined(with: .opacity))
                         }
-                        if !store.canControl { notReadyPanel.riseIn() }
+                        if !store.isSampleMode && !store.canControl { notReadyPanel.riseIn() }
                         drivePanel.riseIn(delay: 0.08)
-                        if store.firePhase == .none { blanketPanel.riseIn(delay: 0.14) }
+                        if store.isSampleMode || store.firePhase == .none { blanketPanel.riseIn(delay: 0.14) }
                         stations.riseIn(delay: 0.2)
                     }
                     .animation(.spring(duration: 0.5, bounce: 0.2), value: store.firePhase)
@@ -64,6 +67,7 @@ struct ControlView: View {
     // MARK: Hero: live camera as the poster
 
     private var title: String {
+        if store.isSampleMode { return "Sample preview" }
         guard store.canControl else { return "Pyro is offline" }
         if store.manualStop { return "Pyro is stopped" }
         if store.firePhase == .laying { return "Laying the blanket" }
@@ -72,11 +76,12 @@ struct ControlView: View {
 
     /// Connected, but no camera picture yet: show a loading skeleton instead of an empty poster.
     private var cameraLoading: Bool {
-        store.link == .connecting || (store.canControl && cameraImage == nil && !store.isSimulator)
+        !store.isSampleMode && (store.link == .connecting || (store.canControl && cameraImage == nil && !store.isSimulator))
     }
 
     /// The robot camera as a picture (nil until a real JPEG frame arrives; the simulator sends drawings).
     private var cameraImage: Image? {
+        guard !store.isSampleMode else { return nil }
         if let picture = store.cameraPicture {
             return Image(decorative: picture.image, scale: 1)
         }
@@ -97,7 +102,7 @@ struct ControlView: View {
                 // "Pyro is watching" + Stop button first, then the full camera picture under it.
                 VStack(spacing: 24) {
                     heroText
-                        .padding(.top, max(topInset, 59) + 60)
+                        .padding(.top, topInset + 56)
                     image
                         .resizable()
                         .interpolation(.high)
@@ -112,8 +117,16 @@ struct ControlView: View {
                 }
             } else {
                 ZStack(alignment: .bottom) {
-                    FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
-                    if cameraLoading {
+                    FlameBackdrop(heat: (!store.isSampleMode && store.fireActive) ? 1 : 0.3)
+                    if store.isSampleMode {
+                        Label("Sample preview", systemImage: "sparkles")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color.ink2)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule)
+                            .frame(maxHeight: .infinity)
+                    } else if cameraLoading {
                         // Skeleton of the camera picture while the first frame is on its way.
                         RoundedRectangle(cornerRadius: 26)
                             .fill(Color.white.opacity(0.06))
@@ -148,9 +161,11 @@ struct ControlView: View {
 
     private var heroText: some View {
         VStack(spacing: 14) {
-            HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera")
+            HeroBadge(text: store.isSampleMode
+                      ? "Sample"
+                      : (cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera"))
                 .contentTransition(.interpolate)
-            HeroTitle(text: title, color: store.fireActive ? .amber : .ink)
+            HeroTitle(text: title, color: (!store.isSampleMode && store.fireActive) ? .amber : .ink)
             StatusLine()
             mainButton
                 .padding(.top, 4)
@@ -160,10 +175,15 @@ struct ControlView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// No robot: pair it. Running: stop it. Stopped: start it again.
+    /// Sample mode: switch back to Live. No robot: pair it. Running: stop it. Stopped: start it again.
     @ViewBuilder
     private var mainButton: some View {
-        if !store.canControl {
+        if store.isSampleMode {
+            Button { store.dataMode = .live } label: {
+                Label("Switch to Live", systemImage: "dot.radiowaves.left.and.right")
+            }
+            .buttonStyle(.pyro(.brand))
+        } else if !store.canControl {
             Button { showPairing = true } label: {
                 Label("Pair the robot", systemImage: "qrcode.viewfinder")
             }
@@ -193,6 +213,18 @@ struct ControlView: View {
     }
 
     // MARK: Panels
+
+    private var sampleModeBanner: some View {
+        Panel(title: "Sample preview mode") {
+            Text("Showing sample controls and telemetry. Live hardware commands are paused until you switch back to Live.")
+                .font(.subheadline)
+                .foregroundStyle(Color.ink2)
+            Button { store.dataMode = .live } label: {
+                Label("Switch to Live", systemImage: "dot.radiowaves.left.and.right")
+            }
+            .buttonStyle(.pyro(.brand))
+        }
+    }
 
     private var notReadyPanel: some View {
         Panel(title: "Pyro isn't ready") {
@@ -256,8 +288,9 @@ struct ControlView: View {
                 .accessibilityLabel("Speed")
 
             HStack(spacing: 12) {
-                Image(systemName: (store.batteryPct ?? 100) <= 20 ? "battery.25percent" : "battery.75percent")
-                    .foregroundStyle((store.batteryPct ?? 100) <= 20 ? Color.stopRed : Color.okGreen)
+                let lowBattery = !store.isSampleMode && (store.batteryPct ?? 100) <= 20
+                Image(systemName: lowBattery ? "battery.25percent" : "battery.75percent")
+                    .foregroundStyle(lowBattery ? Color.stopRed : Color.okGreen)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Battery power")
                         .font(.caption.weight(.semibold))
@@ -288,6 +321,9 @@ struct ControlView: View {
     }
 
     private var batteryReadout: String {
+        if store.isSampleMode {
+            return "85% · 7.95V · Sample"
+        }
         if let pct = store.batteryPct {
             if let v = store.batteryVoltageV {
                 return String(format: "%d%% · %.2fV", pct, v)
@@ -295,15 +331,15 @@ struct ControlView: View {
             return "\(pct)%"
         }
         if let v = store.batteryVoltageV {
-            return String(format: "USB %.2fV · wire A1", v)
+            return String(format: "USB %.2fV · Freenove A0 divider", v)
         }
         return store.canControl ? "Tap Check" : "Connect to read"
     }
 
     @ViewBuilder
     private var blanketPanel: some View {
-        let laid = store.blanketLoaded == false
-        let deploying = store.deploying
+        let laid = !store.isSampleMode && store.blanketLoaded == false
+        let deploying = !store.isSampleMode && store.deploying
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader(title: "Fire blanket")
             Panel {
@@ -323,7 +359,7 @@ struct ControlView: View {
                                 ? (store.fireOutConfirmed
                                    ? "Stow the arm and mark the fire blanket reloaded once a fresh blanket is fitted."
                                    : "Is the fire out? Confirm below or reload the blanket once it's safe.")
-                                : "Pyro lays it on its own when it's over 80% sure. Lay it by hand here for a small pan fire."))
+                                : "Pyro lays it on its own when it's over 50% sure. Lay it by hand here for a small pan fire."))
                             .font(.subheadline)
                             .foregroundStyle(Color.ink2)
                     }
@@ -351,7 +387,7 @@ struct ControlView: View {
                     .buttonStyle(.pyro(store.fireOutConfirmed ? .brand : .quiet))
                 } else {
                     Button {
-                        if store.canControl && !store.manualStop {
+                        if !store.isSampleMode && store.role != .guest && store.canControl && !store.manualStop {
                             confirmBlanket = true
                         } else {
                             store.deployBlanket()
@@ -407,6 +443,7 @@ struct ControlView: View {
 /// directional vector glow, haptic spring-back, and live throttle/steer telemetry.
 private struct AnalogJoystickView: View {
     @Environment(PyroStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
 
     private let padSize: CGFloat = 216
     private let knobSize: CGFloat = 72
@@ -419,9 +456,10 @@ private struct AnalogJoystickView: View {
     @State private var liveSteer: Double = 0
     @State private var grabCount = 0
     @State private var releaseCount = 0
+    @State private var pulseTask: Task<Void, Never>?
 
-    private var isLocked: Bool { store.canControl && store.manualStop }
-    private var isReady: Bool { store.canControl && !store.manualStop }
+    private var isLocked: Bool { !store.isSampleMode && store.canControl && store.manualStop }
+    private var isReady: Bool { !store.isSampleMode && store.canControl && !store.manualStop }
     private var vectorLength: CGFloat { sqrt(knobOffset.width * knobOffset.width + knobOffset.height * knobOffset.height) }
 
     private var rimColor: Color {
@@ -438,6 +476,7 @@ private struct AnalogJoystickView: View {
     }
 
     private var readoutText: String {
+        if store.isSampleMode { return "SAMPLE MODE · SWITCH TO LIVE" }
         if isLocked { return "E-STOP ENGAGED · CONTROLS LOCKED" }
         if !store.canControl { return "OFFLINE · PAIR TO DRIVE" }
         if isDragging {
@@ -448,7 +487,7 @@ private struct AnalogJoystickView: View {
 
     private var readoutColor: Color {
         if isLocked { return Color.stopRed }
-        if !store.canControl { return Color.ink3 }
+        if store.isSampleMode || !store.canControl { return Color.ink3 }
         if isDragging {
             return (abs(liveThrottle) >= 0.08 || abs(liveSteer) >= 0.08) ? Color.pyroBlue : Color.ink
         }
@@ -573,6 +612,12 @@ private struct AnalogJoystickView: View {
             .onChange(of: store.canControl) { _, ready in
                 if !ready { resetStick(notifyStore: false) }
             }
+            .onChange(of: store.isSampleMode) { _, sample in
+                if sample { resetStick(notifyStore: true) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { resetStick(notifyStore: true) }
+            }
             .onDisappear {
                 resetStick(notifyStore: true)
             }
@@ -656,6 +701,10 @@ private struct AnalogJoystickView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Color.stopRed)
+            } else if store.isSampleMode {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.ink3)
             } else if !store.canControl {
                 Image(systemName: "wifi.slash")
                     .font(.system(size: 17, weight: .semibold))
@@ -722,6 +771,8 @@ private struct AnalogJoystickView: View {
     }
 
     private func resetStick(notifyStore: Bool) {
+        pulseTask?.cancel()
+        pulseTask = nil
         withAnimation(.spring(duration: 0.28, bounce: 0.34)) {
             knobOffset = .zero
             isDragging = false
@@ -734,9 +785,11 @@ private struct AnalogJoystickView: View {
     }
 
     private func pulseDrive(_ direction: DriveDirection) {
+        pulseTask?.cancel()
         store.startDriving(direction)
-        Task {
+        pulseTask = Task {
             try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
             store.stopDriving()
         }
     }
@@ -808,7 +861,7 @@ struct DetectionBoxes: View {
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(color, in: .rect(cornerRadius: 4))
                                     .fixedSize()
-                                    .offset(y: -20)
+                                    .offset(y: rect.minY < 24 ? 4 : -20)
                             }
                             .position(x: rect.midX, y: rect.midY)
                     }

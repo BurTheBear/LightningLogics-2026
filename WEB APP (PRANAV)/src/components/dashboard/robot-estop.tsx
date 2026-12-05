@@ -5,11 +5,12 @@ import { useRobot, statusLabel } from "@/lib/robot";
 import { useDataMode } from "@/lib/data-mode";
 import { cn } from "@/lib/utils";
 
-/** E-stop for the dashboard header, shown once the robot is paired. One tap locks the robot. */
+/** E-stop for the dashboard header, shown once the robot is paired in Live mode. One tap locks the robot. */
 export function GlobalEstop() {
   const robot = useRobot();
-  // Nothing to stop until a rover is paired and online (same as the iPhone app).
-  if (robot.mode !== "live" || !robot.roverConnected) return null;
+  const { dataMode } = useDataMode();
+  // Hide live E-STOP in Sample preview mode or until a rover is paired and online.
+  if (dataMode === "sample" || robot.mode !== "live" || !robot.roverConnected) return null;
   if (robot.manualStop) {
     return (
       <span role="status" className="flex items-center gap-1.5 rounded-full bg-estop px-3.5 py-1.5 text-[13px] font-semibold text-white">

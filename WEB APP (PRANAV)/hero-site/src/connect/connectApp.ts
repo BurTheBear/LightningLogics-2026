@@ -34,6 +34,7 @@ interface TelemetryState {
   peakTempC?: number | null;
   deployProgress?: number | null;
   armAngleDeg?: number | null;
+  autoDeployThresholdPct?: number | null;
   detections?: DetectionBox[] | null;
   updatedAt?: string | null;
 }
@@ -101,8 +102,9 @@ const MAX_ALERTS = 25;
 const ESTOP_UNDELIVERED_TITLE = "Stop not delivered";
 const ESTOP_UNDELIVERED_REASON =
   "Connect to backend or USB-C serial to send E-stop, or use the physical switch on Pyro.";
+const AUTO_DEPLOY_CONFIDENCE_THRESHOLD = 80;
 const AUTO_THRESHOLD_NOTE =
-  ">80% confidence \u2014 swinging straight blanket arm automatically";
+  `>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence \u2014 swinging straight blanket arm automatically`;
 
 const TEXT_ENTRY_INPUT_TYPES = new Set([
   "text",
@@ -169,7 +171,7 @@ const STATIC_ALERT_COPY: Record<AlertState, readonly [string, string, string, st
   fire: ["Pan fire detected", AUTO_THRESHOLD_NOTE, "Pan fire detected", "Pan fire detected"],
   deploying: [
     "Autonomous deploy active \u2014 straight 180\u00b0 arm swinging down",
-    "Pre-spread fire blanket swinging down onto the pan automatically (>80% confidence).",
+    `Pre-spread fire blanket swinging down onto the pan automatically (>${AUTO_DEPLOY_CONFIDENCE_THRESHOLD}% confidence).`,
     "Autonomous deploy 180\u00b0",
     "Deploying 180\u00b0",
   ],
@@ -538,6 +540,8 @@ function initConnectConsole(): void {
   let currentVisionMode: VisionMode = "detection";
   let currentThermalPalette: ThermalPalette = "ironbow";
   let lastTelemetry: TelemetryState | null = null;
+  let lastPublicStateJson: string | null = null;
+  let lastPublicStateAt = 0;
   let currentArmAngleDeg = 0;
   let lastSeenAt: number | null = null;
   let cameraStreaming = false;
@@ -685,7 +689,6 @@ function initConnectConsole(): void {
     extra: Record<string, unknown> = {},
   ): Promise<boolean> {
     if (sendWs({ type: "command", cmd, ...extra })) return true;
-    if (!wsConnected) return false;
     try {
       const res = await authedFetch("/api/command", {
         method: "POST",
@@ -1290,6 +1293,8 @@ function initConnectConsole(): void {
   }
 
   function setManualStopState(latched: boolean, reason: string | null = null): void {
+    lastPublicStateJson = null;
+    lastPublicStateAt = 0;
     manualStop = latched;
     manualStopReason = latched ? reason || manualStopReason || "Emergency stop engaged" : null;
   }
@@ -1484,6 +1489,8 @@ function initConnectConsole(): void {
 
   function applyTelemetry(raw: TelemetryState | null | undefined): void {
     if (!mergeTelemetryState(raw)) return;
+    lastPublicStateJson = null;
+    lastPublicStateAt = 0;
 
     if (simCameraActive) {
       applySimProjectedDetBox();
@@ -1575,6 +1582,8 @@ function initConnectConsole(): void {
   }
 
   function handleWsDisconnected(): void {
+    lastPublicStateJson = null;
+    lastPublicStateAt = 0;
     if (estopAwaitingAck && !serialConnected) failEstopDelivery();
     if (!serialConnected) {
       handleDisconnectedCleanup(true);
@@ -1655,8 +1664,9 @@ function initConnectConsole(): void {
       wsConnecting = false;
       authBlocked = false;
       reconnectAttempt = 0;
+      lastPublicStateJson = null;
+      lastPublicStateAt = 0;
       syncConnectionUI();
-      void fetchInitialState();
 
       stopPingLoop();
       pingTimer = window.setInterval(() => {
@@ -1677,7 +1687,22 @@ function initConnectConsole(): void {
 
       if (type === "hello" || type === "state" || type === "status") {
         const payload = (msg.state ?? msg.status ?? msg) as PublicState;
-        applyPublicState(payload);
+        const now = Date.now();
+        let snapshotKey: string | null = null;
+        try {
+          snapshotKey = JSON.stringify(payload);
+        } catch {
+          snapshotKey = null;
+        }
+        const isDuplicateSnapshot =
+          snapshotKey !== null &&
+          snapshotKey === lastPublicStateJson &&
+          now - lastPublicStateAt < 500;
+        if (!isDuplicateSnapshot) {
+          lastPublicStateJson = snapshotKey;
+          lastPublicStateAt = now;
+          applyPublicState(payload);
+        }
         if (Array.isArray(msg.alerts) && msg.alerts.length > 0) {
           ingestAlerts(msg.alerts as BackendAlert[]);
         }

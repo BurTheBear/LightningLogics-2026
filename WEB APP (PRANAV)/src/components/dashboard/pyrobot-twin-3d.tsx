@@ -1732,7 +1732,7 @@ function createPyroBotRover() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  32 cm Optimal Deploy Target Ring                                          */
+/*  30.5 cm (1.0 ft) Optimal Deploy Target Ring                               */
 /* -------------------------------------------------------------------------- */
 
 function createDeployTargetRing() {
@@ -1792,7 +1792,7 @@ function createDeployTargetRing() {
   ringPlane.rotation.x = -Math.PI / 2;
   group.add(ringPlane);
 
-  const labelTex = createFloorLabelTexture("32 CM OPTIMAL DEPLOY");
+  const labelTex = createFloorLabelTexture("30.5 CM / 1.0 FT DEPLOY");
   const labelMat = new THREE.MeshBasicMaterial({
     map: labelTex,
     transparent: true,
@@ -2416,7 +2416,7 @@ function createObstaclePillarPool(maxCount = 8) {
     }
 
     const rad = THREE.MathUtils.degToRad(clamp(bearingDeg, -42, 42));
-    const distUnits = clamp(-DEPLOY_RING_Z + ((distCm - 32) / 100) * 4.2, 2.35, 7.2);
+    const distUnits = clamp(-DEPLOY_RING_Z + ((distCm - 30.5) / 100) * 4.2, 2.35, 7.2);
     const x = clamp(Math.sin(rad) * distUnits, -5.2, 5.2);
     const z = -Math.cos(rad) * distUnits;
 
@@ -2788,7 +2788,7 @@ function createTwinController(container: HTMLDivElement): TwinController | null 
       const bearingDeg = clamp(Number(nav?.bearing_deg) || 0, -44, 44);
       const bearingRad = THREE.MathUtils.degToRad(bearingDeg);
       const standoffCm = clamp(nav?.standoff_cm != null ? Number(nav.standoff_cm) : 65, 18, 175);
-      const distUnits = clamp(-DEPLOY_RING_Z + ((standoffCm - 32) / 100) * 4.3, 2.05, 7.6);
+      const distUnits = clamp(-DEPLOY_RING_Z + ((standoffCm - 30.5) / 100) * 4.3, 2.05, 7.6);
       const fx = clamp(Math.sin(bearingRad) * distUnits, -5.4, 5.4);
       const fz = -Math.cos(bearingRad) * distUnits;
       live.fireTargetPos.set(fx, 0, fz);

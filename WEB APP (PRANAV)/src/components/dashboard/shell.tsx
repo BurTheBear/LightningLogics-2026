@@ -26,7 +26,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-cool obsidian-stage flex h-svh flex-col gap-2.5 bg-app p-2.5 sm:p-3">
-      <div className="obsidian-bar flex flex-col gap-2 rounded-full px-4 py-2 text-[13px] text-ink sm:ml-[54px] sm:flex-row sm:items-center sm:justify-between sm:pl-5">
+      <div className="obsidian-bar flex flex-col gap-2 rounded-2xl px-4 py-2 text-[13px] text-ink sm:ml-[54px] sm:flex-row sm:items-center sm:justify-between sm:rounded-full sm:pl-5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <div
             role="group"

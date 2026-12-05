@@ -3,6 +3,7 @@
 import argparse
 import ast
 import json
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -118,13 +119,18 @@ def main():
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--report", type=Path, help="Save event frame positions and timing")
     args = parser.parse_args()
-    if not 0 < args.confidence <= 1 or min(args.persistence, args.clear_frames, args.threads) < 1:
+    if (
+        not math.isfinite(args.confidence)
+        or not 0 < args.confidence <= 1
+        or min(args.persistence, args.clear_frames, args.threads) < 1
+    ):
         parser.error("Confidence must be in (0, 1] and frame/thread counts must be positive")
-    if not args.zone.strip():
+    zone = args.zone.strip()
+    if not zone:
         parser.error("Zone must be nonempty")
 
     detector = Detector(args.weights, args.confidence, args.threads)
-    events = EventGate(args.persistence, args.clear_frames, args.zone)
+    events = EventGate(args.persistence, args.clear_frames, zone)
     source = int(args.source) if args.source.isdecimal() else args.source
     capture = cv2.VideoCapture(source)
     frames = 0
@@ -163,7 +169,8 @@ def main():
                 "confidence": args.confidence, "persistence_frames": args.persistence,
                 "clear_frames": args.clear_frames, "events": recorded_events,
             }
-            args.report.write_text(json.dumps(report, indent=2) + "\n")
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         if frames:
             print(
                 f"{frames} frames, {1000 * inference_seconds / frames:.1f} ms/frame",

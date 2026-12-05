@@ -35,7 +35,7 @@ const COLORS = {
 
 // True-to-life 1 world unit = 10 cm (10× meters from buildRobot.ts).
 // Rover faces -Z (forward), +X is rover right, -X is rover left, +Y is up.
-const DEPLOY_RING_Z = -3.15;
+const DEPLOY_RING_Z = -3.05;
 const DEPLOY_RING_RADIUS = 1.15;
 const MAX_WHEEL_RAD_PER_SEC = 14.0;
 const WHEEL_RADIUS = 0.325;
@@ -1278,8 +1278,8 @@ function createPyroBotRover() {
     usGroup.add(barrel);
   }
 
-  // Translucent 65° FOV floor projection wedge + precision edge hairlines
-  const halfFov = THREE.MathUtils.degToRad(32.5);
+  // Translucent 70.4° FOV floor projection wedge + precision edge hairlines
+  const halfFov = THREE.MathUtils.degToRad(35.21);
   const fovLen = 6.2;
   const originZ = -1.55;
 
@@ -1724,7 +1724,7 @@ function createDeployTargetRing() {
   ringPlane.rotation.x = -Math.PI / 2;
   group.add(ringPlane);
 
-  const labelTex = createFloorLabelTexture("32 CM OPTIMAL DEPLOY");
+  const labelTex = createFloorLabelTexture("1.0 FT (30.5 CM) DEPLOY");
   const labelMat = new THREE.MeshBasicMaterial({
     map: labelTex,
     transparent: true,
@@ -2060,9 +2060,19 @@ function createGuidanceSystem() {
     if (action === "ESTOP_HALT") {
       showHalo = true;
       haloHex = COLORS.estop;
-    } else if (action === "HOLD_PERSON_NEARBY") {
+    } else if (action === "HOLD_PERSON_NEARBY" || action === "AI_DARK_LENS_HOLD") {
       showHalo = true;
       haloHex = COLORS.amber;
+    } else if (action === "CONFIRMING_FIRE") {
+      showRibbon = true;
+      ribbonWidth = 0.50;
+      accentHex = COLORS.amber;
+      p0.set(0, 0, -1.55);
+      p1.set(0, 0, -2.05);
+      p2.set(fx * 0.5, 0, Math.min(-2.55, (fz - 1.55) * 0.5));
+      p3.set(fx * 0.9, 0, Math.min(-2.85, fz + 0.25));
+      showHalo = true;
+      haloHex = COLORS.ember;
     } else if (action === "STOP_AND_DEPLOY_BLANKET") {
       showRibbon = true;
       ribbonWidth = 0.56;
@@ -2073,13 +2083,19 @@ function createGuidanceSystem() {
       p3.set(fx * 0.9, 0, Math.min(-2.85, fz + 0.25));
       showHalo = true;
       haloHex = COLORS.ember;
-    } else if (action === "MOVE_FORWARD") {
+    } else if (
+      action === "MOVE_FORWARD" ||
+      action === "AI_PATROL_CRUISE" ||
+      action === "TRIANGULATED_APPROACH"
+    ) {
       showRibbon = true;
-      accentHex = isDangerousFire ? COLORS.ember : COLORS.brand;
+      accentHex = isDangerousFire || action === "TRIANGULATED_APPROACH" ? COLORS.ember : COLORS.brand;
+      const targetZ = action === "AI_PATROL_CRUISE" ? -3.4 : stopDist;
+      const targetX = action === "AI_PATROL_CRUISE" ? 0 : fx * 0.75;
       p0.set(0, 0, -1.58);
       p1.set(0, 0, -2.5);
-      p2.set(fx * 0.35, 0, stopDist * 0.72);
-      p3.set(fx * 0.75, 0, stopDist);
+      p2.set(targetX * 0.45, 0, targetZ * 0.72);
+      p3.set(targetX, 0, targetZ);
     } else if (action === "APPROACH_LEFT") {
       showRibbon = true;
       accentHex = COLORS.ember;
@@ -2096,23 +2112,33 @@ function createGuidanceSystem() {
       p1.set(0.35, 0, -2.45);
       p2.set(tx * 0.72, 0, stopDist * 0.78);
       p3.set(tx, 0, stopDist);
-    } else if (action === "TURN_LEFT" || action === "INSPECT_SMOKE_LEFT") {
+    } else if (
+      action === "TURN_LEFT" ||
+      action === "INSPECT_SMOKE_LEFT" ||
+      action === "AI_PIVOT_LEFT" ||
+      action === "TRIANGULATED_TURN_LEFT"
+    ) {
       showRibbon = true;
       ribbonWidth = 0.42;
-      accentHex = action === "TURN_LEFT" ? COLORS.ember : COLORS.brand;
+      accentHex = action === "TURN_LEFT" || action === "TRIANGULATED_TURN_LEFT" ? COLORS.ember : COLORS.brand;
       p0.set(0.22, 0, -1.85);
       p1.set(-0.85, 0, -2.05);
       p2.set(-1.95, 0, -1.65);
       p3.set(-2.35, 0, -0.78);
-    } else if (action === "TURN_RIGHT" || action === "INSPECT_SMOKE_RIGHT") {
+    } else if (
+      action === "TURN_RIGHT" ||
+      action === "INSPECT_SMOKE_RIGHT" ||
+      action === "AI_PIVOT_RIGHT" ||
+      action === "TRIANGULATED_TURN_RIGHT"
+    ) {
       showRibbon = true;
       ribbonWidth = 0.42;
-      accentHex = action === "TURN_RIGHT" ? COLORS.ember : COLORS.brand;
+      accentHex = action === "TURN_RIGHT" || action === "TRIANGULATED_TURN_RIGHT" ? COLORS.ember : COLORS.brand;
       p0.set(-0.22, 0, -1.85);
       p1.set(0.85, 0, -2.05);
       p2.set(1.95, 0, -1.65);
       p3.set(2.35, 0, -0.78);
-    } else if (action === "AVOID_LEFT") {
+    } else if (action === "AVOID_LEFT" || action === "AI_AVOID_LEFT") {
       showRibbon = true;
       ribbonWidth = 0.48;
       accentHex = COLORS.amber;
@@ -2120,7 +2146,7 @@ function createGuidanceSystem() {
       p1.set(-2.15, 0, -2.05);
       p2.set(-2.35, 0, stopDist * 0.76);
       p3.set(Math.min(-0.3, fx), 0, stopDist);
-    } else if (action === "AVOID_RIGHT") {
+    } else if (action === "AVOID_RIGHT" || action === "AI_AVOID_RIGHT") {
       showRibbon = true;
       ribbonWidth = 0.48;
       accentHex = COLORS.amber;
@@ -2128,7 +2154,7 @@ function createGuidanceSystem() {
       p1.set(2.15, 0, -2.05);
       p2.set(2.35, 0, stopDist * 0.76);
       p3.set(Math.max(0.3, fx), 0, stopDist);
-    } else if (action === "BACK_UP_SLIGHTLY") {
+    } else if (action === "BACK_UP_SLIGHTLY" || action === "AI_ESCAPE_REVERSE") {
       showRibbon = true;
       ribbonWidth = 0.42;
       accentHex = COLORS.amber;
@@ -2312,12 +2338,12 @@ function createObstaclePillarPool(maxCount = 8) {
           else if (estArea > 550000) frameW = 1280;
           else frameW = Math.max(640, bbox[2] * 1.05);
         }
-      } else if (cx <= 1.0) {
+      } else if (!knownFrameW && cx <= 1.0) {
         frameW = 1.0;
       }
 
       const dxNorm = clamp((cx / frameW - 0.5) * 2.0, -1.0, 1.0);
-      bearingDeg = dxNorm * 32.5;
+      bearingDeg = dxNorm * 35.21;
     }
 
     if (bearingDeg === null) {
@@ -2326,11 +2352,11 @@ function createObstaclePillarPool(maxCount = 8) {
 
     if (distCm === null) {
       const prox = clamp(Math.sqrt(clamp(areaRatio, 0.01, 0.55)), 0.1, 0.74);
-      distCm = isPerson ? clamp(165 - prox * 165, 36, 155) : clamp(150 - prox * 150, 32, 145);
+      distCm = isPerson ? clamp(165 - prox * 165, 36, 155) : clamp(150 - prox * 150, 30.5, 145);
     }
 
     const rad = THREE.MathUtils.degToRad(clamp(bearingDeg, -42, 42));
-    const distUnits = clamp(-DEPLOY_RING_Z + ((distCm - 32) / 100) * 4.2, 2.35, 7.2);
+    const distUnits = clamp(-DEPLOY_RING_Z + ((distCm - 30.5) / 100) * 4.2, 2.35, 7.2);
     const x = clamp(Math.sin(rad) * distUnits, -5.2, 5.2);
     const z = -Math.cos(rad) * distUnits;
 
@@ -2682,7 +2708,7 @@ export function initRobotTwin(container) {
       const bearingDeg = clamp(Number(nav?.bearing_deg) || 0, -44, 44);
       const bearingRad = THREE.MathUtils.degToRad(bearingDeg);
       const standoffCm = clamp(nav?.standoff_cm != null ? Number(nav.standoff_cm) : 65, 18, 175);
-      const distUnits = clamp(-DEPLOY_RING_Z + ((standoffCm - 32) / 100) * 4.3, 2.05, 7.6);
+      const distUnits = clamp(-DEPLOY_RING_Z + ((standoffCm - 30.5) / 100) * 4.3, 2.05, 7.6);
       const fx = clamp(Math.sin(bearingRad) * distUnits, -5.4, 5.4);
       const fz = -Math.cos(bearingRad) * distUnits;
       live.fireTargetPos.set(fx, 0, fz);
@@ -2693,8 +2719,36 @@ export function initRobotTwin(container) {
 
   let rafId = 0;
   let disposed = false;
+  let contextLost = false;
   let lastNow = performance.now();
   let elapsed = 0;
+
+  function onContextLost(e) {
+    e.preventDefault();
+    contextLost = true;
+  }
+
+  function onContextRestored() {
+    contextLost = false;
+    resize();
+  }
+
+  function onVisibilityChange() {
+    if (disposed) return;
+    if (document.hidden) {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    } else if (!rafId) {
+      lastNow = performance.now();
+      rafId = window.requestAnimationFrame(animate);
+    }
+  }
+
+  canvas.addEventListener("webglcontextlost", onContextLost);
+  canvas.addEventListener("webglcontextrestored", onContextRestored);
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   const lookTarget = new THREE.Vector3();
   const deployRingCenter = new THREE.Vector3(0, 0, DEPLOY_RING_Z);
@@ -2705,6 +2759,7 @@ export function initRobotTwin(container) {
   function animate(now) {
     if (disposed) return;
     rafId = window.requestAnimationFrame(animate);
+    if (contextLost) return;
 
     const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
     lastNow = now;
@@ -2908,6 +2963,9 @@ export function initRobotTwin(container) {
     canvas.removeEventListener("pointercancel", onPointerUp);
     canvas.removeEventListener("wheel", onWheel);
     canvas.removeEventListener("dblclick", onDoubleClick);
+    canvas.removeEventListener("webglcontextlost", onContextLost);
+    canvas.removeEventListener("webglcontextrestored", onContextRestored);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
 
     const disposedGeos = new Set();
     const disposedMats = new Set();

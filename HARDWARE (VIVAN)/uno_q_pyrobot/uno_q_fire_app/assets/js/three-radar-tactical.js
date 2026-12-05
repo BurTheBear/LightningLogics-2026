@@ -12,14 +12,14 @@ const COLOR_SMOKE = 0xa8c6d8;
 const COLOR_CANDLE = 0x3fd68f;
 
 const CM_TO_WORLD = 0.01;
-const DEPLOY_RING_CM = 32;
+const DEPLOY_RING_CM = 30.5;
 const PERSON_RING_CM = 55;
 const MID_RING_CM = 100;
 const OUTER_RING_CM = 200;
 
-const CAMERA_HFOV_DEG = 65;
+const CAMERA_HFOV_DEG = 70.42;
 const HALF_FOV_RAD = THREE.MathUtils.degToRad(CAMERA_HFOV_DEG * 0.5);
-const DEADBAND_RAD = HALF_FOV_RAD * 0.14; // matches CENTER_DEADBAND_NORM = 0.14
+const DEADBAND_RAD = HALF_FOV_RAD * 0.32; // matches ±32% straight fire pursuit center band
 
 const PATH_SEGMENTS = 64;
 const CHEVRON_COUNT = 8;
@@ -74,8 +74,12 @@ function mapObstacleToPolar(det, frameWidth) {
   const rawCx = Array.isArray(det?.center_xy) ? Number(det.center_xy[0]) : frameWidth * 0.5;
   const cx = Number.isFinite(rawCx) ? rawCx : frameWidth * 0.5;
 
-  // Accept either normalized [0..1] or pixel coordinates (default 640px camera width)
-  const u = cx >= 0 && cx <= 1.0 && frameWidth > 1 ? cx : cx / Math.max(1, frameWidth);
+  // Treat coordinates as normalized [0..1] only when bbox itself is normalized (avoids x=0..1px ambiguity)
+  const bbox = Array.isArray(det?.bbox_xyxy) && det.bbox_xyxy.length === 4 ? det.bbox_xyxy : null;
+  const isNormalized = bbox
+    ? Number(bbox[2]) <= 1.05 && Number(bbox[3]) <= 1.05
+    : frameWidth <= 1;
+  const u = isNormalized ? cx : cx / Math.max(1, frameWidth);
   const dxNorm = clamp((u - 0.5) * 2.0, -1.0, 1.0);
   const bearingDeg = dxNorm * (CAMERA_HFOV_DEG * 0.5);
 
@@ -269,7 +273,7 @@ function createFloorStage() {
 
   // Radial bearing spokes & precision compass ticks
   const tickPositions = [];
-  const spokeAnglesDeg = [-90, -60, -32.5, -15, 0, 15, 32.5, 60, 90, 180];
+  const spokeAnglesDeg = [-90, -60, -35.2, -15, 0, 15, 35.2, 60, 90, 180];
   for (let i = 0; i < spokeAnglesDeg.length; i++) {
     const rad = THREE.MathUtils.degToRad(spokeAnglesDeg[i]);
     const sinA = Math.sin(rad);
@@ -345,11 +349,11 @@ function createFloorStage() {
 
   // Crisp architectural range labels tucked cleanly outside the FOV rails
   const labelSpecs = [
-    { text: "32 CM", r: 0.34, deg: 42, dx: 0.12, align: "left", color: "#fc734d", w: 0.25, h: 0.072 },
+    { text: "1 FT · 30.5 CM", r: 0.34, deg: 42, dx: 0.14, align: "left", color: "#fc734d", w: 0.36, h: 0.072 },
     { text: "55 CM", r: 0.58, deg: 39, dx: 0.12, align: "left", color: "#f5b952", w: 0.25, h: 0.072 },
-    { text: "100 CM", r: 1.03, deg: 36, dx: 0.13, align: "left", color: "#5bc4f5", w: 0.29, h: 0.08 },
-    { text: "200 CM", r: 2.02, deg: 34.5, dx: 0.14, align: "left", color: "#5bc4f5", w: 0.31, h: 0.084 },
-    { text: "65° FOV", r: 1.56, deg: -36.5, dx: -0.14, align: "right", color: "#5bc4f5", w: 0.30, h: 0.08 },
+    { text: "100 CM", r: 1.03, deg: 37, dx: 0.13, align: "left", color: "#5bc4f5", w: 0.29, h: 0.08 },
+    { text: "200 CM", r: 2.02, deg: 36, dx: 0.14, align: "left", color: "#5bc4f5", w: 0.31, h: 0.084 },
+    { text: "70.4° FOV", r: 1.56, deg: -38.5, dx: -0.14, align: "right", color: "#5bc4f5", w: 0.32, h: 0.08 },
   ];
   for (let i = 0; i < labelSpecs.length; i++) {
     const spec = labelSpecs[i];
@@ -1612,16 +1616,29 @@ export function initTacticalRadar(container) {
 
     // Determine whether to draw an active movement trajectory curve
     const hasManualDrive = Math.abs(smooth.throttle) > 0.04 || Math.abs(smooth.steer) > 0.06;
-    const isDetour = action === "AVOID_LEFT" || action === "AVOID_RIGHT";
+    const isDetour =
+      action === "AVOID_LEFT" ||
+      action === "AVOID_RIGHT" ||
+      action === "AI_AVOID_LEFT" ||
+      action === "AI_AVOID_RIGHT";
     const isTurnInPlace =
       action === "TURN_LEFT" ||
       action === "TURN_RIGHT" ||
+      action === "AI_PIVOT_LEFT" ||
+      action === "AI_PIVOT_RIGHT" ||
+      action === "TRIANGULATED_TURN_LEFT" ||
+      action === "TRIANGULATED_TURN_RIGHT" ||
       action === "INSPECT_SMOKE_LEFT" ||
       action === "INSPECT_SMOKE_RIGHT";
-    const isBackUp = action === "BACK_UP_SLIGHTLY" || smooth.throttle < -0.05;
+    const isBackUp =
+      action === "BACK_UP_SLIGHTLY" ||
+      action === "AI_ESCAPE_REVERSE" ||
+      smooth.throttle < -0.05;
     const showPath =
       !isHoldOrStop &&
       !isDeployLock &&
+      action !== "CONFIRMING_FIRE" &&
+      action !== "AI_DARK_LENS_HOLD" &&
       (targetHasFire || isTurnInPlace || isBackUp || hasManualDrive);
 
     smooth.pathOpacity = damp(smooth.pathOpacity, showPath ? 1.0 : 0.0, 9.5, dt);
@@ -1643,7 +1660,7 @@ export function initTacticalRadar(container) {
         chevronColor = COLOR_AMBER;
       } else if (isDetour) {
         // Pronounced S-curve cubic Bezier detour around blocking obstacle
-        const dir = action === "AVOID_LEFT" ? -1 : 1;
+        const dir = action === "AVOID_LEFT" || action === "AI_AVOID_LEFT" ? -1 : 1;
         const targetDistCm = clamp(smooth.standoffCm - DEPLOY_RING_CM * 0.7, 45, 190);
         polarToXZ(smooth.bearingDeg, targetDistCm, tmpEndPos);
         const endZ = Math.min(-0.42, tmpEndPos.z);
@@ -1661,9 +1678,15 @@ export function initTacticalRadar(container) {
       } else if (isTurnInPlace) {
         // Curved rotational heading arc toward bearing
         const dir =
-          action === "TURN_LEFT" || action === "INSPECT_SMOKE_LEFT"
+          action === "TURN_LEFT" ||
+          action === "AI_PIVOT_LEFT" ||
+          action === "TRIANGULATED_TURN_LEFT" ||
+          action === "INSPECT_SMOKE_LEFT"
             ? -1
-            : action === "TURN_RIGHT" || action === "INSPECT_SMOKE_RIGHT"
+            : action === "TURN_RIGHT" ||
+              action === "AI_PIVOT_RIGHT" ||
+              action === "TRIANGULATED_TURN_RIGHT" ||
+              action === "INSPECT_SMOKE_RIGHT"
             ? 1
             : smooth.steer < 0
             ? -1

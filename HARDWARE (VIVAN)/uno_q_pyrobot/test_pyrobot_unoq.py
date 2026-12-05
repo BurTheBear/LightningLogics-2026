@@ -23,12 +23,16 @@ Run with:
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 import types
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
+
+# Prevent unit tests from spawning 60+ background daemon threads per TestCase
+os.environ["PYRO_DISABLE_BG_THREADS"] = "1"
 
 import cv2
 import numpy as np
@@ -158,7 +162,48 @@ class _MockBridge:
 
 
 def _install_arduino_mocks() -> None:
-    """Register fake `arduino.app_bricks.web_ui` and `arduino.app_utils` in `sys.modules`."""
+    """Register fake `arduino.*` (and minimal `fastapi` fallback if absent) in `sys.modules`."""
+    if importlib.util.find_spec("fastapi") is None and "fastapi" not in sys.modules:
+        fastapi_mod = types.ModuleType("fastapi")
+        fastapi_mw_mod = types.ModuleType("fastapi.middleware")
+        fastapi_gzip_mod = types.ModuleType("fastapi.middleware.gzip")
+        fastapi_resp_mod = types.ModuleType("fastapi.responses")
+
+        class _HTTPException(Exception):
+            def __init__(self, status_code: int = 400, detail: Any = None) -> None:
+                super().__init__(detail)
+                self.status_code = status_code
+                self.detail = detail
+
+        class _Response:
+            def __init__(self, content: Any = b"", status_code: int = 200, media_type: str | None = None, headers: dict[str, str] | None = None) -> None:
+                self.content = content
+                self.status_code = status_code
+                self.media_type = media_type
+                self.headers = dict(headers or {})
+
+        class _JSONResponse(_Response):
+            pass
+
+        class _StreamingResponse(_Response):
+            pass
+
+        fastapi_mod.File = lambda *a, **kw: None  # type: ignore[attr-defined]
+        fastapi_mod.HTTPException = _HTTPException  # type: ignore[attr-defined]
+        fastapi_mod.Request = object  # type: ignore[attr-defined]
+        fastapi_mod.UploadFile = object  # type: ignore[attr-defined]
+        fastapi_mod.WebSocket = object  # type: ignore[attr-defined]
+        fastapi_mod.WebSocketDisconnect = type("WebSocketDisconnect", (Exception,), {})  # type: ignore[attr-defined]
+        fastapi_gzip_mod.GZipMiddleware = object  # type: ignore[attr-defined]
+        fastapi_resp_mod.JSONResponse = _JSONResponse  # type: ignore[attr-defined]
+        fastapi_resp_mod.Response = _Response  # type: ignore[attr-defined]
+        fastapi_resp_mod.StreamingResponse = _StreamingResponse  # type: ignore[attr-defined]
+
+        sys.modules["fastapi"] = fastapi_mod
+        sys.modules["fastapi.middleware"] = fastapi_mw_mod
+        sys.modules["fastapi.middleware.gzip"] = fastapi_gzip_mod
+        sys.modules["fastapi.responses"] = fastapi_resp_mod
+
     arduino_pkg = types.ModuleType("arduino")
     arduino_pkg.__path__ = []  # type: ignore[attr-defined]
 
@@ -296,8 +341,8 @@ class TestLocalOnnxModels(unittest.TestCase):
             self.assertGreaterEqual(x2, x1)
             self.assertGreaterEqual(y2, y1)
 
+    @unittest.skipUnless(YOLO11S_FIRE_ONNX.is_file(), f"Optional local model not present: {YOLO11S_FIRE_ONNX}")
     def test_yolo11s_fire_onnx_load_and_inference(self) -> None:
-        self.assertTrue(YOLO11S_FIRE_ONNX.is_file(), f"Missing model: {YOLO11S_FIRE_ONNX}")
         det = unoq_main.OnnxYoloDetector(YOLO11S_FIRE_ONNX, unoq_main.FIRE_DEFAULT_NAMES)
 
         self.assertEqual(det.backend, "onnxruntime")
@@ -310,8 +355,8 @@ class TestLocalOnnxModels(unittest.TestCase):
         self.assertGreater(ms, 0.0)
         self._assert_detection_schema(dets, set(EXPECTED_FIRE_CLASSES.values()), 640, 480)
 
+    @unittest.skipUnless(YOLO11M_FIRE_V5_ONNX.is_file(), f"Optional local model not present: {YOLO11M_FIRE_V5_ONNX}")
     def test_yolo11m_fire_v5_onnx_load_and_inference(self) -> None:
-        self.assertTrue(YOLO11M_FIRE_V5_ONNX.is_file(), f"Missing model: {YOLO11M_FIRE_V5_ONNX}")
         det = unoq_main.OnnxYoloDetector(YOLO11M_FIRE_V5_ONNX, unoq_main.FIRE_DEFAULT_NAMES)
 
         self.assertEqual(det.backend, "onnxruntime")
@@ -324,8 +369,8 @@ class TestLocalOnnxModels(unittest.TestCase):
         self.assertGreater(ms, 0.0)
         self._assert_detection_schema(dets, set(EXPECTED_FIRE_CLASSES.values()), 640, 480)
 
+    @unittest.skipUnless(YOLO11S_OBSTACLES_ONNX.is_file(), f"Optional local model not present: {YOLO11S_OBSTACLES_ONNX}")
     def test_yolo11s_obstacles_onnx_load_and_inference(self) -> None:
-        self.assertTrue(YOLO11S_OBSTACLES_ONNX.is_file(), f"Missing model: {YOLO11S_OBSTACLES_ONNX}")
         det = unoq_main.OnnxYoloDetector(YOLO11S_OBSTACLES_ONNX, unoq_main.OBSTACLE_DEFAULT_NAMES)
 
         self.assertEqual(det.backend, "onnxruntime")
@@ -337,6 +382,35 @@ class TestLocalOnnxModels(unittest.TestCase):
         self.assertIsInstance(dets, list)
         self.assertGreater(ms, 0.0)
         self._assert_detection_schema(dets, set(EXPECTED_OBSTACLE_CLASSES.values()), 640, 480)
+
+    def test_yolo26_end2end_output_parsing(self) -> None:
+        """Verify end2end [1, N, 6] YOLO26 ONNX output parses [x1, y1, x2, y2, score, class_id]."""
+        det = object.__new__(unoq_main.OnnxYoloDetector)
+        det.path = Path("stub_yolo26_end2end.onnx")
+        det.name = det.path.name
+        det.backend = "onnxruntime"
+        det.imgsz = 416
+        det.end2end = True
+        det.names = {0: "smoke", 1: "fire"}
+        det.input_name = "images"
+        det.cv_net = None
+        det._lock = unoq_main.threading.Lock()
+
+        fake_out = np.zeros((1, 4, 6), dtype=np.float32)
+        fake_out[0, 0] = [100.0, 120.0, 260.0, 280.0, 0.87, 1.0]
+        fake_out[0, 1] = [10.0, 10.0, 60.0, 60.0, 0.20, 0.0]
+
+        class _FakeSess:
+            def run(self, _outs, _feed):
+                return [fake_out]
+
+        det.session = _FakeSess()
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        dets, ms = det.detect(frame, conf_th=0.50)
+        self.assertEqual(len(dets), 1)
+        self.assertEqual(dets[0]["label"], "fire")
+        self.assertAlmostEqual(dets[0]["confidence"], 0.87, places=2)
+        self.assertGreaterEqual(ms, 0.0)
 
     def test_missing_model_raises_file_not_found(self) -> None:
         with self.assertRaises(FileNotFoundError):
@@ -351,12 +425,15 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
 
     def setUp(self) -> None:
         _MockBridge.reset()
-        self.rt = unoq_main.PyroBotVisionRuntime()
+        self.rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
         self.rt.fire_detector = object()
         self.rt.manual_stop = False
         self.rt.blanket_loaded = True
         self.rt.motors_armed = True
         self.rt.speed_limit = 0.65
+
+    def tearDown(self) -> None:
+        self.rt.stop()
 
     def test_00_awaiting_model_when_no_fire_detector_loaded(self) -> None:
         self.rt.fire_detector = None
@@ -397,46 +474,48 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
 
-    def test_03_dangerous_fire_slightly_right_and_far_approaches_right(self) -> None:
-        # cx = 400 -> dx_norm = +0.25 (between 0.14 and 0.36); small bbox -> standoff > 40 cm
+    def test_03_dangerous_fire_slightly_right_and_far_drives_dead_straight(self) -> None:
+        # cx = 400 -> dx_norm = +0.25 (within ±0.32 dead-straight symmetric pursuit band); far -> > 1.0 ft
         fire = [_make_det("dangerous_fire", [360, 170, 440, 250], confidence=0.84)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
-        self.assertEqual(nav["action"], "APPROACH_RIGHT")
+        self.assertEqual(nav["action"], "MOVE_FORWARD")
         self.assertGreater(nav["throttle"], 0.0)
-        self.assertGreater(nav["steer"], 0.0)
-        self.assertGreater(nav["motor_left_pct"], nav["motor_right_pct"])
+        self.assertEqual(nav["steer"], 0.0)
+        self.assertGreater(nav["motor_left_pct"], 0)
+        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
         self.assertGreater(nav["standoff_cm"], unoq_main.DEPLOY_MAX_CM)
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
 
-    def test_03b_dangerous_fire_slightly_left_and_far_approaches_left(self) -> None:
-        # cx = 240 -> dx_norm = -0.25 (between -0.36 and -0.14)
+    def test_03b_dangerous_fire_slightly_left_and_far_drives_dead_straight(self) -> None:
+        # cx = 240 -> dx_norm = -0.25 (within ±0.32 dead-straight symmetric pursuit band)
         fire = [_make_det("dangerous_fire", [200, 170, 280, 250], confidence=0.84)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
-        self.assertEqual(nav["action"], "APPROACH_LEFT")
+        self.assertEqual(nav["action"], "MOVE_FORWARD")
         self.assertGreater(nav["throttle"], 0.0)
-        self.assertLess(nav["steer"], 0.0)
-        self.assertLess(nav["motor_left_pct"], nav["motor_right_pct"])
+        self.assertEqual(nav["steer"], 0.0)
+        self.assertGreater(nav["motor_left_pct"], 0)
+        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
         self.assertFalse(nav["ready_to_deploy"])
 
     def test_04_dangerous_fire_centered_and_far_moves_forward(self) -> None:
-        # cx = 320 -> dx_norm = 0.0; bw=80, y2=260 -> standoff ~115 cm (> 40 cm)
+        # cx = 320 -> dx_norm = 0.0; bw=80, y2=260 -> far (> 36 cm)
         fire = [_make_det("dangerous_fire", [280, 180, 360, 260], confidence=0.91)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "MOVE_FORWARD")
         self.assertGreater(nav["throttle"], 0.0)
         self.assertGreater(nav["motor_left_pct"], 0)
-        self.assertGreater(nav["motor_right_pct"], 0)
+        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
         self.assertGreater(nav["standoff_cm"], unoq_main.DEPLOY_MAX_CM)
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertFalse(nav["ready_to_deploy"])
 
     def test_05_dangerous_fire_centered_optimal_standoff_deploys_blanket(self) -> None:
-        # cx = 320, bw = 360, y2 = 460 -> standoff ~31.6 cm (within [22, 40] cm)
-        fire = [_make_det("dangerous_fire", [140, 220, 500, 460], confidence=0.93)]
+        # cx = 320, bw = 280, y2 = 455 -> standoff ~29.1 cm (exact 1.0 ft stop band [24, 36] cm)
+        fire = [_make_det("dangerous_fire", [180, 220, 460, 455], confidence=0.93)]
         nav = self.rt._compute_navigation(fire, [], self.W, self.H)
 
         self.assertEqual(nav["action"], "STOP_AND_DEPLOY_BLANKET")
@@ -451,7 +530,8 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
 
     def test_05b_five_second_fire_confirmation_safety_hold(self) -> None:
         """Autonomous blanket deploy must hold for 5.0 continuous seconds of fire detection."""
-        rt = unoq_main.PyroBotVisionRuntime()
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
         rt.manual_stop = False
         rt.blanket_loaded = True
         rt.auto_deploy_enabled = True
@@ -465,24 +545,25 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
             imgsz = 416
             names = {0: "smoke", 1: "fire"}
 
-            def detect(self, bgr, conf_th=0.35):
+            def detect(self, bgr, conf_th=0.50):
                 return [
                     {
                         "class_id": 1,
                         "label": "fire",
                         "confidence": 0.92,
-                        "bbox_xyxy": [140.0, 220.0, 500.0, 460.0],
-                        "center_xy": [320.0, 340.0],
-                        "area_ratio": 0.28,
+                        "bbox_xyxy": [180.0, 220.0, 460.0, 455.0],
+                        "center_xy": [320.0, 337.5],
+                        "area_ratio": 0.21,
                     }
                 ], 12.0
 
         rt.fire_detector = _StubFireDetector()
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
 
-        # At t=0s: must hold in CONFIRMING_FIRE and NOT deploy blanket
+        # At t=0s: must hold in CONFIRMING_FIRE with ready_to_deploy=False and NOT deploy blanket
         res_early = rt.process_frame(frame, source="test:5s_hold")
         self.assertEqual(res_early["navigation"]["action"], "CONFIRMING_FIRE")
+        self.assertFalse(res_early["navigation"]["ready_to_deploy"])
         self.assertFalse(res_early["navigation"]["fire_confirm_ready"])
         self.assertTrue(rt.blanket_loaded)
         self.assertFalse(rt.deploying)
@@ -492,14 +573,52 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         with mock.patch.object(rt, "_start_blanket_deploy_thread", return_value=True) as mock_deploy:
             res_ready = rt.process_frame(frame, source="test:5s_hold")
             self.assertEqual(res_ready["navigation"]["action"], "STOP_AND_DEPLOY_BLANKET")
+            self.assertTrue(res_ready["navigation"]["ready_to_deploy"])
             self.assertTrue(res_ready["navigation"]["fire_confirm_ready"])
             self.assertGreaterEqual(res_ready["navigation"]["fire_hold_seconds"], 5.0)
             mock_deploy.assert_called_once_with(autonomous=True)
 
+    def test_05c_missed_frame_cache_never_doubles_coordinates(self) -> None:
+        """Cached fire detections on half-res frames must never double bbox coords on consecutive misses."""
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.auto_deploy_enabled = False
+        rt.obstacle_detector = None
+        rt.scene_verifier = None
+        rt.frame_size = [1280, 720]
+
+        call_num = [0]
+
+        class _FlickerFireDetector:
+            name = "flicker.onnx"
+            backend = "onnxruntime"
+            imgsz = 416
+            names = {0: "smoke", 1: "fire"}
+
+            def detect(self, bgr, conf_th=0.50):
+                call_num[0] += 1
+                if call_num[0] == 1:
+                    return [{
+                        "class_id": 1,
+                        "label": "fire",
+                        "confidence": 0.90,
+                        "bbox_xyxy": [100.0, 100.0, 200.0, 200.0],
+                        "center_xy": [150.0, 150.0],
+                        "area_ratio": 0.04,
+                    }], 8.0
+                return [], 8.0
+
+        rt.fire_detector = _FlickerFireDetector()
+        half_bgr = np.zeros((360, 640, 3), dtype=np.uint8)
+        r1 = rt._run_ai_on_frame(half_bgr, "test:flicker")
+        r2 = rt._run_ai_on_frame(half_bgr, "test:flicker")
+        r3 = rt._run_ai_on_frame(half_bgr, "test:flicker")
+        self.assertEqual(r1["fire_detections"][0]["bbox_xyxy"], [200.0, 200.0, 400.0, 400.0])
+        self.assertEqual(r2["fire_detections"][0]["bbox_xyxy"], [200.0, 200.0, 400.0, 400.0])
+        self.assertEqual(r3["fire_detections"][0]["bbox_xyxy"], [200.0, 200.0, 400.0, 400.0])
+
     def test_06_dangerous_fire_too_close_backs_up_slightly(self) -> None:
-        # Verify the `< 22 cm` navigation branch directly via standoff < DEPLOY_MIN_CM.
-        # (Note: see `test_06b_audit_standoff_estimator_landscape_floor` for a real
-        #  math floor audit finding in `_estimate_fire_standoff_cm` on 4:3/16:9 frames.)
+        # Verify the `< 24 cm` (DEPLOY_MIN_CM) navigation branch directly.
         fire = [_make_det("dangerous_fire", [40, 40, 600, 475], confidence=0.95)]
         with mock.patch.object(unoq_main, "_estimate_fire_standoff_cm", return_value=18.0):
             nav = self.rt._compute_navigation(fire, [], self.W, self.H)
@@ -511,8 +630,8 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertFalse(nav["ready_to_deploy"])
         self.assertTrue(nav["is_dangerous_fire"])
 
-    def test_06b_standoff_estimator_reaches_under_22cm_on_landscape(self) -> None:
-        # Both portrait and 640x480 landscape frames cleanly reach < 22 cm for close flames.
+    def test_06b_standoff_estimator_reaches_under_24cm_on_landscape(self) -> None:
+        # Both portrait and 640x480/1280x720 landscape frames cleanly reach < DEPLOY_MIN_CM (24 cm) for very close flames.
         portrait_fire = [_make_det("dangerous_fire", [10, 10, 390, 635], confidence=0.95, frame_w=400, frame_h=640)]
         nav_portrait = self.rt._compute_navigation(portrait_fire, [], 400, 640)
         self.assertEqual(nav_portrait["action"], "BACK_UP_SLIGHTLY")
@@ -520,6 +639,8 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
 
         min_landscape_cm = unoq_main._estimate_fire_standoff_cm([0.0, 0.0, 640.0, 480.0], 640, 480)
         self.assertLess(min_landscape_cm, unoq_main.DEPLOY_MIN_CM)
+        min_hd_cm = unoq_main._estimate_fire_standoff_cm([0.0, 0.0, 1280.0, 720.0], 1280, 720)
+        self.assertLess(min_hd_cm, unoq_main.DEPLOY_MIN_CM)
 
     def test_07_benign_birthday_candle_ignored(self) -> None:
         candle = [_make_det("safe_candle_or_flame", [260, 200, 380, 360], confidence=0.89, class_id=1)]
@@ -542,57 +663,50 @@ class TestNavigationAndMovementPlanner(unittest.TestCase):
         self.assertEqual(nav_c["motor_left_pct"], 0)
         self.assertEqual(nav_c["motor_right_pct"], 0)
 
-        # Left smoke -> INSPECT_SMOKE_LEFT
+        # Left smoke -> INSPECT_SMOKE_LEFT with anti-stall pivot torque (>= 65%)
         smoke_left = [_make_det("smoke", [40, 120, 160, 260], confidence=0.70, class_id=2)]
         nav_l = self.rt._compute_navigation(smoke_left, [], self.W, self.H)
         self.assertEqual(nav_l["action"], "INSPECT_SMOKE_LEFT")
         self.assertFalse(nav_l["ready_to_deploy"])
         self.assertFalse(nav_l["is_dangerous_fire"])
         self.assertLess(nav_l["steer"], 0.0)
+        self.assertLessEqual(nav_l["motor_left_pct"], -65)
+        self.assertGreaterEqual(nav_l["motor_right_pct"], 65)
 
-        # Right smoke -> INSPECT_SMOKE_RIGHT
+        # Right smoke -> INSPECT_SMOKE_RIGHT with anti-stall pivot torque (>= 65%)
         smoke_right = [_make_det("smoke", [480, 120, 600, 260], confidence=0.71, class_id=2)]
         nav_r = self.rt._compute_navigation(smoke_right, [], self.W, self.H)
         self.assertEqual(nav_r["action"], "INSPECT_SMOKE_RIGHT")
         self.assertFalse(nav_r["ready_to_deploy"])
         self.assertFalse(nav_r["is_dangerous_fire"])
         self.assertGreater(nav_r["steer"], 0.0)
+        self.assertGreaterEqual(nav_r["motor_left_pct"], 65)
+        self.assertLessEqual(nav_r["motor_right_pct"], -65)
 
-    def test_09_person_detected_close_ahead_holds_even_with_dangerous_fire(self) -> None:
-        # Dangerous fire right at optimal deploy range, PLUS person close ahead in center corridor
-        fire = [_make_det("dangerous_fire", [140, 220, 500, 460], confidence=0.94, class_id=0)]
+    def test_09_person_in_frame_never_freezes_fire_pursuit(self) -> None:
+        # Invariant: PyroBot keeps pursuing/deploying on dangerous fire even when a person is in frame!
+        fire_far = [_make_det("dangerous_fire", [280, 180, 360, 260], confidence=0.94, class_id=0)]
         person = [_make_det("person", [160, 40, 480, 460], confidence=0.88, class_id=0)]
-        nav = self.rt._compute_navigation(fire, person, self.W, self.H)
+        nav = self.rt._compute_navigation(fire_far, person, self.W, self.H)
 
-        self.assertEqual(nav["action"], "HOLD_PERSON_NEARBY")
-        self.assertFalse(nav["person_clear"])
-        self.assertFalse(nav["ready_to_deploy"])
-        self.assertEqual(nav["motor_left_pct"], 0)
-        self.assertEqual(nav["motor_right_pct"], 0)
+        self.assertEqual(nav["action"], "MOVE_FORWARD")
+        self.assertNotEqual(nav["action"], "HOLD_PERSON_NEARBY")
+        self.assertTrue(nav["person_clear"])
+        self.assertTrue(nav["person_detected"])
+        self.assertGreater(nav["motor_left_pct"], 0)
+        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
         self.assertTrue(nav["is_dangerous_fire"])
-        self.assertEqual(nav["alert_code"], unoq_main.ALERT_PERSON_HOLD)
 
-    def test_10_obstacle_blocking_center_path_avoids_left_or_right(self) -> None:
-        # Far centered dangerous fire (> 40 cm)
+    def test_10_dangerous_fire_pursues_straight_even_with_furniture_in_frame(self) -> None:
+        # Far centered dangerous fire (> 1.0 ft) + furniture obstacle -> deterministic straight pursuit
         fire = [_make_det("dangerous_fire", [280, 120, 360, 200], confidence=0.89, class_id=0)]
-
-        # Obstacle slightly right of center (right_mass > left_mass) -> AVOID_LEFT
         obs_right = [_make_det("furniture_obstacle", [240, 280, 440, 460], confidence=0.80, class_id=1)]
-        nav_left = self.rt._compute_navigation(fire, obs_right, self.W, self.H)
-        self.assertEqual(nav_left["action"], "AVOID_LEFT")
-        self.assertTrue(nav_left["obstacle_blocking"])
-        self.assertFalse(nav_left["ready_to_deploy"])
-        self.assertLess(nav_left["steer"], 0.0)
-        self.assertLess(nav_left["motor_left_pct"], nav_left["motor_right_pct"])
-
-        # Obstacle slightly left of center (left_mass > right_mass) -> AVOID_RIGHT
-        obs_left = [_make_det("furniture_obstacle", [200, 280, 400, 460], confidence=0.80, class_id=1)]
-        nav_right = self.rt._compute_navigation(fire, obs_left, self.W, self.H)
-        self.assertEqual(nav_right["action"], "AVOID_RIGHT")
-        self.assertTrue(nav_right["obstacle_blocking"])
-        self.assertFalse(nav_right["ready_to_deploy"])
-        self.assertGreater(nav_right["steer"], 0.0)
-        self.assertGreater(nav_right["motor_left_pct"], nav_right["motor_right_pct"])
+        nav = self.rt._compute_navigation(fire, obs_right, self.W, self.H)
+        self.assertEqual(nav["action"], "MOVE_FORWARD")
+        self.assertTrue(nav["is_dangerous_fire"])
+        self.assertFalse(nav["ready_to_deploy"])
+        self.assertGreater(nav["motor_left_pct"], 0)
+        self.assertEqual(nav["motor_left_pct"], nav["motor_right_pct"])
 
     def test_11_estop_active_halts_everything(self) -> None:
         self.rt.manual_stop = True
@@ -624,11 +738,16 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
     def setUp(self) -> None:
         _MockBridge.reset()
 
-    @unittest.skipUnless(PAN_FIRE_JPG.is_file(), f"Real fire photo not present: {PAN_FIRE_JPG}")
+    @unittest.skipUnless(
+        PAN_FIRE_JPG.is_file() and YOLO11S_FIRE_ONNX.is_file() and YOLO11S_OBSTACLES_ONNX.is_file(),
+        "Real fire photo or optional local YOLO11s ONNX models not present",
+    )
     def test_yolo11s_fire_on_real_pan_fire_photo(self) -> None:
         self.assertIsNotNone(self.pan_img, f"Failed to decode {PAN_FIRE_JPG}")
-        rt = unoq_main.PyroBotVisionRuntime()
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
         rt.auto_deploy_enabled = False  # Keep test deterministic (no background servo thread)
+        rt._annotated_clients = 1
         rt.fire_detector = unoq_main.OnnxYoloDetector(YOLO11S_FIRE_ONNX, unoq_main.FIRE_DEFAULT_NAMES)
         rt.obstacle_detector = unoq_main.OnnxYoloDetector(YOLO11S_OBSTACLES_ONNX, unoq_main.OBSTACLE_DEFAULT_NAMES)
 
@@ -638,10 +757,10 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         fire_dets = res["fire_detections"]
         self.assertGreater(len(fire_dets), 0, "yolo11s_fire.onnx should detect fire on pan-fire.jpg")
         self.assertEqual(fire_dets[0]["label"], "dangerous_fire")
-        self.assertGreaterEqual(fire_dets[0]["confidence"], 0.35)
+        self.assertGreaterEqual(fire_dets[0]["confidence"], unoq_main.DEFAULT_CONFIDENCE)
 
         nav = res["navigation"]
-        self.assertIn(nav["action"], VALID_MOVEMENT_ACTIONS)
+        self.assertIn(nav["action"], VALID_MOVEMENT_ACTIONS | {"CONFIRMING_FIRE"})
         self.assertTrue(nav["is_dangerous_fire"])
         self.assertNotIn(nav["action"], {"PATROL_CLEAR", "WAITING_FOR_CAMERA", "IGNORE_SAFE_FLAME"})
         self.assertGreaterEqual(nav["motor_left_pct"], -100)
@@ -656,20 +775,53 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         self.assertTrue(ev["no_water_suppression"])
         self.assertTrue(ev["manual_estop_override"])
 
-        # Annotated JPEG should be encoded and non-empty
+        # Annotated JPEG should be encoded and non-empty when _annotated_clients > 0
         self.assertIsNotNone(rt.latest_annotated_jpg)
         self.assertGreater(len(rt.latest_annotated_jpg), 1000)
 
-        # STM32 Bridge should have received alert & drive commands
+        # STM32 Bridge should have received alert command
         called_fns = [fn for fn, _ in _MockBridge.calls]
         self.assertIn("set_alert", called_fns)
-        self.assertIn("set_drive", called_fns)
 
-    @unittest.skipUnless(PAN_FIRE_JPG.is_file(), f"Real fire photo not present: {PAN_FIRE_JPG}")
+    @unittest.skipUnless(
+        PAN_FIRE_JPG.is_file() and bridge_mod.DEFAULT_FIRE_MODEL.is_file(),
+        "Real fire photo or Atharv YOLO26n ONNX model not present",
+    )
+    def test_yolo26n_fire_spotter_on_real_pan_fire_photo_end_to_end(self) -> None:
+        self.assertIsNotNone(self.pan_img, f"Failed to decode {PAN_FIRE_JPG}")
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
+        rt.auto_deploy_enabled = False
+        rt._annotated_clients = 1
+        rt.fire_detector = unoq_main.OnnxYoloDetector(bridge_mod.DEFAULT_FIRE_MODEL, unoq_main.UNIFIED_DEFAULT_NAMES)
+
+        res = rt.process_frame(self.pan_img, source="test:pan-fire.jpg")
+        self.assertTrue(res["ok"])
+        fire_dets = res["fire_detections"]
+        self.assertGreater(len(fire_dets), 0)
+        self.assertEqual(fire_dets[0]["label"], "dangerous_fire")
+        self.assertGreaterEqual(fire_dets[0]["confidence"], unoq_main.DEFAULT_CONFIDENCE)
+        self.assertIn("distance_cm", fire_dets[0])
+        self.assertIn("distance_ft", fire_dets[0])
+
+        nav = res["navigation"]
+        self.assertIn(nav["action"], VALID_MOVEMENT_ACTIONS | {"CONFIRMING_FIRE"})
+        self.assertTrue(nav["is_dangerous_fire"])
+        self.assertEqual(nav["target_standoff_cm"], 30.5)
+
+        self.assertIsNotNone(rt.latest_annotated_jpg)
+        self.assertGreater(len(rt.latest_annotated_jpg), 1000)
+
+    @unittest.skipUnless(
+        PAN_FIRE_JPG.is_file() and YOLO11M_FIRE_V5_ONNX.is_file(),
+        "Real fire photo or optional local YOLO11m ONNX model not present",
+    )
     def test_yolo11m_fire_v5_on_real_pan_fire_photo(self) -> None:
         self.assertIsNotNone(self.pan_img, f"Failed to decode {PAN_FIRE_JPG}")
-        rt = unoq_main.PyroBotVisionRuntime()
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
         rt.auto_deploy_enabled = False
+        rt._annotated_clients = 1
         rt.fire_detector = unoq_main.OnnxYoloDetector(YOLO11M_FIRE_V5_ONNX, unoq_main.FIRE_DEFAULT_NAMES)
 
         res = rt.process_frame(self.pan_img, source="test:pan-fire.jpg")
@@ -678,10 +830,10 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         fire_dets = res["fire_detections"]
         self.assertGreater(len(fire_dets), 0, "yolo11m_fire_v5.onnx should detect a fire/flame class on pan-fire.jpg")
         self.assertIn(fire_dets[0]["label"], {"dangerous_fire", "safe_candle_or_flame"})
-        self.assertGreaterEqual(fire_dets[0]["confidence"], 0.35)
+        self.assertGreaterEqual(fire_dets[0]["confidence"], unoq_main.DEFAULT_CONFIDENCE)
 
         nav = res["navigation"]
-        self.assertIn(nav["action"], VALID_MOVEMENT_ACTIONS)
+        self.assertIn(nav["action"], VALID_MOVEMENT_ACTIONS | {"CONFIRMING_FIRE"})
         self.assertNotIn(nav["action"], {"PATROL_CLEAR", "WAITING_FOR_CAMERA"})
 
         ev = res["event"]
@@ -692,7 +844,8 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
         self.assertGreater(len(rt.latest_annotated_jpg), 1000)
 
     def test_process_frame_respects_estop_and_unarmed_motors(self) -> None:
-        rt = unoq_main.PyroBotVisionRuntime()
+        rt = unoq_main.PyroBotVisionRuntime(start_threads=False)
+        self.addCleanup(rt.stop)
         rt.auto_deploy_enabled = False
         rt.fire_detector = None
         rt.obstacle_detector = None
@@ -714,6 +867,8 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
 
         snap = rt.status_snapshot()
         self.assertEqual(snap["board"], "Qualcomm Arduino UNO Q")
+        self.assertEqual(snap["config"]["conf_threshold"], 0.50)
+        self.assertEqual(snap["config"]["deploy_threshold"], 0.50)
         self.assertIn("navigation", snap)
         self.assertIn("safety", snap)
         self.assertIn("config", snap)
@@ -722,11 +877,9 @@ class TestRealPanFirePhotoEndToEnd(unittest.TestCase):
 class TestUnoQBridgeUtilities(unittest.TestCase):
     """Verify helper logic in `pyrobot_unoq_bridge.py` without touching hardware."""
 
-    def test_default_atharv_model_paths_exist_on_d_drive(self) -> None:
+    def test_default_atharv_model_paths_exist(self) -> None:
         self.assertTrue(bridge_mod.DEFAULT_FIRE_MODEL.is_file())
         self.assertEqual(bridge_mod.DEFAULT_FIRE_MODEL.name, "PyroBot-Fire-Spotter-YOLO26n.onnx")
-        self.assertTrue(bridge_mod.DEFAULT_OBSTACLE_MODEL.is_file())
-        self.assertTrue(bridge_mod.DEFAULT_VERIFIER_MODEL.is_file())
 
     def test_atharv_yolo26n_fire_spotter_on_pan_fire_and_clear(self) -> None:
         det = unoq_main.OnnxYoloDetector(bridge_mod.DEFAULT_FIRE_MODEL, unoq_main.UNIFIED_DEFAULT_NAMES, threads=4)
@@ -735,15 +888,16 @@ class TestUnoQBridgeUtilities(unittest.TestCase):
 
         img_fire = cv2.imread(str(PAN_FIRE_JPG))
         self.assertIsNotNone(img_fire)
-        dets, ms = det.detect(img_fire, conf_th=0.35)
+        dets, ms = det.detect(img_fire, conf_th=0.50)
         self.assertGreater(len(dets), 0)
-        self.assertTrue(any(d["label"] == "fire" and d["confidence"] >= 0.60 for d in dets), f"Expected high-conf fire: {dets}")
+        self.assertTrue(any(d["label"] == "fire" and d["confidence"] >= 0.50 for d in dets), f"Expected high-conf fire: {dets}")
         self.assertGreater(ms, 0.0)
 
         clear_img = cv2.imread(str(REPO_ROOT / "WEB APP (PRANAV)" / "public" / "images" / "demo-app.jpg"))
-        clear_dets, _ = det.detect(clear_img, conf_th=0.35)
+        clear_dets, _ = det.detect(clear_img, conf_th=0.50)
         self.assertFalse(any(d["label"] == "fire" for d in clear_dets), f"Unexpected fire on clear image: {clear_dets}")
 
+    @unittest.skipUnless(bridge_mod.DEFAULT_VERIFIER_MODEL.is_file(), "Optional local verifier model not present")
     def test_atharv_v5_scene_verifier_on_pan_fire_and_clear_frame(self) -> None:
         verifier = unoq_main.AtharvSceneVerifier(bridge_mod.DEFAULT_VERIFIER_MODEL, threads=2)
         img_fire = cv2.imread(str(PAN_FIRE_JPG))

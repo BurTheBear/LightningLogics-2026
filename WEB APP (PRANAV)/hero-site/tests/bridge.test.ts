@@ -508,4 +508,45 @@ describe("createHardwareBridge graceful degradation in Node without navigator.se
     assert.equal(await bridge.connectSerial(), false);
     assert.equal(bridge.ingestDigitalTwinPacket('{"type":"clear"}'), null);
   });
+
+  it("5. clearEstop() transmits clear_estop command over connected WebSocket transport", async () => {
+    const mockWs = createMockWebSocketFactory();
+    const bridge = createHardwareBridge({
+      serialProvider: null,
+      webSocketFactory: mockWs.factory,
+      connectTimeoutMs: 500,
+    });
+
+    try {
+      const connectPromise = bridge.connectWebSocket("wss://bridge.local/ws");
+      const socket = await mockWs.waitForSocket();
+      socket.emitOpen();
+      assert.equal(await connectPromise, true);
+
+      await bridge.triggerEstop("Operator E-stop test");
+      assert.equal(bridge.isEstopLatched(), true);
+      assert.ok(
+        socket.sent.some((raw) => {
+          const parsed = JSON.parse(raw) as { type?: string; cmd?: string };
+          return parsed.cmd === "estop" || parsed.type === "estop";
+        }),
+        "Expected triggerEstop() to transmit estop command over connected transport",
+      );
+
+      bridge.clearEstop();
+      assert.equal(bridge.isEstopLatched(), false);
+      // Allow async write queue microtask to flush to transport
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      assert.ok(
+        socket.sent.some((raw) => {
+          const parsed = JSON.parse(raw) as { type?: string; cmd?: string };
+          return parsed.type === "command" && parsed.cmd === "clear_estop";
+        }),
+        "Expected clearEstop() to transmit { type: 'command', cmd: 'clear_estop' } over connected transport",
+      );
+    } finally {
+      await bridge.dispose();
+    }
+  });
 });

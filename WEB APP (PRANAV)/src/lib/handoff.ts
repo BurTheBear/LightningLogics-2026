@@ -47,15 +47,26 @@ function describe(i: Incident, lang: Lang): string {
   return `${i.time}, ${where}: ${what}, ${done}.`;
 }
 
-export function buildHandoff(lang: Lang, live: Incident[], author: string): Handoff {
-  const today = [...live, ...demoIncidents.filter((i) => i.day === "Today")];
+export type HandoffOptions = {
+  isSample?: boolean;
+  batteryPct?: number | null;
+  blanketLoaded?: boolean | null;
+};
+
+export function buildHandoff(lang: Lang, live: Incident[], author: string, opts?: HandoffOptions): Handoff {
+  const isSample = opts?.isSample ?? false;
+  const today = isSample ? [...live, ...demoIncidents.filter((i) => i.day === "Today")] : [...live];
   const fires = today.filter((i) => i.kind === "Fire");
   const blanketUses = fires.filter((i) => i.action.startsWith("Fire blanket"));
   const watching = [
-    ...zones.filter((z) => z.status !== "clear").map((z) => zoneName(z.name, lang)),
+    ...(isSample ? zones.filter((z) => z.status !== "clear").map((z) => zoneName(z.name, lang)) : []),
     ...today.filter((i) => i.status === "Watching").map((i) => zoneName(i.zone, lang)),
   ].filter((v, idx, all) => all.indexOf(v) === idx);
   const es = lang === "es";
+
+  const batteryPct = isSample
+    ? (opts?.batteryPct ?? robot.battery)
+    : opts?.batteryPct ?? null;
 
   const counts = (kind: Incident["kind"]) => today.filter((i) => i.kind === kind).length;
   const summary = es
@@ -71,27 +82,59 @@ export function buildHandoff(lang: Lang, live: Incident[], author: string): Hand
         ? `Revisar y volver a cargar la manta contra incendios (se usó ${blanketUses.length} vez/veces).`
         : `Check and reload the fire blanket (used ${blanketUses.length} time${blanketUses.length > 1 ? "s" : ""}).`,
     );
+  } else if (opts?.blanketLoaded === false) {
+    todo.push(
+      es
+        ? "Volver a cargar la manta contra incendios en el brazo (0°)."
+        : "Reload the fire blanket onto the arm (0°).",
+    );
   }
   if (watching.length) {
     todo.push(es ? `Vigilar: ${watching.join(", ")}.` : `Keep an eye on: ${watching.join(", ")}.`);
   }
-  if (robot.battery < 50) todo.push(es ? `Cargar a Pyro (batería ${robot.battery}%).` : `Charge Pyro (battery ${robot.battery}%).`);
+  if (batteryPct != null && batteryPct < 50) {
+    todo.push(es ? `Cargar a Pyro (batería ${Math.round(batteryPct)}%).` : `Charge Pyro (battery ${Math.round(batteryPct)}%).`);
+  }
   if (!todo.length) todo.push(es ? "Nada pendiente." : "Nothing to follow up.");
+
+  const batteryText =
+    batteryPct != null
+      ? es
+        ? `Batería ${Math.round(batteryPct)}%.`
+        : `Battery ${Math.round(batteryPct)}%.`
+      : es
+        ? "Energía: alimentación externa/USB-C (sin sensor de voltaje en pin A1)."
+        : "Power: external/USB-C (no pack voltage sensor on pin A1).";
+
+  const blanketText =
+    opts?.blanketLoaded === false || blanketUses.length > 0
+      ? es
+        ? "Manta: necesita revisión / recarga."
+        : "Blanket: needs a check / reload."
+      : opts?.blanketLoaded === true || isSample
+        ? es
+          ? "Manta: cargada."
+          : "Blanket: loaded."
+        : es
+          ? "Manta: verificar estado en UNO Q."
+          : "Blanket: verify status on UNO Q.";
+
+  const whatHappened = today.length
+    ? today.map((i) => describe(i, lang))
+    : [es ? "No se registraron incidentes en este turno." : "No incidents recorded this shift."];
 
   const sections = [
     { label: es ? "Resumen" : "Summary", lines: [summary] },
-    { label: es ? "Lo que pasó" : "What happened", lines: today.map((i) => describe(i, lang)) },
+    { label: es ? "Lo que pasó" : "What happened", lines: whatHappened },
     { label: es ? "Para el siguiente turno" : "For the next shift", lines: todo },
     {
       label: "Pyro",
-      lines: [
-        es
-          ? `Batería ${robot.battery}%. Manta: ${blanketUses.length ? "necesita revisión" : "cargada"}.`
-          : `Battery ${robot.battery}%. Blanket: ${blanketUses.length ? "needs a check" : "loaded"}.`,
-      ],
+      lines: [`${batteryText} ${blanketText}`],
     },
   ];
-  const title = es ? `Entrega de turno · de ${author}` : `Shift handoff · from ${author}`;
+  const title = es
+    ? `Entrega de turno · de ${author}${isSample ? " (muestra)" : ""}`
+    : `Shift handoff · from ${author}${isSample ? " (sample)" : ""}`;
   const text = [title, ...sections.flatMap((s) => [`\n${s.label}`, ...s.lines.map((l) => `- ${l}`)])].join("\n");
   return { title, sections, text };
 }

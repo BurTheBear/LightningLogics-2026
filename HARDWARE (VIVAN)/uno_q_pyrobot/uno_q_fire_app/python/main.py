@@ -33,6 +33,7 @@ import glob
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 import threading
@@ -185,6 +186,7 @@ class OnnxYoloDetector:
         self.name = self.path.name
         self.backend = "none"
         self.imgsz = 512
+        self.end2end = False
         self.names: dict[int, str] = dict(default_names)
         self.session: Any = None
         self.input_name = "images"
@@ -212,6 +214,7 @@ class OnnxYoloDetector:
                 self.imgsz = int(shape[2])
             meta = sess.get_modelmeta().custom_metadata_map or {}
             self.names = _parse_names_meta(meta.get("names"), self.names)
+            self.end2end = str(meta.get("end2end", "")).strip().lower() == "true"
             self.session = sess
             self.backend = "onnxruntime"
         elif hasattr(cv2, "dnn"):
@@ -220,7 +223,13 @@ class OnnxYoloDetector:
             net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
             self.cv_net = net
             # Infer standard input sizes from filename when using OpenCV DNN fallback
-            self.imgsz = 512 if "yolo11s_fire" in self.name.lower() else 640
+            low_name = self.name.lower()
+            if "yolo26" in low_name or "spotter" in low_name:
+                self.imgsz = 416
+            elif "yolo11s_fire" in low_name:
+                self.imgsz = 512
+            else:
+                self.imgsz = 640
             self.backend = "opencv_dnn"
         else:
             raise RuntimeError("Neither onnxruntime nor cv2.dnn is available to load ONNX models.")
@@ -253,8 +262,59 @@ class OnnxYoloDetector:
             else:
                 return [], 0.0
 
+        # Support YOLO26 end2end ONNX exports shaped [1, N, 6] -> [x1, y1, x2, y2, score, class_id]
+        is_end2end = False
+        if raw.ndim == 3 and raw.shape[0] == 1 and raw.shape[2] == 6:
+            if self.end2end:
+                is_end2end = True
+            elif raw.shape[1] > 6:
+                col4 = raw[0, :, 4]
+                col5 = raw[0, :, 5]
+                if (
+                    np.all(np.isfinite(col5))
+                    and np.all(np.abs(col5 - np.round(col5)) < 1e-3)
+                    and np.all(np.isfinite(col4))
+                    and np.all((col4 >= 0.0) & (col4 <= 1.0 + 1e-4))
+                ):
+                    is_end2end = True
+
+        if is_end2end:
+            rows = raw[0]
+            confs = rows[:, 4]
+            cls_ids = np.round(rows[:, 5]).astype(np.int64)
+            mask = np.isfinite(confs) & (confs >= float(conf_th)) & (confs <= 1.0 + 1e-4)
+            if not np.any(mask):
+                return [], round((time.perf_counter() - t0) * 1000.0, 1)
+            rows = rows[mask]
+            confs = np.clip(confs[mask], 0.0, 1.0)
+            cls_ids = cls_ids[mask]
+
+            x1 = np.clip((rows[:, 0] - pad_x) / scale, 0, orig_w - 1)
+            y1 = np.clip((rows[:, 1] - pad_y) / scale, 0, orig_h - 1)
+            x2 = np.clip((rows[:, 2] - pad_x) / scale, 0, orig_w - 1)
+            y2 = np.clip((rows[:, 3] - pad_y) / scale, 0, orig_h - 1)
+
+            detections: list[dict[str, Any]] = []
+            for idx in range(len(cls_ids)):
+                bx1, by1, bx2, by2 = float(x1[idx]), float(y1[idx]), float(x2[idx]), float(y2[idx])
+                if bx2 <= bx1 or by2 <= by1:
+                    continue
+                cid = int(cls_ids[idx])
+                detections.append(
+                    {
+                        "class_id": cid,
+                        "label": self.names.get(cid, f"class_{cid}"),
+                        "confidence": round(float(confs[idx]), 4),
+                        "bbox_xyxy": [round(bx1, 1), round(by1, 1), round(bx2, 1), round(by2, 1)],
+                        "center_xy": [round((bx1 + bx2) / 2.0, 1), round((by1 + by2) / 2.0, 1)],
+                        "area_ratio": round(((bx2 - bx1) * (by2 - by1)) / max(1.0, float(orig_w * orig_h)), 4),
+                    }
+                )
+            detections.sort(key=lambda d: d["confidence"], reverse=True)
+            return detections, round((time.perf_counter() - t0) * 1000.0, 1)
+
         arr = np.squeeze(raw, axis=0)
-        # YOLO11 output shape is [4 + num_classes, num_anchors] -> transpose to [num_anchors, 4 + num_classes]
+        # YOLO11/dense YOLO26 output shape is [4 + num_classes, num_anchors] -> transpose to [num_anchors, 4 + num_classes]
         if arr.ndim == 2 and arr.shape[0] < arr.shape[1]:
             arr = arr.T
 
@@ -305,16 +365,21 @@ class OnnxYoloDetector:
         return detections, round((time.perf_counter() - t0) * 1000.0, 1)
 
 
-def _ground_plane_distance_cm(y2: float, h: int) -> float | None:
+def _ground_plane_distance_cm(y2: float, h: int, w: int | None = None) -> float | None:
     """
-    Size-independent ground-plane contact distance using exact Logitech C925e VFOV (43.30 deg)
-    and floor-mounted camera height (16.0 cm). Valid whenever box bottom edge lies below horizon.
+    Size-independent ground-plane contact distance using exact dynamic VFOV derived from
+    Logitech C925e HFOV (70.42 deg) and actual (w, h) aspect ratio (accurate for both 16:9 and 4:3)
+    with floor-mounted camera height (16.0 cm).
     """
     cy = h * 0.5
     dy = y2 - cy
     if dy <= h * 0.035:
         return None
-    fy = (h * 0.5) / math.tan(math.radians(CAMERA_VFOV_DEG * 0.5))
+    if w is not None and w > 0 and h > 0:
+        vfov_rad = 2.0 * math.atan(math.tan(math.radians(CAMERA_HFOV_DEG * 0.5)) * (float(h) / float(w)))
+    else:
+        vfov_rad = math.radians(CAMERA_VFOV_DEG)
+    fy = (h * 0.5) / math.tan(vfov_rad * 0.5)
     # Z = H_cam * fy / dy (exact pinhole ground-plane projection)
     z_cm = (CAMERA_HEIGHT_CM * fy) / dy
     return float(_clamp(z_cm, 12.0, 450.0))
@@ -323,8 +388,11 @@ def _ground_plane_distance_cm(y2: float, h: int) -> float | None:
 def _estimate_fire_standoff_cm(bbox: list[float], w: int, h: int, ultrasonic_cm: float | None = None) -> float:
     """
     Calibrated distance to fire in cm using exact Logitech C925e intrinsics (fx=fy~906px @ 720p):
-      - Fuses size-independent ground-plane geometry (when bottom edge rests on floor/low surface)
-        with calibrated pinhole apparent-size depth AND live HC-SR04 ultrasonic sensor if present.
+      - Derives dynamic VFOV from (w, h) so 4:3 and 16:9 are both exact.
+      - Uses pinhole apparent-size depth as primary when the fire box is large/close
+        (apparent_px / w >= 0.28 or y2 >= h * 0.90), fused conservatively with ground-plane
+        min(size_cm, ground_cm) when ground_cm < 60 so BACK_UP_SLIGHTLY (< 24 cm) is reachable
+        when very close and 1.0 ft (30.5 cm) stops reliably for both small flames and pan fires.
     """
     x1, y1, x2, y2 = bbox
     bw = max(8.0, x2 - x1)
@@ -333,14 +401,18 @@ def _estimate_fire_standoff_cm(bbox: list[float], w: int, h: int, ultrasonic_cm:
     # Calibrated real flame/pan reference width ~18 cm (accurate from phone/lighter flames to small pan fires)
     apparent_px = max(bw, bh * 0.85)
     size_cm = (18.0 * fx) / apparent_px
-    ground_cm = _ground_plane_distance_cm(y2, h)
+    ground_cm = _ground_plane_distance_cm(y2, h, w)
 
-    if ground_cm is not None:
-        # When fire sits near floor/ground plane, ground-plane projection is size-independent & highly accurate;
-        # use the conservative (closer) fusion so PyroBot NEVER under-brakes into the fire!
+    is_large_or_close = (apparent_px / max(1.0, float(w)) >= 0.28) or (y2 >= h * 0.90)
+    if is_large_or_close:
+        if ground_cm is not None and ground_cm < 60.0:
+            fused = min(size_cm, ground_cm)
+        else:
+            fused = size_cm
+    elif ground_cm is not None:
         fused = 0.55 * ground_cm + 0.45 * size_cm
-        if ground_cm < 45.0:
-            fused = min(fused, ground_cm + 4.0)
+        if ground_cm < 60.0:
+            fused = min(fused, size_cm, ground_cm)
     else:
         fused = size_cm
 
@@ -364,7 +436,7 @@ def _estimate_obstacle_cm(bbox: list[float], w: int, h: int, label: str = "obsta
         size_cm = (30.0 * fx) / max(bw, bh)
     else:
         size_cm = (42.0 * fx) / max(bw, bh * 0.85)
-    ground_cm = _ground_plane_distance_cm(y2, h)
+    ground_cm = _ground_plane_distance_cm(y2, h, w)
     fused = (0.65 * ground_cm + 0.35 * size_cm) if ground_cm is not None else size_cm
     cx_norm = abs(((x1 + x2) * 0.5 / max(1.0, float(w))) - 0.5) * 2.0
     if ultrasonic_cm is not None and 5.0 <= ultrasonic_cm <= 250.0 and cx_norm < 0.28:
@@ -419,18 +491,23 @@ class Stm32BridgeDriver:
         return bool(self._call("set_arm", int(angle_deg)))
 
     def set_alert(self, state_code: int) -> None:
-        if state_code != self._last_alert:
-            self._last_alert = state_code
-            self._call("set_alert", int(state_code))
+        with self._lock:
+            if state_code == self._last_alert:
+                return
+        if self._call("set_alert", int(state_code)):
+            with self._lock:
+                self._last_alert = state_code
 
     def trigger_estop(self) -> None:
-        self._last_alert = ALERT_ESTOP
-        self._call("trigger_estop")
+        if self._call("trigger_estop"):
+            with self._lock:
+                self._last_alert = ALERT_ESTOP
 
     def clear_estop(self) -> bool:
         res = self._call("clear_estop")
         if res:
-            self._last_alert = ALERT_CLEAR
+            with self._lock:
+                self._last_alert = ALERT_CLEAR
         return bool(res)
 
     def poll_hardware_estop(self) -> bool:
@@ -696,7 +773,7 @@ class DualCameraTriangulator:
         self.distance_traveled_m: float = 0.0
         self.car_cam_height_m: float = 0.16
         self.car_cam_hfov_deg: float = CAMERA_HFOV_DEG
-        self.car_cam_vfov_deg: float = 40.0
+        self.car_cam_vfov_deg: float = CAMERA_VFOV_DEG
 
         # External camera (optional — disconnected right now, ready plug-and-play!)
         self.ext_source: str = "disconnected"
@@ -962,11 +1039,43 @@ class DualCameraTriangulator:
         return res
 
 
+_PATROL_GUARD_ACTIONS = frozenset({
+    "PATROL_CLEAR",
+    "AI_PATROL_CRUISE",
+    "AI_ESCAPE_REVERSE",
+    "AI_PIVOT_LEFT",
+    "AI_PIVOT_RIGHT",
+    "AI_AVOID_LEFT",
+    "AI_AVOID_RIGHT",
+    "AI_DARK_LENS_HOLD",
+})
+MAX_MODEL_UPLOAD_BYTES = 120 * 1024 * 1024
+
+
+def _clone_det(d: dict[str, Any]) -> dict[str, Any]:
+    """Deep-copy detection dict including nested bbox_xyxy / center_xy lists."""
+    out = dict(d)
+    if isinstance(out.get("bbox_xyxy"), list):
+        out["bbox_xyxy"] = list(out["bbox_xyxy"])
+    if isinstance(out.get("center_xy"), list):
+        out["center_xy"] = list(out["center_xy"])
+    return out
+
+
+def _sorted_video_devices() -> list[str]:
+    """Return /dev/video* paths sorted numerically (video2 before video10)."""
+    def _key(path: str) -> tuple[int, str]:
+        m = re.search(r"(\d+)$", path)
+        return (int(m.group(1)) if m else 999999, path)
+    return sorted(glob.glob("/dev/video*"), key=_key)
+
+
 class PyroBotVisionRuntime:
     """Coordinates local ONNX models, camera inputs, movement planner, and STM32 Bridge."""
 
-    def __init__(self) -> None:
+    def __init__(self, start_threads: bool | None = None) -> None:
         self._lock = threading.RLock()
+        self._stop_event = threading.Event()
         self.stm32 = Stm32BridgeDriver()
         self.triangulator = DualCameraTriangulator()
 
@@ -989,6 +1098,7 @@ class PyroBotVisionRuntime:
         self.model_error: str | None = None
         self._manual_drive_until = 0.0
         self._manual_drive_lr = (0, 0)
+        self._active_primary_dev: str | None = None
 
         self.conf_threshold = DEFAULT_CONFIDENCE
         self.obstacle_threshold = DEFAULT_OBSTACLE_CONF
@@ -1081,12 +1191,49 @@ class PyroBotVisionRuntime:
         self._obs_pending_jpg: bytes | None = None
         self._obs_event = threading.Event()
         self._fast_guard_ms: float = 0.0
+        self._bg_threads: list[threading.Thread] = []
         self._load_initial_models()
         self.stm32.poll_hardware_estop()
-        threading.Thread(target=self._fast_vision_guard_loop, daemon=True).start()
-        threading.Thread(target=self._ai_worker_loop, daemon=True).start()
-        threading.Thread(target=self._obstacle_worker_loop, daemon=True).start()
-        threading.Thread(target=self._motor_control_loop, daemon=True).start()
+        should_start = (
+            start_threads
+            if start_threads is not None
+            else os.environ.get("PYRO_DISABLE_BG_THREADS", "0") != "1"
+        )
+        if should_start:
+            for target in (
+                self._fast_vision_guard_loop,
+                self._ai_worker_loop,
+                self._obstacle_worker_loop,
+                self._motor_control_loop,
+            ):
+                t = threading.Thread(target=target, daemon=True)
+                t.start()
+                self._bg_threads.append(t)
+
+    def stop(self) -> None:
+        """Cleanly stop background worker threads (used during shutdown & unit test teardown)."""
+        self._stop_event.set()
+        self._pending_event.set()
+        self._obs_event.set()
+        with self._frame_cond:
+            self._frame_cond.notify_all()
+        for t in self._bg_threads:
+            if t.is_alive() and t is not threading.current_thread():
+                t.join(timeout=0.5)
+        self._bg_threads.clear()
+
+    def apply_manual_safety_guards(self, left_pct: int, right_pct: int) -> tuple[int, int]:
+        """Enforce HC-SR04 front ultrasonic (<26 cm) & low-battery (<6.45 V) guards on manual drive."""
+        now = time.monotonic()
+        with self._lock:
+            u_cm = self.latest_ultrasonic_cm if (now - self._ultrasonic_last_ts) < 2.0 else None
+            bat_measured = bool(self._battery_cache.get("measured"))
+            bat_v = self._battery_cache.get("voltage_v")
+        if u_cm is not None and u_cm < 26.0 and left_pct > 0 and right_pct > 0:
+            return 0, 0
+        if bat_measured and bat_v is not None and float(bat_v) < 6.45:
+            return 0, 0
+        return left_pct, right_pct
 
     def _fast_vision_guard_loop(self) -> None:
         """
@@ -1099,9 +1246,11 @@ class PyroBotVisionRuntime:
         except Exception:
             pass
         last_seq = 0
-        while True:
+        while not self._stop_event.is_set():
             try:
                 seq, raw_jpg = self.wait_next_frame(last_seq, annotated=False, timeout=0.25)
+                if self._stop_event.is_set():
+                    break
                 if raw_jpg is None or seq == last_seq:
                     time.sleep(0.03)
                     continue
@@ -1114,7 +1263,7 @@ class PyroBotVisionRuntime:
                 if bgr is None:
                     continue
                 with self._lock:
-                    obs_dets = list(self._latest_async_obs_dets)
+                    obs_dets = [_clone_det(d) for d in self._latest_async_obs_dets]
                     fw = int(self.frame_size[0] or (bgr.shape[1] * 4))
                     fh = int(self.frame_size[1] or (bgr.shape[0] * 4))
                     u_cm_raw = self.latest_ultrasonic_cm
@@ -1143,10 +1292,15 @@ class PyroBotVisionRuntime:
                 with self._lock:
                     self.latest_spatial_3d = sp
                     patrol_on = self.auto_patrol and self.motors_armed and not self.manual_stop and not self.deploying
-                    has_fire = bool(self.latest_navigation.get("is_dangerous_fire"))
+                    cur_action = str(self.latest_navigation.get("action") or "")
+                    has_fire_or_hazard = (
+                        bool(self.latest_navigation.get("is_dangerous_fire"))
+                        or bool(self.latest_fire_dets)
+                        or (cur_action not in _PATROL_GUARD_ACTIONS)
+                    )
                     cur_l, cur_r = self._target_ai_lr
 
-                if patrol_on and not has_fire:
+                if patrol_on and not has_fire_or_hazard:
                     with self._lock:
                         if cur_l > 25 and cur_r > 25 and mdiff < 1.35:
                             self._stall_frames += 1
@@ -1158,14 +1312,28 @@ class PyroBotVisionRuntime:
                     nav_fast["triangulation"] = dict(self.triangulator.latest_triangulation)
                     nav_fast["policy_model"] = self.nav_policy.name if self.nav_policy else None
                     nav_fast["policy_ms"] = self.last_policy_ms
+                    # Re-check under lock so fire/candle/smoke/E-STOP updates from AI worker are NEVER overwritten
                     with self._lock:
-                        self._target_ai_lr = (int(nav_fast["motor_left_pct"]), int(nav_fast["motor_right_pct"]))
-                        self.latest_navigation = nav_fast
+                        still_patrol = (
+                            self.auto_patrol
+                            and self.motors_armed
+                            and not self.manual_stop
+                            and not self.deploying
+                        )
+                        latest_action = str(self.latest_navigation.get("action") or "")
+                        still_clear = (
+                            not bool(self.latest_navigation.get("is_dangerous_fire"))
+                            and not bool(self.latest_fire_dets)
+                            and (latest_action in _PATROL_GUARD_ACTIONS)
+                        )
+                        if still_patrol and still_clear:
+                            self._target_ai_lr = (int(nav_fast["motor_left_pct"]), int(nav_fast["motor_right_pct"]))
+                            self.latest_navigation = nav_fast
                 with self._lock:
                     patrol_active = self.auto_patrol and self.motors_armed and not self.manual_stop and not self.deploying
             except Exception:
                 patrol_active = False
-            time.sleep(0.08 if patrol_active else 0.25)
+            self._stop_event.wait(0.08 if patrol_active else 0.25)
 
     def get_stream_jpg(self, annotated: bool = False, hq: bool = False) -> tuple[int, bytes | None]:
         """
@@ -1209,9 +1377,11 @@ class PyroBotVisionRuntime:
             os.nice(19)
         except Exception:
             pass
-        while True:
+        while not self._stop_event.is_set():
             self._obs_event.wait(timeout=2.0)
             self._obs_event.clear()
+            if self._stop_event.is_set():
+                break
             now_m = time.monotonic()
             with self._lock:
                 if now_m < self._manual_drive_until + 1.5:
@@ -1239,14 +1409,15 @@ class PyroBotVisionRuntime:
                         x1, y1, x2, y2 = ob["bbox_xyxy"]
                         ob["bbox_xyxy"] = [round(x1 * sx, 1), round(y1 * sy, 1), round(x2 * sx, 1), round(y2 * sy, 1)]
                         ob["center_xy"] = [round(ob["center_xy"][0] * sx, 1), round(ob["center_xy"][1] * sy, 1)]
-                        ob["distance_cm"] = _estimate_person_cm(ob["bbox_xyxy"], fw, fh) if ob["label"] == "person" else _estimate_fire_standoff_cm(ob["bbox_xyxy"], fw, fh)
+                        ob["distance_cm"] = _estimate_obstacle_cm(ob["bbox_xyxy"], fw, fh, label=ob.get("label", "obstacle"))
                     with self._lock:
-                        self._latest_async_obs_dets = dets
-                        if obs_ms > 0:
-                            self.last_obstacle_ms = round(float(obs_ms), 1)
+                        if self.obstacle_detector is obs_det:
+                            self._latest_async_obs_dets = [_clone_det(ob) for ob in dets]
+                            if obs_ms > 0:
+                                self.last_obstacle_ms = round(float(obs_ms), 1)
             except Exception:
                 pass
-            time.sleep(2.5 if active_mode else 4.5)
+            self._stop_event.wait(2.5 if active_mode else 4.5)
 
     def _motor_control_loop(self) -> None:
         """
@@ -1257,11 +1428,15 @@ class PyroBotVisionRuntime:
         """
         MAX_STEP = 14.0  # Smooth slew limit per 50 ms tick (zero wheel jerk)
         prev_tick = time.monotonic()
-        while True:
+        last_bat_poll = 0.0
+        while not self._stop_event.is_set():
             try:
                 now = time.monotonic()
                 dt = _clamp(now - prev_tick, 0.01, 0.25)
                 prev_tick = now
+                if (now - last_bat_poll) >= 6.0:
+                    last_bat_poll = now
+                    self.read_battery_status(force=False)
                 with self._lock:
                     estop = self.manual_stop
                     deploying = self.deploying
@@ -1277,7 +1452,7 @@ class PyroBotVisionRuntime:
                     with self._lock:
                         self._smooth_lr = [0.0, 0.0]
                     self.stm32.set_drive(0, 0)
-                    time.sleep(0.06)
+                    self._stop_event.wait(0.06)
                     continue
 
                 if manual_active:
@@ -1315,12 +1490,12 @@ class PyroBotVisionRuntime:
                 self.triangulator.update_odometry(out_l, out_r, dt)
             except Exception:
                 pass
-            time.sleep(0.05)
+            self._stop_event.wait(0.05)
 
     def wait_next_frame(self, last_seq: int, annotated: bool = False, timeout: float = 0.5) -> tuple[int, bytes | None]:
         """Instant condition-variable wake when a fresh camera frame arrives (zero polling delay)."""
         with self._frame_cond:
-            if self._frame_seq == last_seq:
+            if self._frame_seq == last_seq and not self._stop_event.is_set():
                 self._frame_cond.wait(timeout=timeout)
             seq = self._frame_seq
             jpg = self.latest_annotated_jpg if annotated else (self.latest_raw_jpg or self.latest_annotated_jpg)
@@ -1332,9 +1507,11 @@ class PyroBotVisionRuntime:
             os.nice(8)
         except Exception:
             pass
-        while True:
+        while not self._stop_event.is_set():
             self._pending_event.wait(timeout=1.0)
             self._pending_event.clear()
+            if self._stop_event.is_set():
+                break
             with self._lock:
                 raw_jpg = self._pending_jpg
                 src = self._pending_source
@@ -1355,7 +1532,7 @@ class PyroBotVisionRuntime:
                 except Exception:
                     pass
                 # Brief yield so 60 FPS HD MJPEG streaming & FastAPI responses stay rock-solid even while moving
-                time.sleep(0.06)
+                self._stop_event.wait(0.06)
 
     def _notify_async_streamers(self) -> None:
         with self._listeners_lock:
@@ -1397,7 +1574,11 @@ class PyroBotVisionRuntime:
                 "ai_count": self.ai_count,
                 "fps": round(self.fps, 1),
                 "frame_size": list(self.frame_size),
-                "inference_ms": {"fire": self.last_fire_ms, "obstacle": self.last_obstacle_ms},
+                "inference_ms": {
+                    "fire": self.last_fire_ms,
+                    "obstacle": self.last_obstacle_ms,
+                    "verifier": self.last_verifier_ms,
+                },
                 "fire_detections": list(self.latest_fire_dets),
                 "obstacle_detections": list(self.latest_obstacle_dets),
                 "navigation": dict(self.latest_navigation),
@@ -1424,13 +1605,28 @@ class PyroBotVisionRuntime:
         verifier_ms = 0.0
         verifier_res = self.latest_scene_verifier
 
+        h, w = bgr.shape[:2]
+        with self._lock:
+            fw = int(self.frame_size[0] or w)
+            fh = int(self.frame_size[1] or h)
+            if fw < w or fh < h:
+                fw, fh = int(w), int(h)
+                self.frame_size = [fw, fh]
+        sx = float(fw) / max(1.0, float(w))
+        sy = float(fh) / max(1.0, float(h))
+        need_scale = abs(sx - 1.0) > 0.01 or abs(sy - 1.0) > 0.01
+
         if unified_det is not None:
             raw_dets, fire_ms = unified_det.detect(bgr, conf_th=conf_th)
             for d in raw_dets:
                 group, canonical = _categorize_unified_label(d["label"])
-                item = dict(d)
+                item = _clone_det(d)
                 item["raw_label"] = d["label"]
                 item["label"] = canonical
+                if need_scale:
+                    x1, y1, x2, y2 = item["bbox_xyxy"]
+                    item["bbox_xyxy"] = [round(x1 * sx, 1), round(y1 * sy, 1), round(x2 * sx, 1), round(y2 * sy, 1)]
+                    item["center_xy"] = [round(item["center_xy"][0] * sx, 1), round(item["center_xy"][1] * sy, 1)]
                 if group == "fire":
                     fire_dets.append(item)
                 else:
@@ -1438,22 +1634,21 @@ class PyroBotVisionRuntime:
 
         has_fire_candidate = any(d["label"] in ("dangerous_fire", "smoke") for d in fire_dets)
 
-        # Use latest asynchronous obstacle/human detections (NEVER blocks fire tracking or 15Hz wall reflex!)
+        # Use latest asynchronous obstacle/human detections (deep-copied; already in full (fw, fh) coords!)
         with self._lock:
-            obs_dets.extend(list(self._latest_async_obs_dets))
+            obs_dets.extend([_clone_det(ob) for ob in self._latest_async_obs_dets])
         obs_ms = self.last_obstacle_ms
 
-        # Zero-delay fire-track momentum: if motion blur drops a fire box for 1 single frame during rapid pursuit,
-        # carry the latest fire box forward for up to 0.85s so the car drives continuously without hesitating!
+        # Zero-delay fire-track momentum: cache deep-copied FULL-RES boxes AFTER scaling so missed frames NEVER double coordinates!
         now_mono = time.monotonic()
         if any(d["label"] == "dangerous_fire" for d in fire_dets):
-            self._last_fire_dets_cache = [dict(d) for d in fire_dets if d["label"] == "dangerous_fire"]
+            self._last_fire_dets_cache = [_clone_det(d) for d in fire_dets if d["label"] == "dangerous_fire"]
             self._last_fire_dets_mono = now_mono
         elif (
             getattr(self, "_last_fire_dets_cache", None)
             and (now_mono - getattr(self, "_last_fire_dets_mono", 0.0)) <= 0.85
         ):
-            fire_dets = list(self._last_fire_dets_cache) + fire_dets
+            fire_dets = [_clone_det(d) for d in self._last_fire_dets_cache] + fire_dets
 
         # Optional verifier ONLY runs when Atharv's YOLO26n fire detector actually sees a fire/smoke candidate (zero red-LED false alarms!)
         if verifier is not None and has_fire_candidate:
@@ -1464,20 +1659,6 @@ class PyroBotVisionRuntime:
                 verifier_res = None
         else:
             verifier_res = None
-
-        h, w = bgr.shape[:2]
-        fw = int(self.frame_size[0] or w)
-        fh = int(self.frame_size[1] or h)
-        if fw < w or fh < h:
-            fw, fh = int(w), int(h)
-            self.frame_size = [fw, fh]
-        sx = float(fw) / max(1.0, float(w))
-        sy = float(fh) / max(1.0, float(h))
-        if abs(sx - 1.0) > 0.01 or abs(sy - 1.0) > 0.01:
-            for fd in fire_dets:
-                x1, y1, x2, y2 = fd["bbox_xyxy"]
-                fd["bbox_xyxy"] = [round(x1 * sx, 1), round(y1 * sy, 1), round(x2 * sx, 1), round(y2 * sy, 1)]
-                fd["center_xy"] = [round(fd["center_xy"][0] * sx, 1), round(fd["center_xy"][1] * sy, 1)]
 
         # Attach calibrated real-world distance_cm & distance_ft to EVERY Atharv fire & obstacle detection
         u_cm_live = self.latest_ultrasonic_cm
@@ -1580,6 +1761,7 @@ class PyroBotVisionRuntime:
 
         if nav["ready_to_deploy"] and not confirm_ready:
             remaining = max(0.0, confirm_req - confirm_elapsed)
+            nav["ready_to_deploy"] = False
             nav["action"] = "CONFIRMING_FIRE"
             nav["arrow"] = "⏱"
             nav["direction_text"] = (
@@ -1731,15 +1913,9 @@ class PyroBotVisionRuntime:
                 except Exception:
                     pass
 
-        # 4. Load trained 2D+3D Vision-to-Control ONNX driving policy (pyrobot_nav_policy.onnx)
-        policy_path = MODELS_DIR / "pyrobot_nav_policy.onnx"
-        if policy_path.is_file():
-            try:
-                self.nav_policy = NavPolicyOnnx(policy_path)
-            except Exception:
-                self.nav_policy = None
-
         # 3. Optional scene verifier ONLY when explicitly configured via PYRO_VERIFIER_MODEL
+        # (Unused nav_policy is kept None at startup to avoid wasted ONNX load overhead)
+        self.nav_policy = None
         if DEFAULT_VERIFIER_MODEL:
             cand = MODELS_DIR / DEFAULT_VERIFIER_MODEL
             if cand.is_file():
@@ -1967,8 +2143,14 @@ class PyroBotVisionRuntime:
             dx_norm = _clamp(((cx / max(1.0, float(w))) - 0.5) * 2.0, -1.0, 1.0)
             bearing_deg = round(dx_norm * (CAMERA_HFOV_DEG / 2.0), 1)
             steer = 0.0
+            left_pct = 0
+            right_pct = 0
             if abs(dx_norm) > 0.22:
-                steer = -0.35 if dx_norm < 0 else 0.35
+                # Use Freenove 4WD anti-stall pivot torque so smoke inspection reliably rotates the car
+                turn_pct = max(65, int(round(_clamp(0.62 + 0.38 * self.speed_limit, 0.65, 1.0) * 100)))
+                steer = -round(turn_pct / 100.0, 2) if dx_norm < 0 else round(turn_pct / 100.0, 2)
+                left_pct = -turn_pct if dx_norm < 0 else turn_pct
+                right_pct = turn_pct if dx_norm < 0 else -turn_pct
                 action = "INSPECT_SMOKE_LEFT" if dx_norm < 0 else "INSPECT_SMOKE_RIGHT"
                 arrow = "↰" if dx_norm < 0 else "↱"
                 direction_text = f"SMOKE DETECTED ({s['confidence']*100:.0f}%) — TURN {'LEFT' if dx_norm < 0 else 'RIGHT'} {abs(bearing_deg):.0f}° to inspect"
@@ -1976,8 +2158,6 @@ class PyroBotVisionRuntime:
                 action = "MONITOR_SMOKE"
                 arrow = "👁️"
                 direction_text = f"SMOKE DETECTED ({s['confidence']*100:.0f}%) — Holding & monitoring for flame"
-            left_pct = int(round(_clamp((steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
-            right_pct = int(round(_clamp((-steer * 0.75) * self.speed_limit, -1.0, 1.0) * 100))
             return {
                 "action": action,
                 "arrow": arrow,
@@ -2029,27 +2209,31 @@ class PyroBotVisionRuntime:
                 }
 
             # Trigger instant 65ms-reaction autonomous 3-phase escape (0.2s halt -> 0.75s straight rev -> 1.15s symmetric pivot)
-            if (wall_ahead or obs_c > 0.38 or free_c < 0.62 or self._stall_frames >= 4) and now_m >= self._escape_piv_until:
-                self._escape_dir = -1 if go_left else 1
-                self._escape_rev_until = now_m + 0.90
-                self._escape_piv_until = now_m + 2.10
-                self._stall_frames = 0
+            with self._lock:
+                if (wall_ahead or obs_c > 0.38 or free_c < 0.62 or self._stall_frames >= 4) and now_m >= self._escape_piv_until:
+                    self._escape_dir = -1 if go_left else 1
+                    self._escape_rev_until = now_m + 0.90
+                    self._escape_piv_until = now_m + 2.10
+                    self._stall_frames = 0
+                escape_rev_until = self._escape_rev_until
+                escape_piv_until = self._escape_piv_until
+                escape_dir = self._escape_dir
 
-            if now_m < self._escape_rev_until:
+            if now_m < escape_rev_until:
                 rev_p = max(48, min(56, int(patrol_cap_pct * 0.85)))
                 left_pct, right_pct = -rev_p, -rev_p  # Strictly symmetric straight reverse (never lopsided!)
                 action = "AI_ESCAPE_REVERSE"
                 arrow = "↓"
                 direction_text = f"AI 15Hz GUARD — Backing straight away from obstacle/wall (L:-{rev_p}% R:-{rev_p}%)"
                 blocking = True
-            elif now_m < self._escape_piv_until:
-                if self._escape_dir < 0:
+            elif now_m < escape_piv_until:
+                if escape_dir < 0:
                     left_pct, right_pct = -pivot_pct, pivot_pct
                     action, arrow = "AI_PIVOT_LEFT", "↰"
                 else:
                     left_pct, right_pct = pivot_pct, -pivot_pct
                     action, arrow = "AI_PIVOT_RIGHT", "↱"
-                direction_text = f"AI 15Hz TURN — Clean symmetric {pivot_pct}% pivot {'LEFT' if self._escape_dir < 0 else 'RIGHT'}"
+                direction_text = f"AI 15Hz TURN — Clean symmetric {pivot_pct}% pivot {'LEFT' if escape_dir < 0 else 'RIGHT'}"
                 blocking = True
             else:
                 # Dead-straight symmetric cruise (L == R, ZERO lopsided drift!)
@@ -2402,7 +2586,7 @@ class PyroBotVisionRuntime:
 
 def _find_direct_usb_camera() -> str | None:
     """Detect a real USB UVC webcam plugged directly into the UNO Q (skip Qualcomm codec nodes)."""
-    for dev in sorted(glob.glob("/dev/video*")):
+    for dev in _sorted_video_devices():
         name_file = Path("/sys/class/video4linux") / Path(dev).name / "name"
         try:
             dev_name = name_file.read_text(encoding="utf-8", errors="ignore").strip().lower()
@@ -2464,6 +2648,8 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
                     cap.release()
                     cap = None
                     active_dev = None
+                    with runtime._lock:
+                        runtime._active_primary_dev = None
                 time.sleep(0.5)
                 continue
 
@@ -2496,6 +2682,7 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
                     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
                     with runtime._lock:
                         runtime.frame_size = [w, h]
+                        runtime._active_primary_dev = active_dev
                     cam_label = f"uno_q_usb:{hw_name} ({w}x{h})"
                 else:
                     time.sleep(1.0)
@@ -2506,6 +2693,8 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
                 cap.release()
                 cap = None
                 active_dev = None
+                with runtime._lock:
+                    runtime._active_primary_dev = None
                 time.sleep(0.5)
                 continue
 
@@ -2548,7 +2737,8 @@ async def api_health() -> JSONResponse:
 
 @ui.app.get("/api/status")
 async def api_status() -> JSONResponse:
-    return JSONResponse(runtime.status_snapshot())
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    return JSONResponse(snap)
 
 
 @ui.app.get("/api/battery")
@@ -2587,15 +2777,27 @@ async def api_triangulation() -> JSONResponse:
 @ui.app.post("/api/triangulation/reset_pose")
 async def api_reset_pose(request: Request) -> JSONResponse:
     try:
-        body = await request.json()
+        raw_body = await request.body()
+        body = json.loads(raw_body.decode("utf-8")) if raw_body.strip() else {}
     except Exception:
-        body = {}
-    runtime.triangulator.reset_pose(
-        float(body.get("x_m", 0.0)),
-        float(body.get("y_m", 0.0)),
-        float(body.get("heading_deg", 0.0)),
-    )
-    return JSONResponse({"ok": True, "triangulation": runtime.triangulator.latest_triangulation})
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Expected JSON object")
+    vals: dict[str, float] = {}
+    for k in ("x_m", "y_m", "heading_deg"):
+        try:
+            v = float(body.get(k, 0.0))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail=f"Invalid numeric value for {k}")
+        if not math.isfinite(v):
+            raise HTTPException(status_code=400, detail=f"Non-finite value for {k}")
+        vals[k] = v
+    runtime.triangulator.reset_pose(vals["x_m"], vals["y_m"], vals["heading_deg"])
+    with runtime._lock:
+        car_dets = list(runtime.latest_fire_dets)
+        fw, fh = int(runtime.frame_size[0]), int(runtime.frame_size[1])
+    tri = runtime.triangulator.compute(car_dets, fw, fh)
+    return JSONResponse({"ok": True, "triangulation": tri})
 
 
 @ui.app.post("/api/external_camera/config")
@@ -2618,7 +2820,11 @@ async def api_external_camera_config(request: Request) -> JSONResponse:
                 if not math.isfinite(val):
                     raise HTTPException(status_code=400, detail=f"Non-finite value for {k}")
                 runtime.triangulator.ext_pose[k] = val
-    return JSONResponse({"ok": True, "external_camera": runtime.triangulator.latest_triangulation.get("external_camera")})
+    with runtime._lock:
+        car_dets = list(runtime.latest_fire_dets)
+        fw, fh = int(runtime.frame_size[0]), int(runtime.frame_size[1])
+    tri = runtime.triangulator.compute(car_dets, fw, fh)
+    return JSONResponse({"ok": True, "external_camera": tri.get("external_camera"), "triangulation": tri})
 
 
 @ui.app.post("/api/external_camera/frame")
@@ -2654,7 +2860,7 @@ async def api_external_camera_frame(request: Request) -> JSONResponse:
 
 @ui.app.get("/api/move")
 async def api_move() -> JSONResponse:
-    snap = runtime.status_snapshot()
+    snap = await asyncio.to_thread(runtime.status_snapshot)
     return JSONResponse(
         {
             "navigation": snap["navigation"],
@@ -2686,6 +2892,7 @@ async def api_select_model(request: Request) -> JSONResponse:
             with runtime._lock:
                 runtime.fire_detector = None
                 runtime.latest_fire_dets = []
+                runtime._last_fire_dets_cache = []
             out["fire_model"] = None
             runtime._push_log("info", "Unloaded fire AI model (waiting for model).")
         else:
@@ -2700,6 +2907,7 @@ async def api_select_model(request: Request) -> JSONResponse:
             with runtime._lock:
                 runtime.obstacle_detector = None
                 runtime.latest_obstacle_dets = []
+                runtime._latest_async_obs_dets = []
             out["obstacle_model"] = None
             runtime._push_log("info", "Unloaded obstacle AI model.")
         else:
@@ -2708,32 +2916,61 @@ async def api_select_model(request: Request) -> JSONResponse:
                 runtime._push_log("info", f"Loaded obstacle AI model: {out['obstacle_model']['loaded']}")
             except Exception as exc:
                 raise HTTPException(status_code=400, detail=str(exc))
-    ui.send_message("state_update", runtime.status_snapshot())
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    ui.send_message("state_update", snap)
     return JSONResponse({"ok": True, **out})
 
 
 @ui.app.post("/api/models/upload")
 async def api_upload_model(file: UploadFile = File(...), role: str = "fire", activate: bool = True) -> JSONResponse:
     safe_name = Path(file.filename or "custom_model.onnx").name
-    if not safe_name.lower().endswith(".onnx") or len(safe_name) <= 5:
+    if not safe_name.lower().endswith(".onnx") or len(safe_name) <= 5 or safe_name.startswith("."):
         raise HTTPException(status_code=400, detail="Only .onnx model files are supported.")
     dest = MODELS_DIR / safe_name
-    data = await file.read()
-    if not data:
+    tmp_dest = MODELS_DIR / f".upload-{os.getpid()}-{time.monotonic_ns()}-{safe_name}"
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total_bytes += len(chunk)
+        if total_bytes > MAX_MODEL_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Model exceeds 120 MB upload limit.")
+        chunks.append(chunk)
+    if total_bytes == 0:
         raise HTTPException(status_code=400, detail="Empty model upload.")
-    await asyncio.to_thread(dest.write_bytes, data)
-    loaded = None
-    if activate:
+    data = b"".join(chunks)
+
+    def _stage_and_validate() -> dict[str, Any] | None:
         try:
+            tmp_dest.write_bytes(data)
+            default_names = OBSTACLE_DEFAULT_NAMES if role == "obstacle" else UNIFIED_DEFAULT_NAMES
+            # Validate ONNX graph in temp path BEFORE moving into MODELS_DIR
+            OnnxYoloDetector(tmp_dest, default_names, threads=1)
+            os.replace(tmp_dest, dest)
+        except Exception:
+            try:
+                tmp_dest.unlink(missing_ok=True)
+            except Exception:
+                pass
+            raise
+        if activate:
             if role == "obstacle":
-                loaded = await asyncio.to_thread(runtime.load_obstacle_model, safe_name)
-            else:
-                loaded = await asyncio.to_thread(runtime.load_fire_model, safe_name)
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Saved {safe_name} but failed to load model: {exc}")
-    runtime._push_log("info", f"Uploaded & saved local AI model: {safe_name} ({len(data)/(1024*1024):.1f} MB)")
-    ui.send_message("state_update", runtime.status_snapshot())
-    return JSONResponse({"ok": True, "saved": safe_name, "size_mb": round(len(data) / (1024 * 1024), 2), "loaded": loaded})
+                return runtime.load_obstacle_model(safe_name)
+            return runtime.load_fire_model(safe_name)
+        return None
+
+    try:
+        loaded = await asyncio.to_thread(_stage_and_validate)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid or unloadable ONNX model {safe_name}: {exc}")
+
+    runtime._push_log("info", f"Uploaded & saved local AI model: {safe_name} ({total_bytes / (1024 * 1024):.1f} MB)")
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    ui.send_message("state_update", snap)
+    return JSONResponse({"ok": True, "saved": safe_name, "size_mb": round(total_bytes / (1024 * 1024), 2), "loaded": loaded})
 
 
 @ui.app.post("/api/frame")
@@ -2947,7 +3184,7 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                     runtime._smooth_lr = [0.0, 0.0]
                     runtime.latest_navigation["motor_left_pct"] = 0
                     runtime.latest_navigation["motor_right_pct"] = 0
-                runtime.stm32.trigger_estop()
+                await asyncio.to_thread(runtime.stm32.trigger_estop)
                 await websocket.send_text('{"ok":true,"manual_stop":true,"motor_left_pct":0,"motor_right_pct":0}')
                 continue
 
@@ -2968,6 +3205,7 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                         speed_limit = float(_clamp(float(body.get("speed_limit", runtime.speed_limit)), 0.15, 1.0))
                         duration_ms = int(_clamp(float(body.get("duration_ms", 350)), 0, 2000))
                         left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
+                        left_pct, right_pct = runtime.apply_manual_safety_guards(left_pct, right_pct)
                         runtime._active_control_id = conn_id
                         runtime._manual_drive_lr = (left_pct, right_pct)
                         runtime._manual_drive_until = time.monotonic() + (duration_ms / 1000.0) if (left_pct or right_pct) else 0.0
@@ -2978,12 +3216,12 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                 continue
 
             if estop_latched:
-                runtime.stm32.trigger_estop()
+                await asyncio.to_thread(runtime.stm32.trigger_estop)
                 await websocket.send_text('{"ok":false,"manual_stop":true,"motor_left_pct":0,"motor_right_pct":0}')
                 continue
 
-            # Instant direct STM32 write (< 15 ms wheel reaction / instant brake!)
-            runtime.stm32.set_drive(left_pct, right_pct)
+            # Instant direct STM32 write off the event loop (< 15 ms wheel reaction / instant brake!)
+            await asyncio.to_thread(runtime.stm32.set_drive, left_pct, right_pct)
             await websocket.send_text(json.dumps({"ok": True, "motor_left_pct": left_pct, "motor_right_pct": right_pct}))
     except (WebSocketDisconnect, Exception):
         # Auto-brake safely if the active driving controller WebSocket disconnects!
@@ -2996,7 +3234,7 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                 runtime._smooth_lr = [0.0, 0.0]
                 should_brake = True
         if should_brake:
-            runtime.stm32.set_drive(0, 0)
+            await asyncio.to_thread(runtime.stm32.set_drive, 0, 0)
 
 
 @ui.app.post("/api/drive")
@@ -3020,6 +3258,7 @@ async def api_manual_drive(request: Request) -> JSONResponse:
                 speed_limit = float(_clamp(float(body.get("speed_limit", runtime.speed_limit)), 0.15, 1.0))
                 duration_ms = int(_clamp(float(body.get("duration_ms", 650)), 0, 2000))
                 left_pct, right_pct = _mix_freenove_manual_drive(throttle, steer, speed_limit)
+                left_pct, right_pct = runtime.apply_manual_safety_guards(left_pct, right_pct)
                 runtime._manual_drive_lr = (left_pct, right_pct)
                 runtime._manual_drive_until = time.monotonic() + (duration_ms / 1000.0) if (left_pct != 0 or right_pct != 0) else 0.0
                 if left_pct == 0 and right_pct == 0:
@@ -3034,10 +3273,13 @@ async def api_manual_drive(request: Request) -> JSONResponse:
         raise HTTPException(status_code=400, detail="Invalid numeric drive parameter")
 
     if estop_latched:
-        runtime.stm32.trigger_estop()
-        return JSONResponse({"ok": False, "error": "E-STOP is latched. Clear E-STOP first.", "manual_stop": True})
+        await asyncio.to_thread(runtime.stm32.trigger_estop)
+        return JSONResponse(
+            {"ok": False, "error": "E-STOP is latched. Clear E-STOP first.", "manual_stop": True},
+            status_code=409,
+        )
 
-    runtime.stm32.set_drive(left_pct, right_pct)
+    await asyncio.to_thread(runtime.stm32.set_drive, left_pct, right_pct)
     if duration_ms > 0 and (left_pct != 0 or right_pct != 0):
         def _auto_brake() -> None:
             time.sleep(duration_ms / 1000.0)
@@ -3066,18 +3308,20 @@ async def api_estop() -> JSONResponse:
         runtime.latest_navigation["motor_left_pct"] = 0
         runtime.latest_navigation["motor_right_pct"] = 0
         runtime._push_log("estop", "Manual E-STOP latched — motors & blanket servo halted.")
-    runtime.stm32.trigger_estop()
-    ui.send_message("state_update", runtime.status_snapshot())
+    await asyncio.to_thread(runtime.stm32.trigger_estop)
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    ui.send_message("state_update", snap)
     return JSONResponse({"ok": True, "manual_stop": True})
 
 
 @ui.app.post("/api/clear_estop")
 async def api_clear_estop() -> JSONResponse:
-    runtime.stm32.clear_estop()
+    await asyncio.to_thread(runtime.stm32.clear_estop)
     with runtime._lock:
         runtime.manual_stop = False
         runtime._push_log("clear", "E-STOP cleared — PyroBot ready.")
-    ui.send_message("state_update", runtime.status_snapshot())
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    ui.send_message("state_update", snap)
     return JSONResponse({"ok": True, "manual_stop": False})
 
 
@@ -3088,7 +3332,8 @@ async def api_deploy_blanket() -> JSONResponse:
         deploying = runtime.deploying
         blanket_loaded = runtime.blanket_loaded
         manual_stop = runtime.manual_stop
-    ui.send_message("state_update", runtime.status_snapshot())
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    ui.send_message("state_update", snap)
     payload: dict[str, Any] = {"ok": started, "deploying": deploying, "blanket_loaded": blanket_loaded}
     if not started:
         if manual_stop:
@@ -3097,6 +3342,7 @@ async def api_deploy_blanket() -> JSONResponse:
             payload["error"] = "Blanket deployment already in progress."
         elif not blanket_loaded:
             payload["error"] = "Blanket already deployed. Reload blanket first."
+        return JSONResponse(payload, status_code=409)
     return JSONResponse(payload)
 
 
@@ -3104,14 +3350,21 @@ async def api_deploy_blanket() -> JSONResponse:
 async def api_reload_blanket() -> JSONResponse:
     with runtime._lock:
         if runtime.manual_stop:
-            return JSONResponse({"ok": False, "error": "E-STOP is latched. Clear E-STOP before reloading blanket.", "manual_stop": True})
+            return JSONResponse(
+                {"ok": False, "error": "E-STOP is latched. Clear E-STOP before reloading blanket.", "manual_stop": True},
+                status_code=409,
+            )
         if runtime.deploying:
-            return JSONResponse({"ok": False, "error": "Deployment in progress"})
+            return JSONResponse({"ok": False, "error": "Deployment in progress"}, status_code=409)
         runtime.blanket_loaded = True
         runtime.arm_angle_deg = 0
+        runtime._fire_confirmed_since = None
+        runtime.fire_hold_seconds = 0.0
+        runtime._last_fire_seen_mono = 0.0
         runtime._push_log("info", "Fire blanket reloaded (arm stowed at 0°).")
-    runtime.stm32.set_arm(0)
-    ui.send_message("state_update", runtime.status_snapshot())
+    await asyncio.to_thread(runtime.stm32.set_arm, 0)
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    ui.send_message("state_update", snap)
     return JSONResponse({"ok": True, "blanket_loaded": True, "arm_angle_deg": 0})
 
 
@@ -3154,17 +3407,24 @@ async def api_config(request: Request) -> JSONResponse:
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Invalid numeric config value")
     if stop_motors_now:
-        runtime.stm32.set_drive(0, 0)
-    ui.send_message("state_update", runtime.status_snapshot())
-    return JSONResponse({"ok": True, "config": runtime.status_snapshot()["config"]})
+        await asyncio.to_thread(runtime.stm32.set_drive, 0, 0)
+    snap = await asyncio.to_thread(runtime.status_snapshot)
+    ui.send_message("state_update", snap)
+    return JSONResponse({"ok": True, "config": snap["config"]})
 
 
 def _start_external_camera_watcher(runtime: PyroBotVisionRuntime) -> None:
     """
-    Background watcher for an optional 2nd External Camera (2nd USB webcam /dev/video4+ or
-    configured IP/RTSP/MJPEG URL). Automatically upgrades triangulation to dual-camera 3D mode
+    Background watcher for an optional 2nd External Camera (2nd USB webcam or configured
+    IP/RTSP/MJPEG URL). Automatically upgrades triangulation to dual-camera 3D mode
     whenever the external camera connects — stays completely idle when disconnected!
     """
+
+    def _dev_num(dev_path: str | None) -> int | None:
+        if not dev_path:
+            return None
+        m = re.search(r"(\d+)$", dev_path)
+        return int(m.group(1)) if m else None
 
     def _loop() -> None:
         cap = None
@@ -3174,18 +3434,25 @@ def _start_external_camera_watcher(runtime: PyroBotVisionRuntime) -> None:
                 ext_url = runtime.triangulator.ext_url
                 target = ext_url
                 if not target:
-                    # Auto-detect a 2nd physical UVC USB camera if plugged into the UNO Q hub
-                    primary = runtime.camera_source
-                    for dev in sorted(glob.glob("/dev/video*")):
+                    # Auto-detect a 2nd physical UVC USB camera (skip codec nodes & active primary camera)
+                    with runtime._lock:
+                        primary_dev = runtime._active_primary_dev
+                    primary_idx = _dev_num(primary_dev)
+                    for dev in _sorted_video_devices():
+                        if dev == primary_dev:
+                            continue
+                        idx = _dev_num(dev)
+                        # Skip Qualcomm video0/video1 codec nodes and primary UVC camera's metadata sibling (idx+1)
+                        if idx is not None and idx < 2:
+                            continue
+                        if primary_idx is not None and idx in (primary_idx, primary_idx + 1):
+                            continue
                         nf = Path("/sys/class/video4linux") / Path(dev).name / "name"
                         try:
                             dname = nf.read_text(encoding="utf-8", errors="ignore").strip().lower()
                         except Exception:
                             dname = ""
                         if not dname or "venus" in dname or "codec" in dname or "m2m" in dname:
-                            continue
-                        # Always reserve /dev/video0..3 for Qualcomm codec + Primary Car Camera!
-                        if dev in ("/dev/video0", "/dev/video1", "/dev/video2", "/dev/video3"):
                             continue
                         target = dev
                         break
@@ -3240,7 +3507,8 @@ def _start_external_camera_watcher(runtime: PyroBotVisionRuntime) -> None:
 
 
 ui.on_connect(lambda sid: ui.send_message("state_update", runtime.status_snapshot(), sid))
-_start_local_usb_camera_watcher(runtime, ui)
-_start_external_camera_watcher(runtime)
+if os.environ.get("PYRO_DISABLE_BG_THREADS", "0") != "1":
+    _start_local_usb_camera_watcher(runtime, ui)
+    _start_external_camera_watcher(runtime)
 
 App.run()

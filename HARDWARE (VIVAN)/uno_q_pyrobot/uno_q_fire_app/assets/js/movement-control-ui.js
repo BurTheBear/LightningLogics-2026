@@ -123,7 +123,7 @@ async function postJson(url, payload = {}) {
   } catch {
     data = null;
   }
-  if (!res.ok) {
+  if (!res.ok || (data && data.ok === false)) {
     const detail = data && (data.detail || data.error) ? data.detail || data.error : `HTTP ${res.status}`;
     throw new Error(`${url} failed: ${detail}`);
   }
