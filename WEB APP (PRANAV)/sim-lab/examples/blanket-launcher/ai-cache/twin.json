@@ -1,0 +1,192 @@
+{
+  "match": "example-photo",
+  "response": {
+    "concept": "band-arm",
+    "summary": "A four-wheeled plywood cart with a single pivoting launch arm between two printed towers. Rubber bands run from the arm to a tall post at the front; the arm is cocked back with an open tray holding a folded blanket. A small servo near the towers looks like a pin latch. Blue LiPo and an Arduino-sized board sit on the deck.",
+    "reference": {
+      "kind": "coin",
+      "realSizeMm": 24.26,
+      "note": "US quarter on the floor in front of the cart. It is closer to the camera than the robot, so lengths further back carry ±10–15% perspective error."
+    },
+    "params": [
+      {
+        "key": "chassisLength",
+        "value": 0.3,
+        "confidence": 0.7,
+        "reasoning": "Deck is about 12 quarter-diameters long along its visible edge."
+      },
+      {
+        "key": "chassisWidth",
+        "value": 0.22,
+        "confidence": 0.6,
+        "reasoning": "Foreshortened; estimated from wheel track relative to the deck length."
+      },
+      {
+        "key": "armLength",
+        "value": 0.32,
+        "confidence": 0.62,
+        "reasoning": "Arm plus tray spans slightly more than the deck length."
+      },
+      {
+        "key": "pivotHeight",
+        "value": 0.2,
+        "confidence": 0.55,
+        "reasoning": "Pivot sits near the top of the towers, roughly two-thirds of the deck length above the floor."
+      },
+      {
+        "key": "cockAngle",
+        "value": 3.58,
+        "confidence": 0.5,
+        "reasoning": "Arm points back and slightly down from the pivot, about 25° below horizontal."
+      },
+      {
+        "key": "stopAngle",
+        "value": 2.18,
+        "confidence": 0.3,
+        "reasoning": "Stop is not clearly visible; assumed near 125° from the tower geometry."
+      },
+      {
+        "key": "bandCount",
+        "value": 4,
+        "confidence": 0.65,
+        "reasoning": "Four parallel dark bands visible between the arm and the post."
+      },
+      {
+        "key": "anchorY",
+        "value": 0.42,
+        "confidence": 0.55,
+        "reasoning": "Band post rises well above the towers, about twice the pivot height."
+      },
+      {
+        "key": "trayDepth",
+        "value": 0.05,
+        "confidence": 0.45,
+        "reasoning": "Shallow open tray; lips are low relative to the bundle."
+      },
+      {
+        "key": "ballast",
+        "value": 0.4,
+        "confidence": 0.25,
+        "reasoning": "No obvious ballast visible; mass of battery and board assumed plus a small hidden weight."
+      }
+    ],
+    "parts": [
+      {
+        "name": "launch arm + tray",
+        "kind": "arm",
+        "bbox": [
+          0.243,
+          0.383,
+          0.274,
+          0.164
+        ],
+        "confidence": 0.88
+      },
+      {
+        "name": "pivot towers",
+        "kind": "other",
+        "bbox": [
+          0.474,
+          0.387,
+          0.054,
+          0.243
+        ],
+        "confidence": 0.8
+      },
+      {
+        "name": "band post",
+        "kind": "other",
+        "bbox": [
+          0.607,
+          0.063,
+          0.037,
+          0.613
+        ],
+        "confidence": 0.72
+      },
+      {
+        "name": "rubber bands",
+        "kind": "band",
+        "bbox": [
+          0.27,
+          0.4,
+          0.11,
+          0.11
+        ],
+        "confidence": 0.55
+      },
+      {
+        "name": "plywood deck",
+        "kind": "chassis",
+        "bbox": [
+          0.342,
+          0.536,
+          0.336,
+          0.196
+        ],
+        "confidence": 0.9
+      },
+      {
+        "name": "front wheel",
+        "kind": "wheel",
+        "bbox": [
+          0.483,
+          0.682,
+          0.079,
+          0.122
+        ],
+        "confidence": 0.9
+      },
+      {
+        "name": "rear wheel",
+        "kind": "wheel",
+        "bbox": [
+          0.31,
+          0.608,
+          0.064,
+          0.108
+        ],
+        "confidence": 0.85
+      },
+      {
+        "name": "2S LiPo",
+        "kind": "battery",
+        "bbox": [
+          0.375,
+          0.574,
+          0.072,
+          0.063
+        ],
+        "confidence": 0.7
+      },
+      {
+        "name": "Arduino Nano",
+        "kind": "controller",
+        "bbox": [
+          0.558,
+          0.597,
+          0.06,
+          0.074
+        ],
+        "confidence": 0.6
+      },
+      {
+        "name": "quarter (scale)",
+        "kind": "other",
+        "bbox": [
+          0.582,
+          0.86,
+          0.03,
+          0.027
+        ],
+        "confidence": 0.85
+      }
+    ],
+    "assumptions": [
+      "Mechanism is band-driven with a pin latch; the servo horn is partly hidden so the latch type is inferred.",
+      "Band stiffness cannot be seen in a photo — the twin uses the catalogue value for #64 bands; footage will be needed to check it.",
+      "Arm and towers are PLA at about 30% infill, judging by the matte finish.",
+      "Blanket mass taken from the 16 × 16 in fire-blanket spec (about 300 g), not from the photo."
+    ]
+  }
+}

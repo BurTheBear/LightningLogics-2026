@@ -1,0 +1,119 @@
+{
+  "id": "blanket-launcher",
+  "name": "Fire-blanket launcher",
+  "description": "A small wheeled robot that throws a folded 16 × 16 in (406 mm) fire blanket onto a target 3 m away.",
+  "target": {
+    "distance": 3.0,
+    "radius": 0.4
+  },
+  "printer": {
+    "name": "Bambu Lab P1S",
+    "bed": [
+      0.256,
+      0.256
+    ],
+    "filamentPerKg": 22,
+    "material": "PLA"
+  },
+  "iterations": [
+    {
+      "id": "v1",
+      "label": "V1",
+      "name": "Rubber-band arm + servo latch",
+      "concept": "band-arm",
+      "parentId": null,
+      "params": {},
+      "changeSummary": "First build: 4 bands, MG90S servo pin latch, open tray",
+      "tested": true,
+      "author": "human",
+      "notes": "Built from a napkin sketch. Real test filmed on the shop floor: the blanket landed only ~0.8 m out and the chassis rocked back."
+    },
+    {
+      "id": "v2",
+      "label": "V2",
+      "name": "Spring arm + radial hook",
+      "concept": "spring-hook",
+      "parentId": "v1",
+      "params": {
+        "springK": 380,
+        "hookReleaseAngle": 2.53,
+        "ballast": 0.7
+      },
+      "changeSummary": "Bands → 0.38 N/mm extension spring; blanket on a radial hook that lets go at 145°",
+      "author": "human",
+      "notes": "Hook gives a repeatable release angle."
+    },
+    {
+      "id": "v3",
+      "label": "V3",
+      "name": "Cord latch, six bands",
+      "concept": "cord-latch",
+      "parentId": "v2",
+      "params": {
+        "bandCount": 6,
+        "bandK": 46,
+        "ballast": 1.2,
+        "armWidth": 0.032,
+        "pivotHeight": 0.16,
+        "stopAngle": 2.25,
+        "chassisLength": 0.42,
+        "pivotX": -0.08
+      },
+      "changeSummary": "Back to bands (6×), cord + servo release, longer & heavier chassis, pivot moved aft",
+      "author": "human",
+      "notes": "Overshoots: too much energy for 3 m."
+    },
+    {
+      "id": "v4",
+      "label": "V4",
+      "name": "Tip tray",
+      "concept": "tip-tray",
+      "parentId": "v3",
+      "params": {
+        "bandCount": 6,
+        "bandK": 45,
+        "ballast": 1.4,
+        "armWidth": 0.032,
+        "pivotHeight": 0.15,
+        "stopAngle": 2.2,
+        "armLength": 0.3,
+        "chassisLength": 0.48,
+        "chassisWidth": 0.3
+      },
+      "changeSummary": "Deep tip tray, flatter 25° launch, wider 480 mm chassis",
+      "author": "human",
+      "notes": "First design to land on the 3 m target in simulation."
+    },
+    {
+      "id": "v5",
+      "label": "V5",
+      "name": "Flywheel launcher",
+      "concept": "flywheel",
+      "parentId": "v4",
+      "params": {
+        "ballast": 0.8
+      },
+      "changeSummary": "New mechanism: 775 motor spins a 1.2 kg flywheel, dog clutch dumps it into the arm",
+      "author": "human",
+      "notes": "Clutch shock — check the tray."
+    }
+  ],
+  "realTests": [
+    {
+      "id": "rt-v1",
+      "designId": "v1",
+      "video": "real-test-v1.webm",
+      "fps": 120,
+      "date": "2026-11-28",
+      "note": "Phone on a tripod, 120 fps slow-mo, side view. Yellow tape dot on the arm tip; ruler on the floor for scale.",
+      "groundTruth": {
+        "multipliers": {
+          "bandK": 0.78,
+          "latchFriction": 1.68,
+          "pivotDamping": 3.0
+        },
+        "explanation": "Synthetic footage: rendered from the twin with bands 22% weaker than rated, a sticky latch pin (μ 0.42) and 3× pivot friction, plus sensor noise, motion blur and a tracking marker."
+      }
+    }
+  ]
+}

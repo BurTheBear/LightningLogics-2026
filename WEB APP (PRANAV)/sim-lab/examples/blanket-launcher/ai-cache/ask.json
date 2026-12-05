@@ -1,0 +1,16 @@
+{
+  "match": "Why does V4 hit the target when V1 fell short?",
+  "response": {
+    "answer": "Energy. V1's four bands store about 4.1 J and only 21% of it reaches the blanket (0.87 J), so it leaves the tray at 2.4 m/s and lands 807 mm out — it could not reach 3 m even with perfect bands. V4 stores 9.5 J and converts 39% (3.8 J) because the deep tip tray releases the blanket at the stop instead of letting it slide off early, and the flatter 23° launch angle wastes less of that speed on height. The price: V4 rocks the chassis harder (max tilt 26° vs 13°) and the blanket barely opens (32% coverage), so it hits the target folded.",
+    "citations": [
+      { "designId": "v1", "metric": "storedEnergy", "value": 4.142, "source": "simulated" },
+      { "designId": "v1", "metric": "efficiency", "value": 0.209, "source": "simulated" },
+      { "designId": "v1", "metric": "range", "value": 0.807, "source": "simulated" },
+      { "designId": "v4", "metric": "storedEnergy", "value": 9.547, "source": "simulated" },
+      { "designId": "v4", "metric": "efficiency", "value": 0.394, "source": "simulated" },
+      { "designId": "v4", "metric": "range", "value": 3.068, "source": "simulated" },
+      { "designId": "v4", "metric": "coverage", "value": 0.319, "source": "simulated" }
+    ],
+    "compare": ["v1", "v4"]
+  }
+}

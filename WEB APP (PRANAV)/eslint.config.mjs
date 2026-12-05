@@ -19,6 +19,9 @@ const eslintConfig = defineConfig([
     ".site-dist/**",
     "hero-site/**",
     "hero-built/**",
+    "sim-lab/**",
+    "simulator-built/**",
+    ".sim-dist/**",
   ]),
 ]);
 

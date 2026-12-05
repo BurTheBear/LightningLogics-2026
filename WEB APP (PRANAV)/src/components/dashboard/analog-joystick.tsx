@@ -1,8 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import gsap from "gsap";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, OctagonX } from "lucide-react";
+import {
+  LiquidGlassPill,
+  LiquidSegmentedControl,
+  type LiquidSegmentOption,
+} from "@/components/dashboard/liquid-glass";
 import { cn } from "@/lib/utils";
 
 type SpeedPreset = { id: "slow" | "normal" | "fast" | "max"; label: string; pct: string; limit: number };
@@ -116,6 +121,7 @@ export function AnalogJoystick({
   const vectorGroupRef = useRef<SVGGElement | null>(null);
   const vectorGlowRef = useRef<SVGLineElement | null>(null);
   const vectorLineRef = useRef<SVGLineElement | null>(null);
+  const vectorCoreRef = useRef<SVGLineElement | null>(null);
   const detentPulseRef = useRef<SVGCircleElement | null>(null);
 
   const visualPosRef = useRef<{ x: number; y: number; scale: number }>({ x: 0, y: 0, scale: 1 });
@@ -178,6 +184,10 @@ export function AnalogJoystick({
       vectorGlowRef.current.setAttribute("x2", x2);
       vectorGlowRef.current.setAttribute("y2", y2);
     }
+    if (vectorCoreRef.current) {
+      vectorCoreRef.current.setAttribute("x2", x2);
+      vectorCoreRef.current.setAttribute("y2", y2);
+    }
     if (vectorGroupRef.current) {
       const op = len <= 3.5 ? 0 : Math.min(1, (len - 3.5) / 14);
       vectorGroupRef.current.setAttribute("opacity", op.toFixed(3));
@@ -206,7 +216,8 @@ export function AnalogJoystick({
 
   const springVisualToCenter = useCallback(() => {
     const dist = Math.hypot(visualPosRef.current.x, visualPosRef.current.y);
-    if (reducedMotionRef.current || dist <= 1.5) {
+    const scaleDelta = Math.abs(visualPosRef.current.scale - 1);
+    if (reducedMotionRef.current || (dist <= 1.5 && scaleDelta <= 0.005)) {
       snapVisualCenter();
       return;
     }
@@ -215,8 +226,8 @@ export function AnalogJoystick({
       x: 0,
       y: 0,
       scale: 1,
-      duration: 0.72,
-      ease: "elastic.out(1.12, 0.42)",
+      duration: dist <= 1.5 ? 0.2 : 0.72,
+      ease: dist <= 1.5 ? "power2.out" : "elastic.out(1.12, 0.42)",
       onUpdate: syncVisualDom,
       onComplete: () => {
         visualPosRef.current = { x: 0, y: 0, scale: 1 };
@@ -225,7 +236,7 @@ export function AnalogJoystick({
       },
     });
     const pulse = detentPulseRef.current;
-    if (pulse) {
+    if (pulse && dist > 4) {
       detentTweenRef.current = gsap.fromTo(
         pulse,
         { attr: { r: 10 }, opacity: 0.85 },
@@ -245,7 +256,7 @@ export function AnalogJoystick({
   const setVisualTarget = useCallback(
     (x: number, y: number, animate = false) => {
       killVisualTweens();
-      const targetScale = reducedMotionRef.current ? 1 : 1.045;
+      const targetScale = reducedMotionRef.current ? 1 : 1.05;
       if (!animate || reducedMotionRef.current) {
         visualPosRef.current = { x, y, scale: targetScale };
         syncVisualDom();
@@ -640,8 +651,34 @@ export function AnalogJoystick({
   const pipX = Number((PAD_CENTER + VECTOR_RING_RADIUS * Math.cos(vectorAngleRad)).toFixed(2));
   const pipY = Number((PAD_CENTER + VECTOR_RING_RADIUS * Math.sin(vectorAngleRad)).toFixed(2));
 
-  const thrAbsPct = Math.min(100, Math.abs(activeReadout.thr) * 100);
-  const strAbsPct = Math.min(100, Math.abs(activeReadout.str) * 100);
+  const thrPosRatio = activeReadout.thr > 0 ? Math.min(1, activeReadout.thr) : 0;
+  const thrNegRatio = activeReadout.thr < 0 ? Math.min(1, -activeReadout.thr) : 0;
+  const strPosRatio = activeReadout.str > 0 ? Math.min(1, activeReadout.str) : 0;
+  const strNegRatio = activeReadout.str < 0 ? Math.min(1, -activeReadout.str) : 0;
+
+  const leftDrive = Math.max(-1, Math.min(1, activeReadout.thr + activeReadout.str)) * activeSpeed;
+  const rightDrive = Math.max(-1, Math.min(1, activeReadout.thr - activeReadout.str)) * activeSpeed;
+
+  const activeSpeedId = (SPEED_PRESETS.find((opt) => Math.abs(activeSpeed - opt.limit) < 0.08)?.id ??
+    "") as SpeedPreset["id"];
+
+  const speedOptions = useMemo<ReadonlyArray<LiquidSegmentOption<SpeedPreset["id"]>>>(
+    () =>
+      SPEED_PRESETS.map((opt) => ({
+        value: opt.id,
+        disabled: !online,
+        tone: opt.limit >= 1.0 ? "ember" : "brand",
+        label: (
+          <span className="flex flex-col items-center py-0.5 leading-none tabular-nums">
+            <span className="text-[11px] font-bold tracking-[-0.01em]">{opt.label}</span>
+            <span className="mt-1 font-mono text-[10px] font-semibold">{opt.pct}</span>
+          </span>
+        ),
+      })),
+    [online],
+  );
+
+  const thrHot = isHotAccent || Math.abs(activeReadout.thr) >= 0.85;
 
   return (
     <div
@@ -649,11 +686,11 @@ export function AnalogJoystick({
       data-specular=""
       onPointerMove={handleCardPointerMove}
       className={cn(
-        "apple-glass-card relative flex flex-col items-center gap-4 p-5",
+        "lg-panel relative flex flex-col items-center gap-4 p-5",
         locked && "border-estop/45",
       )}
     >
-      {/* Chamfered top rim accent */}
+      {/* Crisp top light catch rim */}
       <div
         aria-hidden="true"
         className={cn(
@@ -661,10 +698,10 @@ export function AnalogJoystick({
           locked
             ? "bg-gradient-to-r from-transparent via-estop/80 to-transparent"
             : activeDragging && isHotAccent
-              ? "bg-gradient-to-r from-transparent via-ember/80 to-transparent"
+              ? "bg-gradient-to-r from-transparent via-ember/75 to-transparent"
               : activeDragging
-                ? "bg-gradient-to-r from-transparent via-brand/80 to-transparent"
-                : "bg-gradient-to-r from-transparent via-white/25 to-transparent",
+                ? "bg-gradient-to-r from-transparent via-brand/75 to-transparent"
+                : "bg-gradient-to-r from-transparent via-white/22 to-transparent",
         )}
       />
 
@@ -674,32 +711,21 @@ export function AnalogJoystick({
           <h3 className="text-[16px] font-bold tracking-[-0.02em] text-ink">Drive Controller</h3>
           <p className="text-[12px] text-ink-2">Drag joystick or use WASD · release to stop instantly</p>
         </div>
-        <span
+        <LiquidGlassPill
+          tone={wsConnected && isReady ? "ok" : locked ? "alert" : "neutral"}
+          dot
+          pulse={wsConnected && isReady && !reducedMotion}
+          size="xs"
           className={cn(
-            "obsidian-pill tabular inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[10.5px] font-semibold tracking-[0.04em]",
-            wsConnected && isReady
-              ? "border-ok/35 bg-ok-soft text-ok"
-              : locked
-                ? "border-estop/45 bg-alert-soft text-alert"
-                : "text-ink-2",
+            "shrink-0 font-mono text-[10.5px] font-semibold tracking-[0.04em] tabular-nums",
+            !online && !locked && "text-ink-2",
           )}
         >
-          <span className="relative flex size-1.5">
-            {wsConnected && isReady && !reducedMotion && (
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-ok/65" />
-            )}
-            <span
-              className={cn(
-                "relative inline-flex size-1.5 rounded-full",
-                wsConnected && isReady ? "bg-ok" : locked ? "bg-estop" : "bg-ink-3",
-              )}
-            />
-          </span>
           {locked ? "LOCKED" : useRelay && online ? "RELAY WS" : wsConnected ? "ZERO-LAG WS" : online ? "HTTP" : "OFFLINE"}
-        </span>
+        </LiquidGlassPill>
       </div>
 
-      {/* CNC Anodized Aluminum × Liquid Glass Precision Joystick */}
+      {/* Sculpted Obsidian Well × iOS 26 Liquid Glass Analog Joystick */}
       <div
         ref={padRef}
         role="application"
@@ -737,51 +763,51 @@ export function AnalogJoystick({
           isReady ? "cursor-grab active:cursor-grabbing" : "cursor-not-allowed opacity-60",
         )}
       >
-        {/* Outer CNC-machined anodized titanium/aluminum bezel casing */}
+        {/* Clean single machined bezel ring with specular top light catch */}
         <div
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute inset-0 rounded-full border transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none",
-            "bg-[linear-gradient(155deg,#2c333b_0%,#151a20_44%,#070b0f_100%)]",
+            "bg-[linear-gradient(160deg,#1d232a_0%,#0f1419_52%,#05090d_100%)]",
             locked
-              ? "border-estop/60 shadow-[0_20px_42px_-16px_rgba(229,72,77,0.45),inset_0_1px_1px_rgba(255,255,255,0.22),inset_0_-2px_4px_rgba(0,0,0,0.9)]"
+              ? "border-estop/55 shadow-[0_18px_38px_-16px_rgba(229,72,77,0.45),inset_0_1px_0_rgba(255,255,255,0.20)]"
               : activeDragging && isHotAccent
-                ? "border-ember/55 shadow-[0_24px_48px_-14px_rgba(252,115,77,0.42),inset_0_1px_1px_rgba(255,255,255,0.24),inset_0_-2px_4px_rgba(0,0,0,0.9)]"
+                ? "border-ember/55 shadow-[0_22px_44px_-14px_rgba(252,115,77,0.40),inset_0_1px_0_rgba(255,255,255,0.22)]"
                 : activeDragging
-                  ? "border-brand/55 shadow-[0_24px_48px_-14px_rgba(2,151,222,0.45),inset_0_1px_1px_rgba(255,255,255,0.24),inset_0_-2px_4px_rgba(0,0,0,0.9)]"
-                  : "border-white/[0.16] shadow-[0_22px_44px_-18px_rgba(0,0,0,0.96),inset_0_1px_1px_rgba(255,255,255,0.22),inset_0_-2px_4px_rgba(0,0,0,0.9)]",
+                  ? "border-brand/55 shadow-[0_22px_44px_-14px_rgba(2,151,222,0.44),inset_0_1px_0_rgba(255,255,255,0.22)]"
+                  : "border-white/[0.11] shadow-[0_20px_42px_-20px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.18)]",
           )}
         />
 
-        {/* Brushed radial CNC metallic specular sheen */}
+        {/* Whisper-quiet brushed radial specular sheen */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-[1px] rounded-full bg-[conic-gradient(from_215deg,rgba(255,255,255,0.12)_0deg,transparent_52deg,rgba(255,255,255,0.04)_138deg,transparent_215deg,rgba(255,255,255,0.11)_300deg,transparent_360deg)]"
+          className="pointer-events-none absolute inset-[1px] rounded-full bg-[conic-gradient(from_215deg,rgba(255,255,255,0.075)_0deg,transparent_54deg,rgba(255,255,255,0.025)_140deg,transparent_215deg,rgba(255,255,255,0.07)_300deg,transparent_360deg)]"
         />
 
-        {/* Recessed Sapphire Liquid Glass Chamber */}
+        {/* Recessed Radial Obsidian Glass Well */}
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-[11px] rounded-full border transition-[border-color,background-image] duration-200 motion-reduce:transition-none",
-            "shadow-[inset_0_10px_24px_rgba(0,0,0,0.92),inset_0_1px_2px_rgba(0,0,0,0.9),0_1px_0_rgba(255,255,255,0.14)]",
+            "pointer-events-none absolute inset-[10px] rounded-full border transition-[border-color,background-image] duration-200 motion-reduce:transition-none",
+            "shadow-[inset_0_10px_26px_rgba(0,0,0,0.92),inset_0_1px_2px_rgba(0,0,0,0.85),0_1px_0_rgba(255,255,255,0.10)]",
             locked
-              ? "border-estop/50 bg-[radial-gradient(circle_at_center,rgba(229,72,77,0.20)_0%,#101418_58%,#02070a_100%)]"
+              ? "border-estop/45 bg-[radial-gradient(circle_at_50%_46%,rgba(229,72,77,0.22)_0%,#0e1216_58%,#02070a_100%)]"
               : activeDragging && isHotAccent
-                ? "border-ember/40 bg-[radial-gradient(circle_at_center,rgba(252,115,77,0.18)_0%,#11161b_58%,#02070a_100%)]"
+                ? "border-ember/38 bg-[radial-gradient(circle_at_50%_46%,rgba(252,115,77,0.20)_0%,#0e1318_58%,#02070a_100%)]"
                 : activeDragging
-                  ? "border-brand/40 bg-[radial-gradient(circle_at_center,rgba(2,151,222,0.18)_0%,#11161b_58%,#02070a_100%)]"
-                  : "border-white/[0.08] bg-[radial-gradient(circle_at_center,rgba(26,33,40,0.72)_0%,#0e1318_58%,#02070a_100%)]",
+                  ? "border-brand/40 bg-[radial-gradient(circle_at_50%_46%,rgba(2,151,222,0.22)_0%,#0d141a_58%,#02070a_100%)]"
+                  : "border-white/[0.06] bg-[radial-gradient(circle_at_50%_45%,rgba(20,28,36,0.72)_0%,#0a1015_58%,#02070a_100%)]",
           )}
         />
 
-        {/* Sapphire optical top-left crystal reflection */}
+        {/* Subtle sapphire upper-lens crescent reflection */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-[12px] rounded-full bg-[radial-gradient(66%_42%_at_34%_14%,rgba(255,255,255,0.085),transparent_72%)]"
+          className="pointer-events-none absolute inset-[11px] rounded-full bg-[radial-gradient(64%_38%_at_34%_14%,rgba(255,255,255,0.07),transparent_72%)]"
         />
 
-        {/* Precision SVG Instrument Dial: Wayfinder Ticks + Glowing Vector Ring + GSAP Vector Beam */}
+        {/* Precision SVG Instrument Dial: Whisper-Quiet Bezel Ticks + Glowing Pyro Blue Thrust Beam */}
         <svg
           viewBox={`0 0 ${OUTER_SIZE} ${OUTER_SIZE}`}
           aria-hidden="true"
@@ -789,7 +815,7 @@ export function AnalogJoystick({
         >
           <defs>
             <filter id={`${uid}-glow`} x="-25%" y="-25%" width="150%" height="150%">
-              <feGaussianBlur stdDeviation="3.2" result="blur" />
+              <feGaussianBlur stdDeviation="3.4" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -797,7 +823,7 @@ export function AnalogJoystick({
             </filter>
           </defs>
 
-          {/* 60-division machined Wayfinder bezel graduations */}
+          {/* 60-division Wayfinder bezel graduations (~35% quieter at rest so thrust beam & dome pop) */}
           <g>
             {BEZEL_TICKS.map((tick) => {
               const diff = Math.abs(((tick.deg - compassDeg + 540) % 360) - 180);
@@ -811,17 +837,17 @@ export function AnalogJoystick({
                       ? STOP_RED
                       : online
                         ? CANTALOUPE_EMBER
-                        : "rgba(255,255,255,0.28)"
+                        : "rgba(255,255,255,0.18)"
                     : tick.major
-                      ? "rgba(255,255,255,0.34)"
+                      ? "rgba(255,255,255,0.21)"
                       : tick.mid
-                        ? "rgba(255,255,255,0.20)"
-                        : "rgba(255,255,255,0.10)";
+                        ? "rgba(255,255,255,0.12)"
+                        : "rgba(255,255,255,0.06)";
               const strokeOpacity =
                 lit > 0.05
-                  ? Number((0.4 + lit * 0.6).toFixed(2))
+                  ? Number((0.42 + lit * 0.58).toFixed(2))
                   : isNorthIndex
-                    ? 0.95
+                    ? 0.65
                     : 1;
               return (
                 <line
@@ -832,7 +858,7 @@ export function AnalogJoystick({
                   y2={tick.y2}
                   stroke={stroke}
                   strokeOpacity={strokeOpacity}
-                  strokeWidth={isNorthIndex ? 2.2 : tick.major ? 1.5 : tick.mid ? 1.15 : 0.85}
+                  strokeWidth={isNorthIndex ? 2.1 : tick.major ? 1.4 : tick.mid ? 1.1 : 0.8}
                   strokeLinecap="round"
                 />
               );
@@ -845,8 +871,8 @@ export function AnalogJoystick({
             cy={PAD_CENTER}
             r={VECTOR_RING_RADIUS}
             fill="none"
-            stroke="rgba(255,255,255,0.08)"
-            strokeWidth={2}
+            stroke="rgba(255,255,255,0.05)"
+            strokeWidth={1.75}
           />
 
           {/* 50% precision range ring */}
@@ -855,9 +881,9 @@ export function AnalogJoystick({
             cy={PAD_CENTER}
             r={56}
             fill="none"
-            stroke="rgba(255,255,255,0.09)"
+            stroke="rgba(255,255,255,0.055)"
             strokeWidth={1}
-            strokeDasharray="2.5 5.5"
+            strokeDasharray="2.5 6"
           />
 
           {/* 10% deadzone center detent ring */}
@@ -866,13 +892,13 @@ export function AnalogJoystick({
             cy={PAD_CENTER}
             r={14}
             fill="none"
-            stroke={activeDragging ? accentHex : "rgba(255,255,255,0.14)"}
-            strokeOpacity={activeDragging ? 0.45 : 1}
+            stroke={activeDragging ? accentHex : "rgba(255,255,255,0.09)"}
+            strokeOpacity={activeDragging ? 0.5 : 1}
             strokeWidth={1}
           />
 
-          {/* Split optical crosshairs (clean gap around center detent & cardinals) */}
-          <g stroke="rgba(255,255,255,0.075)" strokeWidth={1}>
+          {/* Split optical crosshairs (~35% softer at rest) */}
+          <g stroke="rgba(255,255,255,0.045)" strokeWidth={1}>
             <line x1={PAD_CENTER} y1={38} x2={PAD_CENTER} y2={102} />
             <line x1={PAD_CENTER} y1={134} x2={PAD_CENTER} y2={198} />
             <line x1={38} y1={PAD_CENTER} x2={102} y2={PAD_CENTER} />
@@ -903,7 +929,7 @@ export function AnalogJoystick({
                 fill="none"
                 stroke={accentHex}
                 strokeWidth={5.5}
-                strokeOpacity={0.38}
+                strokeOpacity={0.42}
                 strokeLinecap="round"
                 strokeDasharray={`${arcLen.toFixed(2)} ${VECTOR_RING_CIRC.toFixed(2)}`}
                 transform={`rotate(${arcStartDeg.toFixed(2)} ${PAD_CENTER} ${PAD_CENTER})`}
@@ -944,7 +970,7 @@ export function AnalogJoystick({
             strokeWidth={1.6}
           />
 
-          {/* GSAP-synchronized live vector tether beam (tracks thumb smoothly through elastic recoil) */}
+          {/* GSAP-synchronized glowing Pyro Blue vector thrust beam */}
           <g ref={vectorGroupRef} opacity={0}>
             <line
               ref={vectorGlowRef}
@@ -953,8 +979,8 @@ export function AnalogJoystick({
               x2={PAD_CENTER}
               y2={PAD_CENTER}
               stroke={accentHex}
-              strokeOpacity={0.38}
-              strokeWidth={6}
+              strokeOpacity={0.44}
+              strokeWidth={7}
               strokeLinecap="round"
               filter={`url(#${uid}-glow)`}
             />
@@ -965,40 +991,52 @@ export function AnalogJoystick({
               x2={PAD_CENTER}
               y2={PAD_CENTER}
               stroke={accentHex}
-              strokeWidth={2.5}
+              strokeWidth={2.8}
               strokeLinecap="round"
             />
-            <circle cx={PAD_CENTER} cy={PAD_CENTER} r={3} fill={accentHex} />
+            <line
+              ref={vectorCoreRef}
+              x1={PAD_CENTER}
+              y1={PAD_CENTER}
+              x2={PAD_CENTER}
+              y2={PAD_CENTER}
+              stroke="#ffffff"
+              strokeOpacity={0.55}
+              strokeWidth={0.9}
+              strokeLinecap="round"
+            />
+            <circle cx={PAD_CENTER} cy={PAD_CENTER} r={3.4} fill={accentHex} filter={`url(#${uid}-glow)`} />
+            <circle cx={PAD_CENTER} cy={PAD_CENTER} r={1.3} fill="#ffffff" fillOpacity={0.85} />
           </g>
         </svg>
 
-        {/* Directional Axis Chevrons */}
+        {/* Directional Axis Chevrons (quiet at rest, luminous when driving) */}
         <ChevronUp
           className={cn(
             "pointer-events-none absolute left-1/2 top-[21px] size-4 -translate-x-1/2 transition-colors duration-150 motion-reduce:transition-none",
-            activeReadout.thr > 0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3",
+            activeReadout.thr > 0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3/60",
           )}
         />
         <ChevronDown
           className={cn(
             "pointer-events-none absolute bottom-[21px] left-1/2 size-4 -translate-x-1/2 transition-colors duration-150 motion-reduce:transition-none",
-            activeReadout.thr < -0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3",
+            activeReadout.thr < -0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3/60",
           )}
         />
         <ChevronLeft
           className={cn(
             "pointer-events-none absolute left-[21px] top-1/2 size-4 -translate-y-1/2 transition-colors duration-150 motion-reduce:transition-none",
-            activeReadout.str < -0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3",
+            activeReadout.str < -0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3/60",
           )}
         />
         <ChevronRight
           className={cn(
             "pointer-events-none absolute right-[21px] top-1/2 size-4 -translate-y-1/2 transition-colors duration-150 motion-reduce:transition-none",
-            activeReadout.str > 0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3",
+            activeReadout.str > 0.2 ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-3/60",
           )}
         />
 
-        {/* CNC Anodized + Liquid Glass Thumb Puck (transform owned exclusively by GSAP) */}
+        {/* Sculpted Liquid Glass Refractive Thumb Puck (transform owned exclusively by GSAP) */}
         <div
           ref={puckRef}
           style={{
@@ -1008,26 +1046,43 @@ export function AnalogJoystick({
             marginTop: -(KNOB_SIZE / 2),
           }}
           className={cn(
-            "pointer-events-none absolute left-1/2 top-1/2 flex items-center justify-center rounded-full border-[1.5px] backdrop-blur-xl will-change-transform",
+            "pointer-events-none absolute left-1/2 top-1/2 flex items-center justify-center rounded-full border-[1.5px] backdrop-blur-lg will-change-transform",
             "transition-[border-color,box-shadow,background-color] duration-150 motion-reduce:transition-none",
             locked
-              ? "border-estop bg-[radial-gradient(circle_at_35%_28%,rgba(229,72,77,0.42),rgba(28,12,14,0.92)_72%)] text-white shadow-[0_12px_28px_-6px_rgba(229,72,77,0.65),inset_0_1px_1px_rgba(255,255,255,0.28)]"
+              ? "border-estop bg-[radial-gradient(circle_at_35%_26%,rgba(255,255,255,0.28)_0%,rgba(229,72,77,0.44)_36%,rgba(32,12,14,0.84)_84%)] text-white shadow-[0_12px_28px_-6px_rgba(229,72,77,0.68),inset_0_1.5px_1.5px_rgba(255,255,255,0.42)]"
               : activeDragging && isHotAccent
-                ? "border-ember bg-[radial-gradient(circle_at_35%_25%,rgba(255,255,255,0.22),rgba(252,115,77,0.28)_38%,rgba(14,18,22,0.90)_86%)] shadow-[0_14px_30px_-6px_rgba(252,115,77,0.68),inset_0_1px_1.5px_rgba(255,255,255,0.38),inset_0_-2px_6px_rgba(0,0,0,0.75)]"
+                ? "border-[#ffa182]/85 bg-[radial-gradient(circle_at_34%_24%,rgba(255,255,255,0.40)_0%,rgba(252,115,77,0.34)_38%,rgba(32,16,14,0.64)_74%,rgba(16,8,8,0.80)_100%)] shadow-[0_16px_32px_-6px_rgba(252,115,77,0.68),0_0_20px_-4px_rgba(252,115,77,0.46),inset_0_1.5px_2px_rgba(255,255,255,0.72),inset_0_-3px_8px_rgba(36,10,6,0.70)]"
                 : activeDragging
-                  ? "border-brand bg-[radial-gradient(circle_at_35%_25%,rgba(255,255,255,0.22),rgba(2,151,222,0.28)_38%,rgba(14,18,22,0.90)_86%)] shadow-[0_14px_30px_-6px_rgba(2,151,222,0.68),inset_0_1px_1.5px_rgba(255,255,255,0.38),inset_0_-2px_6px_rgba(0,0,0,0.75)]"
-                  : "border-white/30 bg-[radial-gradient(circle_at_35%_24%,rgba(255,255,255,0.22),rgba(34,42,50,0.82)_44%,rgba(10,14,18,0.94)_92%)] shadow-[0_14px_28px_-6px_rgba(0,0,0,0.92),inset_0_1px_1.5px_rgba(255,255,255,0.32),inset_0_-2px_6px_rgba(0,0,0,0.82)]",
+                  ? "border-[#5cc8fa]/85 bg-[radial-gradient(circle_at_34%_24%,rgba(255,255,255,0.42)_0%,rgba(2,151,222,0.34)_38%,rgba(10,24,36,0.62)_74%,rgba(4,12,20,0.78)_100%)] shadow-[0_16px_32px_-6px_rgba(2,151,222,0.68),0_0_20px_-4px_rgba(2,151,222,0.46),inset_0_1.5px_2px_rgba(255,255,255,0.74),inset_0_-3px_8px_rgba(2,18,30,0.70)]"
+                  : "border-white/35 bg-[radial-gradient(circle_at_34%_24%,rgba(255,255,255,0.34)_0%,rgba(190,224,244,0.14)_30%,rgba(24,36,46,0.56)_66%,rgba(8,14,20,0.76)_100%)] shadow-[0_14px_28px_-6px_rgba(0,0,0,0.88),inset_0_1.5px_2px_rgba(255,255,255,0.62),inset_0_-3px_8px_rgba(2,7,10,0.68),inset_0_0_0_1px_rgba(255,255,255,0.10)]",
           )}
         >
-          {/* Machined thumb indent dish */}
+          {/* Outer concentric optical specular rim */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-[7px] rounded-full border border-white/[0.14] shadow-[inset_0_3px_8px_rgba(0,0,0,0.7),inset_0_-1px_0_rgba(255,255,255,0.14)]"
+            className="pointer-events-none absolute inset-[3px] rounded-full border border-white/25 [mask-image:linear-gradient(160deg,black_0%,rgba(0,0,0,0.22)_48%,black_100%)]"
           />
-          {/* Micro-knurled tactile track */}
+          {/* Soft upper curved optical dome sheen */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-[14px] rounded-full border border-dashed border-white/[0.11]"
+            className="pointer-events-none absolute inset-x-[10px] top-[5px] h-[22px] rounded-full bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,255,255,0.52)_0%,rgba(255,255,255,0.12)_55%,transparent_100%)]"
+          />
+          {/* Bottom refractive caustic bounce tint */}
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute inset-[5px] rounded-full transition-opacity duration-150 motion-reduce:transition-none",
+              locked
+                ? "bg-[radial-gradient(60%_32%_at_50%_100%,rgba(229,72,77,0.34),transparent_80%)]"
+                : activeDragging && isHotAccent
+                  ? "bg-[radial-gradient(60%_32%_at_50%_100%,rgba(252,115,77,0.38),transparent_80%)]"
+                  : "bg-[radial-gradient(60%_32%_at_50%_100%,rgba(2,151,222,0.30),transparent_80%)]",
+            )}
+          />
+          {/* Inner concave thumb dish with concentric glass edge */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[9px] rounded-full border border-white/[0.20] bg-[radial-gradient(circle_at_50%_62%,rgba(255,255,255,0.08),transparent_65%)] shadow-[inset_0_3px_7px_rgba(0,0,0,0.52),inset_0_-1px_1px_rgba(255,255,255,0.28)]"
           />
 
           {/* Center optical core jewel */}
@@ -1038,16 +1093,16 @@ export function AnalogJoystick({
               className={cn(
                 "relative z-10 flex size-4 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none",
                 activeDragging && isHotAccent
-                  ? "border-ember/90 bg-ember shadow-[0_0_14px_rgba(252,115,77,0.9)]"
+                  ? "border-white/75 bg-ember shadow-[0_0_14px_rgba(252,115,77,0.95)]"
                   : activeDragging
-                    ? "border-brand/90 bg-brand shadow-[0_0_14px_rgba(2,151,222,0.9)]"
-                    : "border-white/30 bg-white/85 shadow-[0_0_10px_rgba(2,151,222,0.45)]",
+                    ? "border-white/75 bg-brand shadow-[0_0_14px_rgba(2,151,222,0.95)]"
+                    : "border-white/45 bg-white/90 shadow-[0_0_12px_rgba(2,151,222,0.50)]",
               )}
             >
               <span
                 className={cn(
                   "size-1.5 rounded-full",
-                  activeDragging ? "bg-app" : "bg-surface/65",
+                  activeDragging ? "bg-white" : "bg-surface/65",
                 )}
               />
             </div>
@@ -1055,108 +1110,145 @@ export function AnalogJoystick({
         </div>
       </div>
 
-      {/* Precision Throttle & Steer Telemetry Readouts */}
-      <div className="grid w-full grid-cols-2 gap-2">
-        <div className="apple-metric-tile px-3 py-2.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.10em] text-ink-3">Throttle</span>
-            <span
-              className={cn(
-                "tabular font-mono text-[14px] font-bold",
-                locked
-                  ? "text-alert"
-                  : activeReadout.thr !== 0
-                    ? isHotAccent || Math.abs(activeReadout.thr) >= 0.85
-                      ? "text-ember"
-                      : "text-brand"
-                    : "text-ink",
-              )}
-            >
-              {signedPct(activeReadout.thr)}
-            </span>
+      {/* Live Throttle, Steer & Differential L / R Telemetry */}
+      <div className="w-full space-y-2">
+        <div className="grid w-full grid-cols-2 gap-2">
+          <div className="lg-well px-3 py-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.10em] text-ink-2">
+                THR
+              </span>
+              <span
+                className={cn(
+                  "font-mono text-[14px] font-bold tabular-nums",
+                  locked
+                    ? "text-[#ff8a8e]"
+                    : activeReadout.thr !== 0
+                      ? thrHot
+                        ? "text-ember"
+                        : "text-brand"
+                      : "text-ink",
+                )}
+              >
+                {signedPct(activeReadout.thr)}
+              </span>
+            </div>
+            <div className="relative mt-2 h-1.5 w-full overflow-hidden rounded-full bg-app/90 ring-1 ring-inset ring-white/[0.08]">
+              <div aria-hidden="true" className="absolute inset-y-0 left-1/2 z-10 w-px -translate-x-1/2 bg-white/30" />
+              <div
+                style={{
+                  transform: `scaleX(${thrNegRatio.toFixed(3)})`,
+                  opacity: thrNegRatio > 0 ? 1 : 0,
+                }}
+                className={cn(
+                  "absolute inset-y-0 left-0 w-1/2 origin-right rounded-l-full will-change-transform transition-[transform,opacity] duration-75 ease-out motion-reduce:transition-none",
+                  locked ? "bg-estop" : thrHot ? "bg-ember" : "bg-brand",
+                )}
+              />
+              <div
+                style={{
+                  transform: `scaleX(${thrPosRatio.toFixed(3)})`,
+                  opacity: thrPosRatio > 0 ? 1 : 0,
+                }}
+                className={cn(
+                  "absolute inset-y-0 left-1/2 w-1/2 origin-left rounded-r-full will-change-transform transition-[transform,opacity] duration-75 ease-out motion-reduce:transition-none",
+                  locked ? "bg-estop" : thrHot ? "bg-ember" : "bg-brand",
+                )}
+              />
+            </div>
           </div>
-          <div className="relative mt-2 h-1.5 w-full overflow-hidden rounded-full bg-app/90 ring-1 ring-inset ring-white/[0.07]">
-            <div aria-hidden="true" className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/25" />
-            <div
-              style={{
-                width: `${(thrAbsPct / 2).toFixed(1)}%`,
-                left: activeReadout.thr >= 0 ? "50%" : `${(50 - thrAbsPct / 2).toFixed(1)}%`,
-              }}
-              className={cn(
-                "absolute inset-y-0 rounded-full",
-                locked
-                  ? "bg-estop"
-                  : isHotAccent || Math.abs(activeReadout.thr) >= 0.85
-                    ? "bg-ember"
-                    : "bg-brand",
-              )}
-            />
+
+          <div className="lg-well px-3 py-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.10em] text-ink-2">
+                STR
+              </span>
+              <span
+                className={cn(
+                  "font-mono text-[14px] font-bold tabular-nums",
+                  locked
+                    ? "text-[#ff8a8e]"
+                    : activeReadout.str !== 0
+                      ? isMaxCap
+                        ? "text-ember"
+                        : "text-brand"
+                      : "text-ink",
+                )}
+              >
+                {signedPct(activeReadout.str)}
+              </span>
+            </div>
+            <div className="relative mt-2 h-1.5 w-full overflow-hidden rounded-full bg-app/90 ring-1 ring-inset ring-white/[0.08]">
+              <div aria-hidden="true" className="absolute inset-y-0 left-1/2 z-10 w-px -translate-x-1/2 bg-white/30" />
+              <div
+                style={{
+                  transform: `scaleX(${strNegRatio.toFixed(3)})`,
+                  opacity: strNegRatio > 0 ? 1 : 0,
+                }}
+                className={cn(
+                  "absolute inset-y-0 left-0 w-1/2 origin-right rounded-l-full will-change-transform transition-[transform,opacity] duration-75 ease-out motion-reduce:transition-none",
+                  locked ? "bg-estop" : isMaxCap ? "bg-ember" : "bg-brand",
+                )}
+              />
+              <div
+                style={{
+                  transform: `scaleX(${strPosRatio.toFixed(3)})`,
+                  opacity: strPosRatio > 0 ? 1 : 0,
+                }}
+                className={cn(
+                  "absolute inset-y-0 left-1/2 w-1/2 origin-left rounded-r-full will-change-transform transition-[transform,opacity] duration-75 ease-out motion-reduce:transition-none",
+                  locked ? "bg-estop" : isMaxCap ? "bg-ember" : "bg-brand",
+                )}
+              />
+            </div>
           </div>
         </div>
 
-        <div className="apple-metric-tile px-3 py-2.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.10em] text-ink-3">Steer</span>
-            <span
-              className={cn(
-                "tabular font-mono text-[14px] font-bold",
-                locked
-                  ? "text-alert"
-                  : activeReadout.str !== 0
-                    ? isMaxCap
-                      ? "text-ember"
-                      : "text-brand"
-                    : "text-ink",
-              )}
-            >
-              {signedPct(activeReadout.str)}
+        {/* Differential L / R mix & vector status readout */}
+        <div className="lg-well flex items-center justify-between gap-2 px-3 py-1.5 font-mono text-[11px] tabular-nums">
+          {locked ? (
+            <span className="w-full text-center font-semibold tracking-[0.04em] text-[#ff8a8e]">
+              E-STOP ENGAGED · CONTROLS LOCKED
             </span>
-          </div>
-          <div className="relative mt-2 h-1.5 w-full overflow-hidden rounded-full bg-app/90 ring-1 ring-inset ring-white/[0.07]">
-            <div aria-hidden="true" className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/25" />
-            <div
-              style={{
-                width: `${(strAbsPct / 2).toFixed(1)}%`,
-                left: activeReadout.str >= 0 ? "50%" : `${(50 - strAbsPct / 2).toFixed(1)}%`,
-              }}
-              className={cn(
-                "absolute inset-y-0 rounded-full",
-                locked ? "bg-estop" : isMaxCap ? "bg-ember" : "bg-brand",
-              )}
-            />
-          </div>
+          ) : !online ? (
+            <span className="w-full text-center font-semibold tracking-[0.04em] text-ink-2">
+              OFFLINE · CONNECT TO ARDUINO UNO Q
+            </span>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-ink-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.09em] text-ink-3">L / R</span>
+                <span
+                  className={cn(
+                    "font-semibold",
+                    activeDragging ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink",
+                  )}
+                >
+                  {signedPct(leftDrive)} / {signedPct(rightDrive)}
+                </span>
+              </span>
+              <span
+                className={cn(
+                  "font-semibold tracking-[0.04em]",
+                  activeDragging ? (isHotAccent ? "text-ember" : "text-brand") : "text-ink-2",
+                )}
+              >
+                {activeDragging
+                  ? `HDG ${String(Math.round(compassDeg)).padStart(3, "0")}° · CAP ${Math.round(activeSpeed * 100)}%`
+                  : "WASD · SPACE STOP"}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Live vector status line */}
-      <p
-        className={cn(
-          "tabular text-center font-mono text-[11px] font-semibold tracking-[0.04em]",
-          locked
-            ? "text-alert"
-            : activeDragging
-              ? isHotAccent
-                ? "text-ember"
-                : "text-brand"
-              : "text-ink-2",
-        )}
-      >
-        {locked
-          ? "E-STOP ENGAGED · CONTROLS LOCKED"
-          : !online
-            ? "OFFLINE · CONNECT TO ARDUINO UNO Q"
-            : activeDragging
-              ? `THR ${signedPct(activeReadout.thr)} · STR ${signedPct(activeReadout.str)} · HDG ${String(Math.round(compassDeg)).padStart(3, "0")}° · CAP ${Math.round(activeSpeed * 100)}%`
-              : "HOLD & DRAG TO DRIVE · SPACE TO STOP"}
-      </p>
-
-      {/* Tactile Anodized Speed-Cap Selector: Slow 30% / Normal 50% / Fast 80% / Max 100% */}
+      {/* Gliding iOS 26 Liquid Glass Speed-Cap Selector: Slow 30% / Normal 50% / Fast 80% / Max 100% */}
       <div className="w-full space-y-1.5">
         <div className="flex items-center justify-between px-1">
-          <span className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-ink-3">Speed Cap</span>
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-ink-2">Speed Cap</span>
           <span
             className={cn(
-              "tabular font-mono text-[11px] font-semibold",
+              "font-mono text-[11px] font-semibold tabular-nums",
               !online ? "text-ink-3" : isMaxCap ? "text-ember" : "text-brand",
             )}
           >
@@ -1164,47 +1256,18 @@ export function AnalogJoystick({
           </span>
         </div>
 
-        <div
-          role="group"
-          aria-label="Speed cap presets"
-          className="grid w-full grid-cols-4 gap-1 rounded-[16px] border border-white/[0.11] bg-app/90 p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.82)]"
-        >
-          {SPEED_PRESETS.map((opt) => {
-            const active = Math.abs(activeSpeed - opt.limit) < 0.08;
-            const isOverdrive = opt.limit >= 1.0;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={!online}
-                aria-pressed={active}
-                onClick={() => selectSpeed(opt.limit)}
-                className={cn(
-                  "press tabular flex flex-col items-center justify-center gap-0.5 rounded-[12px] px-1.5 py-2 text-center disabled:cursor-not-allowed disabled:opacity-40",
-                  active
-                    ? isOverdrive
-                      ? "bg-ember text-on-ink shadow-[0_6px_18px_-4px_rgba(252,115,77,0.62),inset_0_1px_0_rgba(255,255,255,0.34)]"
-                      : "bg-brand text-on-brand shadow-[0_6px_18px_-4px_rgba(2,151,222,0.62),inset_0_1px_0_rgba(255,255,255,0.34)]"
-                    : "border border-transparent bg-white/[0.02] text-ink-2 hover:border-white/[0.12] hover:bg-white/[0.07] hover:text-ink",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "mb-0.5 h-[2px] w-4 rounded-full",
-                    active
-                      ? isOverdrive
-                        ? "bg-on-ink/55"
-                        : "bg-on-brand/55"
-                      : "bg-white/[0.14]",
-                  )}
-                />
-                <span className="text-[11px] font-bold leading-none tracking-[-0.01em]">{opt.label}</span>
-                <span className="font-mono text-[10px] font-semibold leading-none opacity-85">{opt.pct}</span>
-              </button>
-            );
-          })}
-        </div>
+        <LiquidSegmentedControl
+          value={activeSpeedId}
+          onValueChange={(id) => {
+            const preset = SPEED_PRESETS.find((opt) => opt.id === id);
+            if (preset) selectSpeed(preset.limit);
+          }}
+          options={speedOptions}
+          ariaLabel="Speed cap presets"
+          size="xs"
+          fullWidth
+          className={cn(!online && "opacity-55")}
+        />
       </div>
 
       {onEstop && !locked && (
@@ -1214,7 +1277,7 @@ export function AnalogJoystick({
             stopNow();
             onEstop();
           }}
-          className="press flex h-10 w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-estop text-[12px] font-bold uppercase tracking-[0.08em] text-white shadow-[0_10px_26px_-8px_rgba(229,72,77,0.68),inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-2px_4px_rgba(90,10,14,0.45)] hover:brightness-110"
+          className="press flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-white/20 bg-gradient-to-b from-[#d9363c] to-[#be272d] text-[12px] font-bold uppercase tracking-[0.08em] text-white shadow-[0_10px_24px_-8px_rgba(217,54,60,0.68),inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-2px_4px_rgba(82,8,12,0.45)] hover:brightness-110"
         >
           <OctagonX className="size-4" strokeWidth={2.3} /> Instant Brake / E-STOP
         </button>

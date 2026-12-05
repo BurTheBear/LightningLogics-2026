@@ -1,0 +1,821 @@
+{
+ "asBuilt": {
+  "name": "Launcher car \u2014 as built (V1)",
+  "components": [
+   {
+    "ref": "BT1",
+    "type": "battery",
+    "part": "2S LiPo 1000 mAh 25C",
+    "ratings": {
+     "voltage": 7.4,
+     "cells": 2,
+     "capacity": 1.0,
+     "cRating": 25,
+     "rInternal": 0.06
+    },
+    "pins": [
+     "+",
+     "-"
+    ]
+   },
+   {
+    "ref": "SW1",
+    "type": "switch",
+    "part": "Rocker switch 6 A",
+    "ratings": {
+     "current": 6
+    },
+    "pins": [
+     "1",
+     "2"
+    ]
+   },
+   {
+    "ref": "U1",
+    "type": "mcu",
+    "part": "Arduino Nano (ATmega328P)",
+    "ratings": {
+     "current": 0.04,
+     "vinMin": 7,
+     "vinMax": 12
+    },
+    "pins": [
+     "VIN",
+     "5V",
+     "3V3",
+     "GND",
+     "A0",
+     "A1",
+     "A2",
+     "A3",
+     "A4",
+     "A5",
+     "A6",
+     "A7",
+     "D2",
+     "D3",
+     "D4",
+     "D5",
+     "D6",
+     "D7",
+     "D8",
+     "D9",
+     "D10",
+     "D11",
+     "D12",
+     "D13"
+    ]
+   },
+   {
+    "ref": "U2",
+    "type": "motor-driver",
+    "part": "TB6612FNG dual H-bridge",
+    "ratings": {
+     "vmotorMin": 2.5,
+     "vmotorMax": 13.5,
+     "vlogicMin": 2.7,
+     "vlogicMax": 5.5,
+     "iCont": 1.2,
+     "iPeak": 3.2
+    },
+    "pins": [
+     "VM",
+     "VCC",
+     "GND",
+     "STBY",
+     "PWMA",
+     "AIN1",
+     "AIN2",
+     "PWMB",
+     "BIN1",
+     "BIN2",
+     "AO1",
+     "AO2",
+     "BO1",
+     "BO2"
+    ]
+   },
+   {
+    "ref": "M1",
+    "type": "dc-motor",
+    "part": "N20 gearmotor 6 V 150 rpm (left)",
+    "ratings": {
+     "voltage": 6,
+     "stallCurrent": 1.6,
+     "runCurrent": 0.25
+    },
+    "pins": [
+     "+",
+     "-"
+    ]
+   },
+   {
+    "ref": "M2",
+    "type": "dc-motor",
+    "part": "N20 gearmotor 6 V 150 rpm (right)",
+    "ratings": {
+     "voltage": 6,
+     "stallCurrent": 1.6,
+     "runCurrent": 0.25
+    },
+    "pins": [
+     "+",
+     "-"
+    ]
+   },
+   {
+    "ref": "SV1",
+    "type": "servo",
+    "part": "MG90S micro servo (latch)",
+    "ratings": {
+     "vmin": 4.8,
+     "vmax": 6.0,
+     "stallCurrent": 0.7,
+     "runCurrent": 0.25,
+     "idleCurrent": 0.01,
+     "stallTorque": 0.176
+    },
+    "pins": [
+     "V+",
+     "GND",
+     "SIG"
+    ]
+   },
+   {
+    "ref": "U4",
+    "type": "imu",
+    "part": "GY-521 MPU-6050 (tilt sensing)",
+    "ratings": {
+     "vmin": 3.3,
+     "vmax": 5.5,
+     "current": 0.004,
+     "logicV": 3.3,
+     "tolerant5v": 1
+    },
+    "pins": [
+     "VCC",
+     "GND",
+     "SCL",
+     "SDA",
+     "INT"
+    ]
+   },
+   {
+    "ref": "SW2",
+    "type": "switch",
+    "part": "Micro limit switch (arm cocked)",
+    "ratings": {
+     "limit": 1
+    },
+    "pins": [
+     "C",
+     "NO"
+    ]
+   },
+   {
+    "ref": "R1",
+    "type": "resistor",
+    "part": "330 \u03a9",
+    "ratings": {
+     "resistance": 330
+    },
+    "pins": [
+     "1",
+     "2"
+    ]
+   },
+   {
+    "ref": "LED1",
+    "type": "led",
+    "part": "Status LED (green)",
+    "ratings": {
+     "current": 0.01
+    },
+    "pins": [
+     "A",
+     "K"
+    ]
+   }
+  ],
+  "nets": [
+   {
+    "name": "VBAT_RAW",
+    "nodes": [
+     "BT1.+",
+     "SW1.1"
+    ]
+   },
+   {
+    "name": "VBAT",
+    "nodes": [
+     "SW1.2",
+     "U1.VIN",
+     "U2.VM"
+    ]
+   },
+   {
+    "name": "GND",
+    "nodes": [
+     "BT1.-",
+     "U1.GND",
+     "U2.GND",
+     "SV1.GND",
+     "U4.GND",
+     "SW2.NO",
+     "LED1.K"
+    ]
+   },
+   {
+    "name": "5V_NANO",
+    "nodes": [
+     "U1.5V",
+     "SV1.V+",
+     "U2.VCC",
+     "U2.STBY",
+     "U4.VCC"
+    ]
+   },
+   {
+    "name": "SERVO_SIG",
+    "nodes": [
+     "U1.D9",
+     "SV1.SIG"
+    ]
+   },
+   {
+    "name": "PWMA",
+    "nodes": [
+     "U1.D5",
+     "U2.PWMA"
+    ]
+   },
+   {
+    "name": "AIN1",
+    "nodes": [
+     "U1.D7",
+     "U2.AIN1"
+    ]
+   },
+   {
+    "name": "AIN2",
+    "nodes": [
+     "U1.D8",
+     "U2.AIN2"
+    ]
+   },
+   {
+    "name": "PWMB",
+    "nodes": [
+     "U1.D10",
+     "U2.PWMB"
+    ]
+   },
+   {
+    "name": "BIN1",
+    "nodes": [
+     "U1.D12",
+     "U2.BIN1"
+    ]
+   },
+   {
+    "name": "BIN2",
+    "nodes": [
+     "U1.A0",
+     "U2.BIN2"
+    ]
+   },
+   {
+    "name": "SDA",
+    "nodes": [
+     "U1.A4",
+     "U4.SDA"
+    ]
+   },
+   {
+    "name": "SCL",
+    "nodes": [
+     "U1.A5",
+     "U4.SCL"
+    ]
+   },
+   {
+    "name": "ARM_COCKED",
+    "nodes": [
+     "U1.D4",
+     "SW2.C"
+    ]
+   },
+   {
+    "name": "LED_DRV",
+    "nodes": [
+     "U1.D13",
+     "R1.1"
+    ]
+   },
+   {
+    "name": "LED_A",
+    "nodes": [
+     "R1.2",
+     "LED1.A"
+    ]
+   },
+   {
+    "name": "M1_A",
+    "nodes": [
+     "U2.AO1",
+     "M1.+"
+    ]
+   },
+   {
+    "name": "M1_B",
+    "nodes": [
+     "U2.AO2",
+     "M1.-"
+    ]
+   },
+   {
+    "name": "M2_A",
+    "nodes": [
+     "U2.BO1",
+     "M2.+"
+    ]
+   },
+   {
+    "name": "M2_B",
+    "nodes": [
+     "U2.BO2",
+     "M2.-"
+    ]
+   }
+  ]
+ },
+ "revised": {
+  "name": "Launcher car \u2014 revised wiring",
+  "components": [
+   {
+    "ref": "BT1",
+    "type": "battery",
+    "part": "2S LiPo 1000 mAh 25C",
+    "ratings": {
+     "voltage": 7.4,
+     "cells": 2,
+     "capacity": 1.0,
+     "cRating": 25,
+     "rInternal": 0.06
+    },
+    "pins": [
+     "+",
+     "-"
+    ]
+   },
+   {
+    "ref": "SW1",
+    "type": "switch",
+    "part": "Rocker switch 6 A",
+    "ratings": {
+     "current": 6
+    },
+    "pins": [
+     "1",
+     "2"
+    ]
+   },
+   {
+    "ref": "U1",
+    "type": "mcu",
+    "part": "Arduino Nano (ATmega328P)",
+    "ratings": {
+     "current": 0.04,
+     "vinMin": 7,
+     "vinMax": 12
+    },
+    "pins": [
+     "VIN",
+     "5V",
+     "3V3",
+     "GND",
+     "A0",
+     "A1",
+     "A2",
+     "A3",
+     "A4",
+     "A5",
+     "A6",
+     "A7",
+     "D2",
+     "D3",
+     "D4",
+     "D5",
+     "D6",
+     "D7",
+     "D8",
+     "D9",
+     "D10",
+     "D11",
+     "D12",
+     "D13"
+    ]
+   },
+   {
+    "ref": "U2",
+    "type": "motor-driver",
+    "part": "TB6612FNG dual H-bridge",
+    "ratings": {
+     "vmotorMin": 2.5,
+     "vmotorMax": 13.5,
+     "vlogicMin": 2.7,
+     "vlogicMax": 5.5,
+     "iCont": 1.2,
+     "iPeak": 3.2
+    },
+    "pins": [
+     "VM",
+     "VCC",
+     "GND",
+     "STBY",
+     "PWMA",
+     "AIN1",
+     "AIN2",
+     "PWMB",
+     "BIN1",
+     "BIN2",
+     "AO1",
+     "AO2",
+     "BO1",
+     "BO2"
+    ]
+   },
+   {
+    "ref": "M1",
+    "type": "dc-motor",
+    "part": "N20 gearmotor 6 V 150 rpm (left)",
+    "ratings": {
+     "voltage": 6,
+     "stallCurrent": 1.6,
+     "runCurrent": 0.25
+    },
+    "pins": [
+     "+",
+     "-"
+    ]
+   },
+   {
+    "ref": "M2",
+    "type": "dc-motor",
+    "part": "N20 gearmotor 6 V 150 rpm (right)",
+    "ratings": {
+     "voltage": 6,
+     "stallCurrent": 1.6,
+     "runCurrent": 0.25
+    },
+    "pins": [
+     "+",
+     "-"
+    ]
+   },
+   {
+    "ref": "SV1",
+    "type": "servo",
+    "part": "MG90S micro servo (latch)",
+    "ratings": {
+     "vmin": 4.8,
+     "vmax": 6.0,
+     "stallCurrent": 0.7,
+     "runCurrent": 0.25,
+     "idleCurrent": 0.01,
+     "stallTorque": 0.176
+    },
+    "pins": [
+     "V+",
+     "GND",
+     "SIG"
+    ]
+   },
+   {
+    "ref": "U4",
+    "type": "imu",
+    "part": "GY-521 MPU-6050 (tilt sensing)",
+    "ratings": {
+     "vmin": 3.3,
+     "vmax": 5.5,
+     "current": 0.004,
+     "logicV": 3.3,
+     "tolerant5v": 1
+    },
+    "pins": [
+     "VCC",
+     "GND",
+     "SCL",
+     "SDA",
+     "INT"
+    ]
+   },
+   {
+    "ref": "SW2",
+    "type": "switch",
+    "part": "Micro limit switch (arm cocked)",
+    "ratings": {
+     "limit": 1
+    },
+    "pins": [
+     "C",
+     "NO"
+    ]
+   },
+   {
+    "ref": "R1",
+    "type": "resistor",
+    "part": "330 \u03a9",
+    "ratings": {
+     "resistance": 330
+    },
+    "pins": [
+     "1",
+     "2"
+    ]
+   },
+   {
+    "ref": "LED1",
+    "type": "led",
+    "part": "Status LED (green)",
+    "ratings": {
+     "current": 0.01
+    },
+    "pins": [
+     "A",
+     "K"
+    ]
+   },
+   {
+    "ref": "F1",
+    "type": "fuse",
+    "part": "5 A slow-blow blade fuse",
+    "ratings": {
+     "current": 5
+    },
+    "pins": [
+     "1",
+     "2"
+    ]
+   },
+   {
+    "ref": "U3",
+    "type": "regulator",
+    "part": "MP1584 buck 5 V 3 A (servo rail)",
+    "ratings": {
+     "vout": 5,
+     "iMax": 3,
+     "dropout": 1.0,
+     "vinMin": 4.5,
+     "vinMax": 28,
+     "rOut": 0.03
+    },
+    "pins": [
+     "VIN",
+     "GND",
+     "VOUT"
+    ]
+   },
+   {
+    "ref": "C1",
+    "type": "capacitor",
+    "part": "470 \u00b5F 16 V electrolytic",
+    "ratings": {
+     "capacitance": 0.00047,
+     "voltage": 16
+    },
+    "pins": [
+     "+",
+     "-"
+    ]
+   }
+  ],
+  "nets": [
+   {
+    "name": "VBAT_RAW",
+    "nodes": [
+     "BT1.+",
+     "F1.1"
+    ]
+   },
+   {
+    "name": "VBAT",
+    "nodes": [
+     "SW1.2",
+     "U1.VIN",
+     "U2.VM",
+     "U3.VIN"
+    ]
+   },
+   {
+    "name": "GND",
+    "nodes": [
+     "BT1.-",
+     "U1.GND",
+     "U2.GND",
+     "SV1.GND",
+     "U4.GND",
+     "SW2.NO",
+     "LED1.K",
+     "U3.GND",
+     "C1.-"
+    ]
+   },
+   {
+    "name": "5V_NANO",
+    "nodes": [
+     "U1.5V",
+     "U2.VCC",
+     "U2.STBY",
+     "U4.VCC"
+    ]
+   },
+   {
+    "name": "SERVO_SIG",
+    "nodes": [
+     "U1.D9",
+     "SV1.SIG"
+    ]
+   },
+   {
+    "name": "PWMA",
+    "nodes": [
+     "U1.D5",
+     "U2.PWMA"
+    ]
+   },
+   {
+    "name": "AIN1",
+    "nodes": [
+     "U1.D7",
+     "U2.AIN1"
+    ]
+   },
+   {
+    "name": "AIN2",
+    "nodes": [
+     "U1.D8",
+     "U2.AIN2"
+    ]
+   },
+   {
+    "name": "PWMB",
+    "nodes": [
+     "U1.D6",
+     "U2.PWMB"
+    ]
+   },
+   {
+    "name": "BIN1",
+    "nodes": [
+     "U1.D12",
+     "U2.BIN1"
+    ]
+   },
+   {
+    "name": "BIN2",
+    "nodes": [
+     "U1.A0",
+     "U2.BIN2"
+    ]
+   },
+   {
+    "name": "SDA",
+    "nodes": [
+     "U1.A4",
+     "U4.SDA"
+    ]
+   },
+   {
+    "name": "SCL",
+    "nodes": [
+     "U1.A5",
+     "U4.SCL"
+    ]
+   },
+   {
+    "name": "ARM_COCKED",
+    "nodes": [
+     "U1.D4",
+     "SW2.C"
+    ]
+   },
+   {
+    "name": "LED_DRV",
+    "nodes": [
+     "U1.D13",
+     "R1.1"
+    ]
+   },
+   {
+    "name": "LED_A",
+    "nodes": [
+     "R1.2",
+     "LED1.A"
+    ]
+   },
+   {
+    "name": "M1_A",
+    "nodes": [
+     "U2.AO1",
+     "M1.+"
+    ]
+   },
+   {
+    "name": "M1_B",
+    "nodes": [
+     "U2.AO2",
+     "M1.-"
+    ]
+   },
+   {
+    "name": "M2_A",
+    "nodes": [
+     "U2.BO1",
+     "M2.+"
+    ]
+   },
+   {
+    "name": "M2_B",
+    "nodes": [
+     "U2.BO2",
+     "M2.-"
+    ]
+   },
+   {
+    "name": "VBAT_FUSED",
+    "nodes": [
+     "F1.2",
+     "SW1.1"
+    ]
+   },
+   {
+    "name": "5V_SERVO",
+    "nodes": [
+     "U3.VOUT",
+     "SV1.V+",
+     "C1.+"
+    ]
+   }
+  ]
+ },
+ "layout": {
+  "BT1": [
+   30,
+   40
+  ],
+  "F1": [
+   30,
+   150
+  ],
+  "SW1": [
+   30,
+   250
+  ],
+  "U3": [
+   200,
+   420
+  ],
+  "C1": [
+   360,
+   470
+  ],
+  "U1": [
+   420,
+   40
+  ],
+  "U2": [
+   720,
+   40
+  ],
+  "M1": [
+   930,
+   30
+  ],
+  "M2": [
+   930,
+   170
+  ],
+  "SV1": [
+   720,
+   360
+  ],
+  "U4": [
+   200,
+   250
+  ],
+  "SW2": [
+   200,
+   40
+  ],
+  "R1": [
+   560,
+   430
+  ],
+  "LED1": [
+   560,
+   510
+  ]
+ },
+ "notes": "Wiring of the launcher car as first built, and a revision that addresses the analyzer findings. Units: V, A, Ah, \u03a9, F, N\u00b7m."
+}

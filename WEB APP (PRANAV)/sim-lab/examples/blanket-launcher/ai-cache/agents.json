@@ -1,0 +1,92 @@
+{
+  "match": "example-run",
+  "note": "Recorded proposals only. Every run_sim / run_monte_carlo / check_printability call is executed live when replayed.",
+  "response": {
+    "inventor": {
+      "role": "inventor",
+      "steps": [
+        {
+          "text": "V4 reaches the target but folds the blanket and leans hard on a marginal arm. Rather than tune it, I'll try three different energy stores: a steel extension spring with a release hook, a falling counterweight, and a small air ram.",
+          "calls": [
+            { "name": "propose_design", "input": { "id": "inv-a", "name": "Stiff spring, early hook", "concept": "spring-hook", "parentId": "v2", "params": { "springK": 500, "hookReleaseAngle": 2.18, "ballast": 0.9, "armThickness": 0.012 }, "rationale": "A steel spring stores more energy per gram than bands and the hook gives a repeatable release angle." } },
+            { "name": "propose_design", "input": { "id": "inv-b", "name": "Drop-weight swing", "concept": "counterweight", "parentId": null, "params": { "counterweightMass": 5, "counterweightArm": 0.16, "armThickness": 0.012 }, "rationale": "Gravity is free and perfectly repeatable; no stored elastic energy to fatigue." } },
+            { "name": "propose_design", "input": { "id": "inv-c", "name": "Low-pressure air ram", "concept": "pneumatic", "parentId": null, "params": { "pistonPressure": 300000, "ballast": 1.2, "armThickness": 0.012 }, "rationale": "Pressure is easy to dial in at the pump, so range could be tuned without reprinting." } }
+          ]
+        },
+        {
+          "text": "Simulate all three before saying anything about them.",
+          "calls": [
+            { "name": "run_sim", "input": { "designId": "inv-a" } },
+            { "name": "run_sim", "input": { "designId": "inv-b" } },
+            { "name": "run_sim", "input": { "designId": "inv-c" } }
+          ]
+        },
+        {
+          "text": "",
+          "calls": [
+            { "name": "finish", "input": { "summary": "Three structurally different machines are in the tree. Judge them on the simulated numbers above: the spring-and-hook throws hardest; check the counterweight's pivot loads and the air ram's range before carrying either forward.", "recommend": ["inv-a"] } }
+          ]
+        }
+      ]
+    },
+    "engineer": {
+      "role": "engineer",
+      "steps": [
+        {
+          "text": "Taking the spring-and-hook. First pass: a thicker, wider arm for the stop impact, a softer spring and a slightly later hook.",
+          "calls": [
+            { "name": "propose_design", "input": { "id": "eng-1", "name": "Spring-hook, beefier arm", "concept": "spring-hook", "parentId": "inv-a", "params": { "springK": 340, "hookReleaseAngle": 2.27, "ballast": 1.0, "armThickness": 0.014, "armWidth": 0.03 }, "rationale": "Less spring and a stiffer arm should bring range toward 3 m and lift the arm's safety factor." } },
+            { "name": "run_sim", "input": { "designId": "eng-1" } }
+          ]
+        },
+        {
+          "text": "If the pivot towers are now the weakest part, lower the pivot — that shortens their lever arm.",
+          "calls": [
+            { "name": "propose_design", "input": { "id": "eng-2", "name": "Spring-hook, low pivot", "concept": "spring-hook", "parentId": "eng-1", "params": { "springK": 320, "pivotHeight": 0.16 }, "rationale": "A lower pivot reduces the bending moment at the tower base." } },
+            { "name": "run_sim", "input": { "designId": "eng-2" } }
+          ]
+        },
+        {
+          "text": "The lower pivot also changes the launch; soften the spring to bring the range back to the target.",
+          "calls": [
+            { "name": "propose_design", "input": { "id": "eng-3", "name": "Spring-hook, tuned", "concept": "spring-hook", "parentId": "eng-2", "params": { "springK": 250 }, "rationale": "Range scales with stored energy; trim the spring rather than the geometry." } },
+            { "name": "run_sim", "input": { "designId": "eng-3" } },
+            { "name": "check_printability", "input": { "designId": "eng-3" } }
+          ]
+        },
+        {
+          "text": "",
+          "calls": [
+            { "name": "finish", "input": { "summary": "Tuned the spring-and-hook in three simulated steps (arm section, pivot height, spring rate). Compare eng-1 → eng-3 in the tree: the numbers from each run_sim above are what matter.", "recommend": ["eng-3"] } }
+          ]
+        }
+      ]
+    },
+    "critic": {
+      "role": "critic",
+      "steps": [
+        {
+          "text": "A single nominal run proves nothing about a hobby build. Shake the engineer's pick and V4 with print tolerances, spring/band scatter and friction.",
+          "calls": [
+            { "name": "run_monte_carlo", "input": { "designId": "eng-3", "n": 120 } },
+            { "name": "run_monte_carlo", "input": { "designId": "v4", "n": 120 } }
+          ]
+        },
+        {
+          "text": "Springs from the same batch vary by a few percent. A slightly softer spring trades a little range for margin; check whether that helps the success probability.",
+          "calls": [
+            { "name": "propose_design", "input": { "id": "crit-1", "name": "Spring-hook, softer spring", "concept": "spring-hook", "parentId": "eng-3", "params": { "springK": 240 }, "rationale": "Hedge against spring-rate scatter." } },
+            { "name": "run_sim", "input": { "designId": "crit-1" } },
+            { "name": "run_monte_carlo", "input": { "designId": "crit-1", "n": 120 } }
+          ]
+        },
+        {
+          "text": "",
+          "calls": [
+            { "name": "finish", "input": { "summary": "Both spring-hook variants and V4 now have Monte Carlo results. The Judge should rank on success probability and the tip/part-failure rates, not on the nominal run.", "recommend": ["eng-3", "crit-1"] } }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -24,109 +24,140 @@ uniform vec2 u_mouse;
 uniform float u_fire;
 uniform float u_estop;
 
-float hash(vec2 p) {
+float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }
 
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash(i);
-  float b = hash(i + vec2(1.0, 0.0));
-  float c = hash(i + vec2(0.0, 1.0));
-  float d = hash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
+// Smooth 2-octave low-frequency analytical caustic ribbons (zero value-noise ALU)
+float liquidCaustic(vec2 pos, float t) {
+  vec2 p1 = pos * 1.25 + vec2(
+    sin(pos.y * 1.05 + t * 0.78) * 0.36,
+    cos(pos.x * 0.92 - t * 0.64) * 0.30
+  );
+  float w1 = 0.5 + 0.5 * sin(p1.x * 1.55 + p1.y * 1.12 + t * 0.88)
+                       * cos(p1.y * 1.32 - p1.x * 0.82 - t * 0.58);
 
-float fbm(vec2 p) {
-  float v = 0.0;
-  float amp = 0.5;
-  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
-    v += amp * noise(p);
-    p = rot * p * 2.02;
-    amp *= 0.5;
-  }
-  return v;
+  vec2 p2 = mat2(0.80, -0.60, 0.60, 0.80) * (pos * 2.15) + vec2(w1 * 0.62, -t * 0.52);
+  float w2 = 0.5 + 0.5 * cos(p2.x * 1.40 - t * 0.74)
+                       * sin(p2.y * 1.28 + p2.x * 0.52 + t * 0.54);
+
+  return w1 * 0.66 + w2 * 0.34;
 }
 
 void main() {
   vec2 uv = v_uv;
   float aspect = u_res.x / max(1.0, u_res.y);
   vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
-
-  // Subtle pointer parallax bending the volumetric field like Apple liquid glass
   vec2 m = (u_mouse - 0.5) * vec2(aspect, 1.0);
-  float t = u_time * 0.18;
+  float t = u_time * 0.14;
 
-  // Domain-warped obsidian silk / thermal convection field
-  vec2 q = vec2(
-    fbm(p * 1.45 + vec2(t * 0.45, -t * 0.35) - m * 0.16),
-    fbm(p * 1.45 + vec2(-t * 0.30, t * 0.42) + vec2(5.2, 1.3))
+  // Palette: Apple Obsidian Midnight + Abyssal Slate + Pyro Blue + FlameBackdrop embers
+  vec3 obsidian = vec3(0.0078, 0.0275, 0.0392);      // #02070A
+  vec3 abyssalSlate = vec3(0.0235, 0.0667, 0.0980);  // #061119
+  vec3 pyroBlue = vec3(0.0078, 0.5922, 0.8706);      // #0297DE
+  vec3 emberDeep = vec3(0.4314, 0.0784, 0.0314);     // #6E1408
+  vec3 emberFlame = vec3(0.9098, 0.2706, 0.1725);    // #E8452C
+  vec3 cantaloupe = vec3(0.9882, 0.4510, 0.3020);    // #FC734D
+  vec3 amberGold = vec3(1.0000, 0.7059, 0.3686);     // #FFB45E
+  vec3 estopRed = vec3(0.8980, 0.2824, 0.3020);      // #E5484D
+
+  // Subtle damped pointer optical refraction lens (gently bends caustics without a harsh spotlight)
+  vec2 toMouse = p - m;
+  float mouseDistSq = dot(toMouse, toMouse);
+  float lensEnvelope = exp(-mouseDistSq * 1.55);
+  vec2 pBent = p - toMouse * (0.055 * lensEnvelope) - m * 0.035;
+
+  // Serene 2-octave volumetric Liquid Glass caustic field
+  float caustic = liquidCaustic(pBent, t);
+  float fireSurge = smoothstep(0.38, 1.0, u_fire);
+
+  // Calm obsidian -> abyssal slate tonal bed for frosted glass refraction above
+  float baseGrad = clamp(
+    0.20 + 0.56 * (1.0 - uv.y * 0.55) * (0.42 + 0.58 * caustic)
+         + 0.20 * exp(-dot(p * vec2(0.70, 1.05), p * vec2(0.70, 1.05))),
+    0.0,
+    1.0
   );
-  float field = fbm(p * 1.85 + q * 1.65 + vec2(0.0, -t * 0.55));
+  vec3 col = mix(obsidian, abyssalSlate, baseGrad);
 
-  // Apple Obsidian Midnight foundation (#02070A)
-  vec3 obsidian = vec3(0.0078, 0.0275, 0.0392);
-  vec3 deepSlate = vec3(0.018, 0.044, 0.064);
-  vec3 pyroBlue = vec3(0.008, 0.592, 0.871);      // #0297DE
-  vec3 emberDeep = vec3(0.431, 0.078, 0.031);     // #6E1408
-  vec3 emberFlame = vec3(0.910, 0.271, 0.173);    // #E8452C
-  vec3 cantaloupe = vec3(0.988, 0.451, 0.302);    // #FC734D
-  vec3 amberGold = vec3(1.000, 0.706, 0.369);     // #FFB45E
-  vec3 estopRed = vec3(0.898, 0.282, 0.302);      // #E5484D
+  // Flowing Pyro Blue optical caustic ribbons (0.08-0.14 gain, zero purple/violet)
+  float ribbonBand = 0.5 + 0.5 * sin(pBent.x * 1.85 - pBent.y * 1.30 + caustic * 2.15 - t * 0.95);
+  float causticMask = smoothstep(0.95, 0.12, uv.y) * smoothstep(0.22, 0.88, caustic);
+  float causticEnergy = causticMask * (0.64 + 0.36 * smoothstep(0.32, 0.94, ribbonBand));
+  float blueGain = mix(0.118, 0.082, fireSurge);
+  col += pyroBlue * (causticEnergy * blueGain);
 
-  // Top atmospheric ember crest (Apple TV FlameBackdrop evolved into volumetric WebGL)
-  float topMask = smoothstep(0.18, 1.05, uv.y + (field - 0.5) * 0.38);
-  float centerCrest = exp(-pow((uv.x - 0.5 - (m.x * 0.09)) * 1.55, 2.0));
-  float emberEnergy = topMask * (0.48 + 0.52 * centerCrest) * (0.62 + 0.72 * field);
-  emberEnergy *= mix(0.56, 1.18, u_fire);
+  // Subtle pointer refraction luminance shift (0.08-0.11 Pyro Blue)
+  float lensWave = 0.86 + 0.14 * cos(sqrt(mouseDistSq) * 4.2 - t * 1.2);
+  float lensGain = mix(0.098, 0.080, fireSurge);
+  col += pyroBlue * (lensEnvelope * lensWave * lensGain);
 
-  vec3 emberCol = mix(emberDeep, emberFlame, smoothstep(0.15, 0.58, field));
-  emberCol = mix(emberCol, cantaloupe, smoothstep(0.52, 0.82, field) * 0.85);
-  emberCol = mix(emberCol, amberGold, smoothstep(0.76, 0.96, field) * (0.55 + 0.45 * u_fire));
-
-  // Cool Pyro Blue photonic caustic near lower-left / cursor horizon
-  float blueWave = fbm(p * 1.3 - q * 1.2 + vec2(t * 0.28, t * 0.18));
-  float blueMask = smoothstep(0.92, 0.05, uv.y) * smoothstep(0.32, 0.88, blueWave);
-  float cursorGlow = exp(-length(p - m) * 2.15) * 0.26;
-
-  vec3 col = mix(obsidian, deepSlate, field * 0.42);
-  col += emberCol * emberEnergy * 0.58;
-  col += pyroBlue * (blueMask * 0.14 + cursorGlow * mix(0.45, 0.15, u_fire));
-
-  // Rising volumetric ember micro-sparks (pure procedural GPU particles)
-  float sparkAccum = 0.0;
-  for (int layer = 0; layer < 2; layer++) {
-    float fl = float(layer) + 1.0;
-    vec2 sp = p * (5.5 * fl) + vec2(sin(u_time * 0.25 * fl + p.y * 2.0) * 0.35, -u_time * (0.42 + 0.28 * u_fire) * fl);
-    vec2 cell = floor(sp);
-    vec2 f = fract(sp) - 0.5;
-    float rnd = hash(cell + fl * 17.3);
-    vec2 offset = vec2(hash(cell + 3.1) - 0.5, hash(cell + 9.7) - 0.5) * 0.62;
-    float d = length(f - offset);
-    float spark = smoothstep(0.065 / fl, 0.0, d) * step(mix(0.915, 0.80, u_fire), rnd);
-    float twinkle = 0.55 + 0.45 * sin(u_time * 3.4 + rnd * 40.0);
-    sparkAccum += spark * twinkle * smoothstep(0.05, 0.85, uv.y);
+  // Restrained top-horizon FlameBackdrop ember bloom (calm ~0.18 aura -> active volumetric cascade)
+  float calmHorizon = smoothstep(0.56, 1.04, uv.y + (caustic - 0.5) * 0.07);
+  float fireWave = 0.5;
+  float activeHorizon = calmHorizon;
+  if (fireSurge > 0.001) {
+    fireWave = 0.5 + 0.5 * sin(p.x * 2.25 + caustic * 2.85 + t * 1.55)
+                         * cos(p.y * 1.75 - t * 1.95);
+    activeHorizon = smoothstep(0.14, 1.02, uv.y + (caustic - 0.45) * 0.26 + (fireWave - 0.5) * 0.16);
   }
-  col += mix(cantaloupe, amberGold, 0.6) * sparkAccum * mix(0.28, 0.78, u_fire);
+  float horizonMask = mix(calmHorizon, activeHorizon, fireSurge);
 
-  // E-STOP tactical lock pulse overlay
-  if (u_estop > 0.01) {
-    float pulse = 0.55 + 0.45 * sin(u_time * 3.8);
-    float vig = smoothstep(0.25, 1.05, length(p * vec2(0.85, 1.15)));
-    col = mix(col, col * 0.55 + estopRed * (0.34 * vig * pulse + 0.08), u_estop);
+  float crest = exp(-pow((uv.x - 0.5 - m.x * 0.05) * mix(1.48, 1.12, fireSurge), 2.0));
+  float emberEnergy = horizonMask * (0.50 + 0.50 * crest)
+                    * mix(0.84 + 0.30 * caustic, 0.68 + 0.64 * (caustic * 0.55 + fireWave * 0.45), fireSurge);
+
+  float heat = clamp(horizonMask * 0.62 + caustic * 0.28 + fireSurge * 0.24 * fireWave, 0.0, 1.0);
+  vec3 emberCol = mix(emberDeep, emberFlame, smoothstep(0.08, 0.46, heat));
+  emberCol = mix(emberCol, cantaloupe, smoothstep(0.42, 0.76, heat) * 0.88);
+  emberCol = mix(emberCol, amberGold, smoothstep(0.72, 0.96, heat) * mix(0.42, 0.92, fireSurge));
+
+  float calmGain = mix(0.16, 0.20, clamp((u_fire - 0.18) / 0.14, 0.0, 1.0));
+  float emberGain = mix(calmGain, 0.76, fireSurge);
+  col += emberCol * (emberEnergy * emberGain);
+
+  // Soft bokeh rising embers gated STRICTLY to active fire (zero particles when calm)
+  float emberGate = smoothstep(0.55, 1.0, u_fire);
+  if (emberGate > 0.001) {
+    float bokehAccum = 0.0;
+    for (int layer = 0; layer < 2; layer++) {
+      float fl = float(layer) + 1.0;
+      vec2 sp = p * (3.2 * fl) + vec2(
+        sin(u_time * 0.22 * fl + p.y * 1.6) * 0.28,
+        -u_time * (0.34 + 0.18 * emberGate) * fl
+      );
+      vec2 cell = floor(sp);
+      vec2 f = fract(sp) - 0.5;
+      float rnd = hash21(cell + fl * 19.7);
+      vec2 offset = (vec2(hash21(cell + 3.7), hash21(cell + 11.3)) - 0.5) * 0.54;
+      float d = length(f - offset);
+      float radius = mix(0.20, 0.13, float(layer));
+      float disk = smoothstep(radius, radius * 0.18, d);
+      disk *= disk;
+      float present = step(0.76, rnd);
+      float breath = 0.68 + 0.32 * sin(u_time * 1.8 + rnd * 24.0);
+      bokehAccum += disk * present * breath * smoothstep(0.08, 0.88, uv.y);
+    }
+    col += mix(cantaloupe, amberGold, 0.55) * (bokehAccum * 0.42 * emberGate);
   }
 
-  // Subtle architectural vignette to frame the floating Apple Liquid Glass workspace
-  float vignette = 1.0 - smoothstep(0.55, 1.38, length(p * vec2(0.75, 1.0)));
-  col *= 0.72 + 0.28 * vignette;
+  // Calm, unmistakable crimson edge vignette when E-STOP is latched (no strobe/flicker)
+  if (u_estop > 0.005) {
+    vec2 edgeUv = (uv - 0.5) * 2.0;
+    float estopVig = smoothstep(0.42, 1.26, length(edgeUv));
+    vec3 estopTint = col * mix(1.0, 0.64, estopVig) + estopRed * (0.38 * estopVig + 0.03);
+    col = mix(col, estopTint, u_estop);
+  }
 
-  // Ultra-fine dithering to prevent dark-mode gradient banding on 8-bit displays
-  col += (hash(gl_FragCoord.xy + fract(u_time)) - 0.5) / 255.0;
+  // Gentle architectural framing vignette
+  float frameVig = 1.0 - smoothstep(0.68, 1.48, length((uv - 0.5) * 2.0));
+  col *= 0.82 + 0.18 * frameVig;
+
+  // Static Interleaved Gradient Noise dithering (banding-free darks with zero pixel boil)
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  col = clamp(col + (ign - 0.5) / 255.0, 0.0, 1.0);
 
   gl_FragColor = vec4(col, 1.0);
 }
@@ -145,20 +176,22 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string): We
 }
 
 /**
- * Full-viewport reactive WebGL volumetric obsidian + Pyro ember shader stage.
- * Automatically pauses off-tab, respects prefers-reduced-motion, and degrades cleanly to CSS.
+ * Full-viewport reactive WebGL volumetric Liquid Glass caustic + FlameBackdrop stage.
+ * Enforces <= 70% CPU/GPU budget via capped buffer scale, adaptive half-VSync pacing
+ * (30 FPS calm / <=45 FPS active), frame-time governor backoff, off-tab pause,
+ * context-loss recovery, and single-frame reduced-motion rendering.
  */
 export function PyroWebGLStage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const robot = useRobot();
   const { dataMode } = useDataMode();
 
-  const targetsRef = useRef({ fire: 0.2, estop: 0 });
+  const targetsRef = useRef({ fire: 0.22, estop: 0 });
   const renderOnceRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const isFire = dataMode === "live" && Boolean(robot.telemetry.fireActive);
     const isEstop = dataMode === "live" && Boolean(robot.manualStop);
-    targetsRef.current.fire = isFire ? 1.0 : dataMode === "sample" ? 0.34 : 0.18;
+    targetsRef.current.fire = isFire ? 1.0 : dataMode === "sample" ? 0.30 : 0.18;
     targetsRef.current.estop = isEstop ? 1.0 : 0.0;
     renderOnceRef.current?.();
   }, [dataMode, robot.telemetry.fireActive, robot.manualStop]);
@@ -167,10 +200,24 @@ export function PyroWebGLStage() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const mql = window.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
+    let reducedMotion = mql?.matches ?? false;
+
     const gl =
-      (canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power" }) as WebGLRenderingContext | null) ||
-      (canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power" }) as WebGLRenderingContext | null);
+      (canvas.getContext("webgl2", {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: "low-power",
+      }) as WebGLRenderingContext | null) ||
+      (canvas.getContext("webgl", {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: "low-power",
+      }) as WebGLRenderingContext | null);
 
     if (!gl) return;
 
@@ -276,9 +323,9 @@ export function PyroWebGLStage() {
     let width = 1;
     let height = 1;
     const resize = () => {
-      // Capped low-overhead buffer keeps volumetric FBM silky-smooth well below 70% GPU budget
+      // Capped low-overhead backing buffer keeps GPU load well under the 70% ceiling
       const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-      const scale = 0.52 * dpr;
+      const scale = 0.48 * dpr;
       width = Math.max(1, Math.floor(window.innerWidth * scale));
       height = Math.max(1, Math.floor(window.innerHeight * scale));
       if (canvas.width !== width || canvas.height !== height) {
@@ -295,46 +342,78 @@ export function PyroWebGLStage() {
     const mouseCurrent = { x: 0.5, y: 0.62 };
     const currentState = { fire: targetsRef.current.fire, estop: targetsRef.current.estop };
 
+    const CALM_INTERVAL_MS = 33; // Clean 30 FPS half-VSync when calm
+    const ACTIVE_INTERVAL_MS = 22; // ~45 FPS max during active fire or pointer interaction
+    const GOVERNOR_BACKOFF_MS = 48; // Backoff ceiling when previous draw/tick exceeds 10ms
+    const GOVERNOR_THRESHOLD_MS = 10;
+    const GOVERNOR_HOLD_MS = 1200;
+    const POINTER_ACTIVE_WINDOW_MS = 650;
+    const VSYNC_JITTER_MS = 0.8;
+
+    let lastPointerMs = 0;
+
     const onPointerMove = (e: PointerEvent) => {
-      mouseTarget.x = e.clientX / Math.max(1, window.innerWidth);
-      mouseTarget.y = 1.0 - e.clientY / Math.max(1, window.innerHeight);
+      mouseTarget.x = Math.min(1, Math.max(0, e.clientX / Math.max(1, window.innerWidth)));
+      mouseTarget.y = Math.min(1, Math.max(0, 1.0 - e.clientY / Math.max(1, window.innerHeight)));
+      lastPointerMs = performance.now();
     };
 
     let rafId = 0;
     let hidden = document.hidden;
     let contextLost = false;
-    const startMs = performance.now();
-    let lastMs = startMs;
+    let lastMs = performance.now();
     let lastDrawMs = 0;
+    let lastFrameWorkMs = 0;
+    let governorUntilMs = 0;
+    let elapsedSec = 0;
 
     const renderFrame = (nowMs: number) => {
+      rafId = 0;
       if (hidden || contextLost || !glReady) return;
-      if (!reducedMotion && lastDrawMs > 0 && nowMs - lastDrawMs < 22) {
-        rafId = window.requestAnimationFrame(renderFrame);
-        return;
+
+      if (!reducedMotion) {
+        const pointerActive = lastPointerMs > 0 && nowMs - lastPointerMs < POINTER_ACTIVE_WINDOW_MS;
+        const fireActive = currentState.fire >= 0.5 || targetsRef.current.fire >= 0.5;
+        const baseIntervalMs = fireActive || pointerActive ? ACTIVE_INTERVAL_MS : CALM_INTERVAL_MS;
+        const governed = lastFrameWorkMs > GOVERNOR_THRESHOLD_MS || nowMs < governorUntilMs;
+        const minIntervalMs = governed ? GOVERNOR_BACKOFF_MS : baseIntervalMs;
+
+        if (lastDrawMs > 0 && nowMs - lastDrawMs < minIntervalMs - VSYNC_JITTER_MS) {
+          rafId = window.requestAnimationFrame(renderFrame);
+          return;
+        }
       }
-      lastDrawMs = nowMs;
-      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+
+      const workStartMs = performance.now();
+      const dt = Math.min(0.08, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
+      lastDrawMs = nowMs;
 
       if (reducedMotion) {
         currentState.fire = targetsRef.current.fire;
         currentState.estop = targetsRef.current.estop;
       } else {
-        const k = 1 - Math.exp(-3.5 * dt);
-        mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * k;
-        mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * k;
-        currentState.fire += (targetsRef.current.fire - currentState.fire) * k;
-        currentState.estop += (targetsRef.current.estop - currentState.estop) * k;
+        elapsedSec += dt;
+        const kMouse = 1 - Math.exp(-3.0 * dt);
+        const kState = 1 - Math.exp(-3.5 * dt);
+        mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * kMouse;
+        mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * kMouse;
+        currentState.fire += (targetsRef.current.fire - currentState.fire) * kState;
+        currentState.estop += (targetsRef.current.estop - currentState.estop) * kState;
       }
 
-      const elapsed = reducedMotion ? 2.4 : (nowMs - startMs) / 1000;
+      const shaderTime = reducedMotion ? 2.4 : elapsedSec;
       gl.uniform2f(uRes, width, height);
-      gl.uniform1f(uTime, elapsed);
+      gl.uniform1f(uTime, shaderTime);
       gl.uniform2f(uMouse, mouseCurrent.x, mouseCurrent.y);
       gl.uniform1f(uFire, currentState.fire);
       gl.uniform1f(uEstop, currentState.estop);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      lastFrameWorkMs = performance.now() - workStartMs;
+      if (lastFrameWorkMs > GOVERNOR_THRESHOLD_MS) {
+        governorUntilMs = nowMs + GOVERNOR_HOLD_MS;
+      }
 
       if (!reducedMotion) {
         rafId = window.requestAnimationFrame(renderFrame);
@@ -343,7 +422,9 @@ export function PyroWebGLStage() {
 
     const scheduleSingleFrame = () => {
       if (hidden || contextLost || !glReady) return;
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      lastMs = performance.now();
+      lastDrawMs = 0;
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
@@ -358,14 +439,12 @@ export function PyroWebGLStage() {
       hidden = document.hidden;
       if (!hidden && !contextLost && glReady) {
         lastMs = performance.now();
-        if (!reducedMotion) {
-          window.cancelAnimationFrame(rafId);
-          rafId = window.requestAnimationFrame(renderFrame);
-        } else {
-          scheduleSingleFrame();
-        }
-      } else {
+        lastDrawMs = 0;
+        if (rafId) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(renderFrame);
+      } else if (rafId) {
         window.cancelAnimationFrame(rafId);
+        rafId = 0;
       }
     };
 
@@ -373,8 +452,12 @@ export function PyroWebGLStage() {
       e.preventDefault();
       contextLost = true;
       glReady = false;
-      window.cancelAnimationFrame(rafId);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
     };
+
     const onContextRestored = () => {
       contextLost = false;
       if (!initGL()) return;
@@ -382,8 +465,27 @@ export function PyroWebGLStage() {
       if (!hidden) {
         lastMs = performance.now();
         lastDrawMs = 0;
-        window.cancelAnimationFrame(rafId);
+        lastFrameWorkMs = 0;
+        governorUntilMs = 0;
+        if (rafId) window.cancelAnimationFrame(rafId);
         rafId = window.requestAnimationFrame(renderFrame);
+      }
+    };
+
+    const onReducedMotionChange = (event: MediaQueryListEvent) => {
+      reducedMotion = event.matches;
+      renderOnceRef.current = reducedMotion ? scheduleSingleFrame : null;
+      if (reducedMotion) {
+        window.removeEventListener("pointermove", onPointerMove);
+        scheduleSingleFrame();
+      } else {
+        window.addEventListener("pointermove", onPointerMove, { passive: true });
+        if (!hidden && !contextLost && glReady) {
+          lastMs = performance.now();
+          lastDrawMs = 0;
+          if (rafId) window.cancelAnimationFrame(rafId);
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
       }
     };
 
@@ -395,17 +497,21 @@ export function PyroWebGLStage() {
     document.addEventListener("visibilitychange", onVisibility);
     canvas.addEventListener("webglcontextlost", onContextLost);
     canvas.addEventListener("webglcontextrestored", onContextRestored);
+    mql?.addEventListener?.("change", onReducedMotionChange);
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    if (!hidden) {
+      rafId = window.requestAnimationFrame(renderFrame);
+    }
 
     return () => {
       renderOnceRef.current = null;
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
+      mql?.removeEventListener?.("change", onReducedMotionChange);
       disposeGL();
     };
   }, []);

@@ -1,0 +1,53 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-obsidian: #02070A;
+  --color-graphite: #080c10;
+  --color-panel: #10151a;
+  --color-panel2: #171e26;
+  --color-line: #1f2a36;
+  --color-ink: #edf2f7;
+  --color-mute: #8e9bab;
+  --color-dim: #5c6a7a;
+  --color-accent: #fc734d;
+  --color-accent-soft: #fc734d24;
+  --color-electric: #0297de;
+  --color-measured: #0297de;
+  --color-ai: #b69cff;
+  --color-good: #43d08a;
+  --color-warn: #f2c14e;
+  --color-bad: #ff4d5e;
+}
+
+html, body, #root { height: 100%; }
+body {
+  font-feature-settings: "ss01", "cv11";
+  background-color: var(--color-obsidian);
+  background-image:
+    radial-gradient(900px 500px at 8% -10%, rgba(252, 115, 77, 0.08), transparent 60%),
+    radial-gradient(760px 460px at 95% 0%, rgba(2, 151, 222, 0.08), transparent 62%);
+}
+::selection { background: #fc734d55; }
+* { scrollbar-width: thin; scrollbar-color: #243140 transparent; }
+.num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
+.card {
+  background: color-mix(in srgb, var(--color-panel) 92%, #02070A);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+.btn { display: inline-flex; align-items: center; gap: .5rem; border-radius: 10px; padding: .45rem .8rem; font-size: .8125rem; border: 1px solid var(--color-line); background: var(--color-panel2); color: var(--color-ink); transition: border-color .15s, background .15s, box-shadow .15s; }
+.btn:hover { border-color: #324457; background: #1c2530; }
+.btn:disabled { opacity: .45; pointer-events: none; }
+.btn-accent { background: var(--color-accent); border-color: var(--color-accent); color: #160904; font-weight: 600; }
+.btn-accent:hover { background: #fd8664; border-color: #fd8664; }
+.btn-ghost { background: transparent; border-color: transparent; }
+.label { font-size: .6875rem; letter-spacing: .08em; text-transform: uppercase; color: var(--color-mute); }
+.input { background: var(--color-panel2); border: 1px solid var(--color-line); border-radius: 10px; padding: .45rem .7rem; font-size: .8125rem; color: var(--color-ink); outline: none; }
+.input:focus { border-color: #0297de99; box-shadow: 0 0 0 2px #0297de22; }
+
+@keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

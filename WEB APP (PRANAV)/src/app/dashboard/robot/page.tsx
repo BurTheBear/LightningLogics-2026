@@ -7,9 +7,9 @@ export const metadata: Metadata = { title: "Robot control" };
 
 export default function RobotPage() {
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col overflow-hidden">
       <PageHeader title="Robot control" />
-      <LenisPanel>
+      <LenisPanel contentClassName="pb-6">
         <RobotControl />
       </LenisPanel>
     </div>

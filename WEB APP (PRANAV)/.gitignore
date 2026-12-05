@@ -61,5 +61,12 @@ next-env.d.ts
 /public/robots.txt
 /public/sitemap.xml
 
+# Physics simulator (./sim-lab) is built into these by scripts/build-sim.mjs
+# (/simulator-built/ stays tracked in git as the committed fallback snapshot, like /hero-built/)
+/.sim-dist/
+/public/simulator/
+/sim-lab/**/node_modules/
+/sim-lab/**/dist/
+
 # Telegram alert key (scripts/telegram-setup.mjs)
 /.pyro-telegram.json

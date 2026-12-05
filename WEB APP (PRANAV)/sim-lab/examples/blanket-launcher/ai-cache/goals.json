@@ -1,0 +1,19 @@
+{
+  "match": "Land the blanket on the 3 m target, fully opened, without tipping — and keep it under 350 g of filament.",
+  "response": {
+    "summary": "Accuracy first, then a fully opened blanket and a chassis that stays down; printability is a hard limit.",
+    "objectives": [
+      { "metric": "targetError", "direction": "min", "weight": 4 },
+      { "metric": "coverage", "direction": "max", "weight": 3 },
+      { "metric": "maxTilt", "direction": "min", "weight": 2 },
+      { "metric": "minSafetyFactor", "direction": "max", "weight": 2 },
+      { "metric": "pSuccess", "direction": "max", "weight": 2 },
+      { "metric": "filamentGrams", "direction": "min", "weight": 1 }
+    ],
+    "constraints": [
+      { "metric": "tipped", "op": "<=", "value": 0, "note": "must never tip over" },
+      { "metric": "filamentGrams", "op": "<=", "value": 350, "note": "≤ 350 g of filament" }
+    ],
+    "allowConceptChange": true
+  }
+}

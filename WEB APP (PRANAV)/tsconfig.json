@@ -30,5 +30,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "hero-site", "hero-built", ".site-dist"]
+  "exclude": ["node_modules", "hero-site", "hero-built", ".site-dist", "sim-lab", "simulator-built", ".sim-dist"]
 }

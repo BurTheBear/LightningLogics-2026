@@ -1,0 +1,53 @@
+{
+  "match": "overview",
+  "response": {
+    "headline": "From a launcher that fell 2.2 m short to a one-plate fork carrier that clips onto the Freenove car",
+    "summary": "Five launcher iterations were simulated against the 3 m target. Only V4 (tip tray) landed on it, at 3.07 m, after V1 reached 0.81 m. Footage of V1 showed the twin was optimistic, and calibration traced that mainly to the bands storing less energy than assumed. The final design, Pyro Bot, drops the launcher for a printed red-and-black body with blanket fork prongs and a webcam mast that clips onto the FNK0041 car, printed as a single plate.",
+    "highlights": [
+      {
+        "title": "V4 hits the target",
+        "detail": "3068 mm against the 3 m target, blanket opened, no tip — the only launcher on target.",
+        "source": "simulated"
+      },
+      {
+        "title": "V1 measured short",
+        "detail": "Tracked footage put V1's payload at about 0.81 m; the uncalibrated twin predicted 1.01 m.",
+        "source": "measured"
+      },
+      {
+        "title": "Twin calibrated",
+        "detail": "CMA-ES recovered band stiffness at 0.78× of the design value from the V1 footage.",
+        "source": "simulated"
+      },
+      {
+        "title": "Final design prints in one run",
+        "detail": "9 parts on one 253.2 × 254.0 mm plate, no supports, about 279 g of PLA at 3 walls and 30% infill.",
+        "source": "design"
+      },
+      {
+        "title": "Tight fit to the car",
+        "detail": "Clips over the 145.6 mm board with 0.25 mm per side and bolts down with 4× M3.",
+        "source": "design"
+      }
+    ],
+    "risks": [
+      {
+        "title": "The final design has not been simulated",
+        "detail": "It delivers the blanket on forks instead of launching it, so none of the launcher range results apply to it yet."
+      },
+      {
+        "title": "0.25 mm clip clearance",
+        "detail": "PLA shrink and elephant's foot can make the clips too tight; print a test clip first."
+      },
+      {
+        "title": "Deck carries most of the mass",
+        "detail": "The top deck is about 153 g of the 279 g, high above the car — check tipping on slopes with the forks loaded."
+      }
+    ],
+    "nextSteps": [
+      "Print one arch leg as a fit test on the FNK0041 before the full plate.",
+      "Model the fork carrier in the Physics Lab (upload the parts) and check tipping with a 300 g blanket on the prongs.",
+      "Film a delivery run and bring it to Capture to calibrate the new twin."
+    ]
+  }
+}

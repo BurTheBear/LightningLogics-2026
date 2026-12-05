@@ -23,7 +23,7 @@ const callouts = [
   { name: "Arduino UNO Q", sub: "On-board AI", x: 47, y: 37, lx: 9, ly: 52, side: "left" },
   { name: "Logitech C925e", sub: "Elevated HD mast", x: 72, y: 44, lx: 86, ly: 38, side: "right" },
   { name: "Manual E-stop", sub: "4WD hard cutoff", x: 62, y: 50, lx: 86, ly: 52, side: "right" },
-  { name: "Ultrasonic", sub: "1.0 ft standoff", x: 71, y: 70, lx: 86, ly: 66, side: "right" },
+  { name: "Ultrasonic", sub: "0.25 ft stop", x: 71, y: 70, lx: 86, ly: 66, side: "right" },
   { name: "Freenove 4WD", sub: "Geared motors", x: 22, y: 64, lx: 9, ly: 68, side: "left" },
 ] as const;
 

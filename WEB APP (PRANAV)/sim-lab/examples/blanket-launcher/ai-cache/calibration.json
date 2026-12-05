@@ -1,0 +1,16 @@
+{
+  "match": "rt-v1",
+  "response": {
+    "headline": "Your bands are about 22% weaker than their rating — that alone explains the short throw.",
+    "findings": [
+      { "key": "bandK", "nominal": 35, "fitted": 27.3, "interpretation": "Well constrained by the footage: band stiffness sets how fast the arm accelerates, and the tracked arm angle pins it down. Typical of bands that are old, sun-aged, or stretched less than assumed at full cock." },
+      { "key": "latchFriction", "nominal": 0.25, "fitted": 0.28, "interpretation": "Poorly constrained. Pin friction changes the trajectory very little once the latch has let go, so this test cannot tell a sticky pin from a clean one. Treat the fitted value as 'not identified'." },
+      { "key": "pivotDamping", "nominal": 0.002, "fitted": 0.003, "interpretation": "Also weakly identified: viscous pivot friction costs only a few percent of the energy in a 0.3 s swing. Do not read much into the exact number." }
+    ],
+    "nextSteps": [
+      "Re-predict the other band-driven designs (V3, V4) with 0.78 × band stiffness before building them.",
+      "Measure one band on a luggage scale at full stretch to confirm the stiffness directly.",
+      "To identify latch friction, film a slow-release test with the arm held by the latch at partial cock — friction then dominates."
+    ]
+  }
+}

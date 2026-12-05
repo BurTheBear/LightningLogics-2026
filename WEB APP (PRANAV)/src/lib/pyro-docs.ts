@@ -5,9 +5,9 @@
 // it can know far more than fits in the small model's memory at once.
 //
 // Team decision (Nov 29 / AEGIS-DRAG update): Pyro uses a 100% passive floor-dragging
-// fire blanket (AEGIS-DRAG) with zero arm motors. Above 50% fire confidence, Pyro drives
-// up to a 1.0 ft (30.5 cm) standoff or drags the passive fire blanket across the flames on
-// operator command; the hardware and app E-stops always halt all 4WD motors immediately.
+// fire blanket (AEGIS-DRAG) with zero arm motors. Above 20% fire confidence, Pyro drives
+// up to an exact 0.25 ft (7.62 cm) camera-to-fire stop where its front yellow fire blanket
+// covers the fire directly; the hardware and app E-stops always halt all 4WD motors immediately.
 // Update these cards when the project changes. No imports: Node tests load it.
 
 export type PyroDoc = { id: string; title: string; keywords: string[]; text: string };
@@ -34,8 +34,8 @@ export const PYRO_DOCS: PyroDoc[] = [
   {
     id: "how",
     title: "How it handles a fire",
-    keywords: ["how", "work", "works", "fire", "sees", "detect", "happens", "steps", "automatic", "auto", "confidence", "50", "drag", "aegis", "own", "asking", "confirm", "como", "funciona", "fuego", "detecta", "automatico", "solo", "confirmar"],
-    text: "When Pyro's Logitech C925e camera sees flames, the AI on its Arduino UNO Q checks them locally in about 18 milliseconds, with no cloud. If it is more than 50% sure it's a fire, Pyro drives up to the fire (without waiting for a person) and stops at a 1.0 ft (30.5 cm) standoff or drags its 100% passive AEGIS-DRAG floor-dragging fire blanket smoothly across the flames on operator command — with zero arm motors. At the same time the crew gets a live alert in the app. The red E-stop button on the robot, or the E-stop in the app, halts all 4WD motors instantly at any time. Every fire is logged.",
+    keywords: ["how", "work", "works", "fire", "sees", "detect", "happens", "steps", "automatic", "auto", "confidence", "20", "standoff", "threshold", "drag", "aegis", "own", "asking", "confirm", "como", "funciona", "fuego", "detecta", "automatico", "solo", "confirmar"],
+    text: "When Pyro's Logitech C925e camera sees flames, the AI on its Arduino UNO Q checks them locally in about 18 milliseconds, with no cloud. If it is more than 20% sure it's a fire, Pyro drives up to the fire (without waiting for a person) and stops at an exact 0.25 ft (7.62 cm) camera-to-fire distance so its front yellow fire blanket covers the fire directly (AEGIS-DRAG 100% passive fire blanket with zero arm motors). At the same time the crew gets a live alert in the app. The red E-stop button on the robot, or the E-stop in the app, halts all 4WD motors instantly at any time. Every fire is logged.",
   },
   {
     id: "blanket",

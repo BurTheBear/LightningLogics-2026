@@ -13,7 +13,7 @@ const PyroScene = dynamic(() => import("./pyro-scene"), { ssr: false });
 const steps = [
   { at: 0, title: "Patrols the aisles", body: "Pyro drives the kitchen floor between stations, Logitech C925e camera on." },
   { at: 0.22, title: "Spots a pan fire", body: "AI vision flags flame at the grill and sends an alert to that station." },
-  { at: 0.4, title: "Locks on at 50%+", body: "Over 50% sure it's a fire, Pyro drives straight to a 1.0 ft (30.5 cm) standoff without waiting. Anyone can hit E-STOP." },
+  { at: 0.4, title: "Locks on at 20%+", body: "Over 20% sure it's a fire, Pyro drives straight to an exact 0.25 ft (7.62 cm) camera-to-fire stop so its front yellow fire blanket covers the fire directly. Anyone can hit E-STOP." },
   { at: 0.56, title: "Drags the AEGIS-DRAG blanket", body: "Zero arm motors: Pyro drags its 100% passive floor-dragging fiberglass blanket smoothly across the flames, cutting off oxygen." },
   { at: 0.8, title: "Clears and reports", body: "The fire is out. Pyro logs what happened and returns to patrol." },
 ];
@@ -103,9 +103,9 @@ export function StoryStage() {
             <span className="size-2 rounded-full bg-alert" /> Grill · fire detected · 97%
           </p>
           <p className="mt-1.5 text-[14px] font-medium text-ink">
-            {engaging ? "Dragging passive AEGIS-DRAG blanket" : "Auto-approaching 1.0 ft standoff"}
+            {engaging ? "Front yellow blanket covering fire" : "Auto-approaching 0.25 ft stop"}
           </p>
-          <p className="mt-1 text-[12px] text-ink-2">Zero arm motors · &ge;50% auto-response</p>
+          <p className="mt-1 text-[12px] text-ink-2">Zero arm motors · &ge;20% auto-response</p>
           <div className="mt-3 flex items-center justify-between gap-2 text-[12px] font-medium">
             <span className="rounded-lg border border-line px-2.5 py-1 text-ink-2">E-STOP ready</span>
             <span className={cn("rounded-lg px-2.5 py-1 text-white transition-colors", engaging ? "bg-ok" : "bg-ink")}>

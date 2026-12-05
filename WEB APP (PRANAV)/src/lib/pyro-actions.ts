@@ -72,7 +72,7 @@ export function answerActions(lang: L, question: string, answer: string): Answer
     add({ id: "map", kind: "link", label: t.map, href: "/dashboard/overview" });
   if (/sensitiv|setting|alert level|zone|sensibilidad|ajuste/i.test(both))
     add({ id: "settings", kind: "link", label: t.settings, href: "/dashboard/settings" });
-  if (/how (does|do) (it|pyro|pyrobot)|sees a fire|what happens|demo|blanket|aegis|drag|50|c[oó]mo funciona|qu[eé] hace|manta/i.test(question))
+  if (/how (does|do) (it|pyro|pyrobot)|sees a fire|what happens|demo|blanket|aegis|drag|20|standoff|c[oó]mo funciona|qu[eé] hace|manta/i.test(question))
     add({ id: "demo", kind: "fire-demo", label: t.demo });
   if (/shift|close|closing|handoff|next crew|turno|cierre/i.test(both)) add({ id: "handoff", kind: "handoff", label: t.handoff });
   if (/owner|week|report|insurance|cost|money|dueño|semana|reporte|seguro|dinero/i.test(question)) add({ id: "report", kind: "report", label: t.report });

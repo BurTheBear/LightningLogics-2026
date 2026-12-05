@@ -14,6 +14,9 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
+  DEFAULT_FIRE_THRESHOLD_PCT,
+  DEFAULT_TARGET_STANDOFF_CM,
+  extractUltrasonicCm,
   fetchUnoQSnapshot,
   getSavedUnoQUrl,
   postUnoQCommand,
@@ -29,9 +32,18 @@ export type Telemetry = {
   fireActive: boolean;
   confidence: number | null;
   batteryPct: number | null;
+  batteryVoltageV: number | null;
   ledBarOn: boolean | null;
   motorLeftPct: number | null;
   motorRightPct: number | null;
+  navAction: string | null;
+  directionText: string | null;
+  bearingDeg: number | null;
+  ultrasonicCm: number | null;
+  targetStandoffCm: number | null;
+  confThresholdPct: number | null;
+  motorsArmed: boolean | null;
+  fps: number | null;
 };
 
 export type RobotAlert = { id: string; level: "fire" | "deploy" | "clear" | "estop" | "info"; message: string; timestamp: string };
@@ -78,9 +90,18 @@ const offlineTelemetry: Telemetry = {
   fireActive: false,
   confidence: null,
   batteryPct: null,
+  batteryVoltageV: null,
   ledBarOn: null,
   motorLeftPct: null,
   motorRightPct: null,
+  navAction: null,
+  directionText: null,
+  bearingDeg: null,
+  ultrasonicCm: null,
+  targetStandoffCm: DEFAULT_TARGET_STANDOFF_CM,
+  confThresholdPct: DEFAULT_FIRE_THRESHOLD_PCT,
+  motorsArmed: null,
+  fps: null,
 };
 
 const initial: RobotState = {
@@ -158,11 +179,27 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
   }, [patch]);
 
   // Direct real-time Arduino UNO Q polling whenever no Pyro Connect WebSocket is open (ZERO simulated data)
+  // Adaptive cadence: 250 ms when online (instant fire/person/obstacle boxes), 1500 ms when offline, paused when hidden.
   useEffect(() => {
     let active = true;
     let inFlight = false;
+    let timerId: number | null = null;
+
+    const schedule = (delayMs: number) => {
+      if (!active || (typeof document !== "undefined" && document.hidden)) return;
+      if (timerId != null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        void pollUnoQ();
+      }, delayMs);
+    };
+
     const pollUnoQ = async () => {
-      if (!active || inFlight || ws.current || (typeof document !== "undefined" && document.hidden)) return;
+      if (!active || inFlight || (typeof document !== "undefined" && document.hidden)) return;
+      if (ws.current) {
+        schedule(1500);
+        return;
+      }
       inFlight = true;
       let snap = null;
       try {
@@ -170,7 +207,11 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
       } finally {
         inFlight = false;
       }
-      if (!active || ws.current) return;
+      if (!active) return;
+      if (ws.current) {
+        schedule(1500);
+        return;
+      }
       if (snap) {
         unoqOnline.current = true;
         const nav = snap.navigation;
@@ -198,9 +239,28 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             fireActive: nav.is_dangerous_fire,
             confidence: Math.round((nav.confidence || 0) * 100),
             batteryPct: snap.battery?.measured && snap.battery.percent != null ? snap.battery.percent : null,
+            batteryVoltageV:
+              typeof snap.battery?.voltage_v === "number" && Number.isFinite(snap.battery.voltage_v)
+                ? snap.battery.voltage_v
+                : null,
             ledBarOn: typeof explicitLedBar === "boolean" ? explicitLedBar : null,
             motorLeftPct: typeof nav.motor_left_pct === "number" ? nav.motor_left_pct : null,
             motorRightPct: typeof nav.motor_right_pct === "number" ? nav.motor_right_pct : null,
+            navAction: typeof nav.action === "string" && nav.action ? nav.action : null,
+            directionText: typeof nav.direction_text === "string" && nav.direction_text ? nav.direction_text : null,
+            bearingDeg:
+              typeof nav.bearing_deg === "number" && Number.isFinite(nav.bearing_deg) ? nav.bearing_deg : null,
+            ultrasonicCm: extractUltrasonicCm(snap),
+            targetStandoffCm:
+              typeof nav.target_standoff_cm === "number" && Number.isFinite(nav.target_standoff_cm)
+                ? nav.target_standoff_cm
+                : DEFAULT_TARGET_STANDOFF_CM,
+            confThresholdPct:
+              typeof snap.config?.conf_threshold === "number" && Number.isFinite(snap.config.conf_threshold)
+                ? Math.round(snap.config.conf_threshold * 100)
+                : DEFAULT_FIRE_THRESHOLD_PCT,
+            motorsArmed: typeof snap.config?.motors_armed === "boolean" ? snap.config.motors_armed : null,
+            fps: typeof snap.fps === "number" && Number.isFinite(snap.fps) ? snap.fps : null,
           },
           fireDetections: Array.isArray(snap.fire_detections) ? snap.fire_detections : [],
           obstacleDetections: Array.isArray(snap.obstacle_detections) ? snap.obstacle_detections : [],
@@ -212,6 +272,7 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
               ? { src: s.camera.src === streamUrl ? s.camera.src : streamUrl, fps: snap.fps, at: Date.now() }
               : { src: null, fps: 0, at: null },
         }));
+        schedule(250);
       } else {
         unoqOnline.current = false;
         setState((s) => {
@@ -248,17 +309,30 @@ export function RobotProvider({ children }: { children: React.ReactNode }) {
             camera: { src: null, fps: null, at: null },
           };
         });
+        schedule(1500);
       }
     };
+
     const onVisibility = () => {
-      if (!document.hidden) void pollUnoQ();
+      if (document.hidden) {
+        if (timerId != null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
+      } else {
+        if (timerId != null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
+        void pollUnoQ();
+      }
     };
+
     void pollUnoQ();
-    const id = window.setInterval(() => void pollUnoQ(), 1200);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
-      window.clearInterval(id);
+      if (timerId != null) window.clearTimeout(timerId);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [patch]);
@@ -571,10 +645,38 @@ export function useRobot() {
 }
 
 function pick(
-  t: Partial<Telemetry> & { motor_left_pct?: number | null; motor_right_pct?: number | null },
+  t: Partial<Telemetry> & {
+    motor_left_pct?: number | null;
+    motor_right_pct?: number | null;
+    nav_action?: string | null;
+    direction_text?: string | null;
+    bearing_deg?: number | null;
+    ultrasonic_cm?: number | null;
+    target_standoff_cm?: number | null;
+    conf_threshold?: number | null;
+    motors_armed?: boolean | null;
+    battery_voltage_v?: number | null;
+  },
 ): Partial<Telemetry> {
   const out: Partial<Telemetry> = {};
-  for (const k of ["status", "fireActive", "confidence", "batteryPct", "ledBarOn", "motorLeftPct", "motorRightPct"] as const) {
+  for (const k of [
+    "status",
+    "fireActive",
+    "confidence",
+    "batteryPct",
+    "batteryVoltageV",
+    "ledBarOn",
+    "motorLeftPct",
+    "motorRightPct",
+    "navAction",
+    "directionText",
+    "bearingDeg",
+    "ultrasonicCm",
+    "targetStandoffCm",
+    "confThresholdPct",
+    "motorsArmed",
+    "fps",
+  ] as const) {
     if (t[k] !== undefined) (out as Record<string, unknown>)[k] = t[k];
   }
   if (out.motorLeftPct === undefined && typeof t.motor_left_pct === "number") {
@@ -582,6 +684,30 @@ function pick(
   }
   if (out.motorRightPct === undefined && typeof t.motor_right_pct === "number") {
     out.motorRightPct = t.motor_right_pct;
+  }
+  if (out.navAction === undefined && typeof t.nav_action === "string") {
+    out.navAction = t.nav_action;
+  }
+  if (out.directionText === undefined && typeof t.direction_text === "string") {
+    out.directionText = t.direction_text;
+  }
+  if (out.bearingDeg === undefined && typeof t.bearing_deg === "number") {
+    out.bearingDeg = t.bearing_deg;
+  }
+  if (out.ultrasonicCm === undefined && typeof t.ultrasonic_cm === "number") {
+    out.ultrasonicCm = t.ultrasonic_cm;
+  }
+  if (out.targetStandoffCm === undefined && typeof t.target_standoff_cm === "number") {
+    out.targetStandoffCm = t.target_standoff_cm;
+  }
+  if (out.confThresholdPct === undefined && typeof t.conf_threshold === "number") {
+    out.confThresholdPct = Math.round(t.conf_threshold * 100);
+  }
+  if (out.motorsArmed === undefined && typeof t.motors_armed === "boolean") {
+    out.motorsArmed = t.motors_armed;
+  }
+  if (out.batteryVoltageV === undefined && typeof t.battery_voltage_v === "number") {
+    out.batteryVoltageV = t.battery_voltage_v;
   }
   return out;
 }
@@ -647,9 +773,18 @@ export function statusLabel(s: string, manualStop: boolean) {
   if (manualStop) return "E-stop on";
   const map: Record<string, string> = {
     patrolling: "Patrolling",
+    patrol_clear: "Patrol clear",
     idle: "Holding still",
     all_clear: "All clear",
     fire_detected: "Fire detected",
+    turn_left: "Turn left",
+    turn_right: "Turn right",
+    move_forward: "Move forward",
+    back_up_slightly: "Back up to 0.25 ft",
+    fire_standoff_hold: "Stopped 0.25 ft",
+    confirming_fire: "Confirming fire · 0.25 ft",
+    drag_blanket_ready: "Stopped 0.25 ft · Blanket ready",
+    ignore_safe_flame: "Safe flame ignored",
     deploying: "Positioning blanket",
     deployed: "Blanket positioned",
     smothered: "Fire out",

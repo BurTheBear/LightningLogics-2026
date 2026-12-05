@@ -14,11 +14,11 @@ import { cn } from "@/lib/utils";
  */
 const parts = [
   { id: "blanket", name: 'AEGIS-DRAG 14×14" blanket', spec: "Passive floor-dragging sled · 0 arm motors", body: "100% passive rear-mounted woven fiberglass blanket dragged smoothly across small flames to cut off oxygen. Zero water, zero arm servos.", x: 27, y: 18, s: 2.2 },
-  { id: "powerbank", name: '2"×3" USB-C power bank bay', spec: "Top-deck power · zero servo draw", body: "Powers the Arduino UNO Q and Logitech C925e webcam cleanly so PyroBot responds immediately at 50%+ fire confidence.", x: 55, y: 16, s: 2.0 },
+  { id: "powerbank", name: '2"×3" USB-C power bank bay', spec: "Top-deck power · zero servo draw", body: "Powers the Arduino UNO Q and Logitech C925e webcam cleanly so PyroBot responds immediately at 20%+ fire confidence.", x: 55, y: 16, s: 2.0 },
   { id: "board", name: "Qualcomm Arduino UNO Q", spec: "Local on-board AI", body: "Runs Pyro's vision on the robot itself, so there's no cloud delay. The blue LED grid shows its status.", x: 47, y: 37, s: 2.6 },
   { id: "camera", name: "Logitech C925e webcam", spec: "Elevated local HD mast", body: "Watches the kitchen line ahead and streams straight to the UNO Q board, not over the internet.", x: 72, y: 44, s: 2.8 },
   { id: "estop", name: "Manual stop button", spec: "Instant 4WD hard cutoff", body: "Built right onto the deck. One press halts all four 4WD drive motors immediately.", x: 62, y: 50, s: 3.0 },
-  { id: "sonar", name: "Ultrasonic sensor", spec: "1.0 ft (30.5 cm) standoff", body: "Two \"eyes\" measure distance so PyroBot stops cleanly at a 1.0 ft standoff before dragging the passive blanket.", x: 71, y: 70, s: 2.6 },
+  { id: "sonar", name: "Ultrasonic sensor", spec: "0.25 ft (7.62 cm) stop", body: "Two \"eyes\" measure distance so PyroBot stops at an exact 0.25 ft camera-to-fire distance where the front yellow fire blanket covers the fire directly.", x: 71, y: 70, s: 2.6 },
   { id: "drive", name: "Freenove 4WD drive base", spec: "Four geared TT motors", body: "Rubber wheels on a two-level acrylic chassis, nimble enough to navigate between kitchen stations.", x: 50, y: 83, s: 2.0 },
 ];
 
@@ -153,7 +153,7 @@ export function RobotBreakdown() {
             <Card show={active === parts.length + 1}>
               <h3 className="text-[clamp(1.4rem,2.4vw,2rem)] font-semibold leading-[1] tracking-[-0.045em]">Seven parts. Zero arm motors.</h3>
               <p className="mt-3 max-w-[34ch] text-[15px] leading-[1.55] text-white/70">
-                Everything it needs to spot a pan fire at 50%+ confidence, respond immediately without waiting, and smother flames with its passive AEGIS-DRAG blanket — on a base small enough for a busy line.
+                Everything it needs to spot a pan fire at 20%+ confidence, stop at 0.25 ft (7.62 cm) camera-to-fire so the front yellow fire blanket covers the fire directly — on a base small enough for a busy line.
               </p>
             </Card>
           </div>
