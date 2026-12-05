@@ -26,12 +26,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-cool obsidian-stage flex h-svh flex-col gap-2.5 bg-app p-2.5 sm:p-3">
-      <div className="obsidian-bar flex flex-col gap-2 rounded-2xl px-4 py-2 text-[13px] text-ink sm:ml-[54px] sm:flex-row sm:items-center sm:justify-between sm:pl-5">
+      <div className="obsidian-bar flex flex-col gap-2 rounded-full px-4 py-2 text-[13px] text-ink sm:ml-[54px] sm:flex-row sm:items-center sm:justify-between sm:pl-5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <div
             role="group"
             aria-label="Active profile"
-            className="inline-flex items-center rounded-full border border-white/[0.08] bg-app/75 p-0.5 text-[11.5px] font-medium"
+            className="inline-flex items-center rounded-full border border-white/[0.12] bg-app/75 p-0.5 text-[11.5px] font-medium"
           >
             {users.map((u) => {
               const active = u.id === user.id;
@@ -43,7 +43,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                   aria-pressed={active}
                   className={cn(
                     "rounded-full px-2.5 py-0.5 transition-[color,background-color] duration-150",
-                    active ? "bg-fill-strong font-semibold text-ink" : "text-ink-2 hover:text-ink",
+                    active ? "bg-ink font-semibold text-on-ink" : "text-ink-2 hover:text-ink",
                   )}
                 >
                   {u.role === "Guest" ? "Guest" : `${u.firstName} (${u.role})`}
@@ -51,14 +51,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               );
             })}
           </div>
-          <span className="hidden h-3.5 w-px bg-white/[0.08] sm:inline-block" aria-hidden />
+          <span className="hidden h-3.5 w-px bg-white/[0.12] sm:inline-block" aria-hidden />
           <RobotModePill />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
             aria-label="Dashboard data source"
-            className="inline-flex rounded-full border border-white/[0.12] bg-app/80 p-0.5 text-[11.5px] font-semibold tracking-[0.01em]"
+            className="inline-flex rounded-full border border-white/[0.14] bg-app/80 p-0.5 text-[11.5px] font-semibold tracking-[0.01em]"
           >
             <button
               type="button"
@@ -67,7 +67,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               className={cn(
                 "rounded-full px-3 py-1 transition-[color,background-color,box-shadow] duration-200",
                 dataMode === "live"
-                  ? "bg-brand text-on-brand shadow-[0_2px_10px_-2px_rgba(2,151,222,0.5)]"
+                  ? "bg-brand text-on-brand shadow-[0_4px_14px_-4px_rgba(2,151,222,0.55)]"
                   : "text-ink-2 hover:text-ink",
               )}
             >
@@ -80,7 +80,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               className={cn(
                 "rounded-full px-3 py-1 transition-[color,background-color,box-shadow] duration-200",
                 dataMode === "sample"
-                  ? "bg-brand text-on-brand shadow-[0_2px_10px_-2px_rgba(2,151,222,0.5)]"
+                  ? "bg-ember text-on-ink shadow-[0_4px_14px_-4px_rgba(252,115,77,0.55)]"
                   : "text-ink-2 hover:text-ink",
               )}
             >
@@ -90,7 +90,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           <GlobalEstop />
           <Link
             href="/"
-            className="press obsidian-pill rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-ink-2 hover:text-ink"
+            className="press obsidian-pill rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-ink hover:text-white"
           >
             Exit
           </Link>
@@ -137,23 +137,23 @@ function RailLink({ href, label, active, children }: { href: string; label: stri
       aria-label={label}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "press group relative grid size-9 place-items-center rounded-xl text-ink-2 hover:bg-white/[0.05] hover:text-ink",
+        "press group relative grid size-9 place-items-center rounded-full text-ink-2 hover:bg-white/[0.08] hover:text-ink",
         active && "obsidian-rail-active bg-brand text-on-brand hover:bg-brand hover:text-on-brand",
       )}
     >
       {children}
-      <span className="obsidian-popover pointer-events-none absolute left-full z-50 ml-2.5 origin-left scale-95 whitespace-nowrap rounded-lg px-2.5 py-1 text-[12px] font-medium tracking-[0.005em] text-ink opacity-0 transition-[opacity,transform] delay-0 duration-150 ease-[var(--ease-out-quint)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-200">
+      <span className="obsidian-popover pointer-events-none absolute left-full z-50 ml-2.5 origin-left scale-95 whitespace-nowrap rounded-full px-3 py-1 text-[12px] font-medium tracking-[0.005em] text-ink opacity-0 transition-[opacity,transform] delay-0 duration-150 ease-[var(--ease-out-quint)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-200">
         {label}
       </span>
     </Link>
   );
 }
 
-/** Standard header for dashboard pages other than the assistant. */
+/** Standard header for dashboard pages other than the assistant (iOS Apple TV bold title style). */
 export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-white/[0.07] bg-surface/35 px-6">
-      <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-ink">{title}</h1>
+    <div className="flex h-[64px] shrink-0 items-center justify-between gap-4 border-b border-white/[0.10] bg-surface/60 px-6 backdrop-blur-xl">
+      <h1 className="text-[20px] font-bold tracking-[-0.025em] text-ink">{title}</h1>
       <div className="flex items-center gap-2">{children}</div>
     </div>
   );

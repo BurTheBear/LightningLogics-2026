@@ -530,22 +530,59 @@ final class PyroStore {
             }
         }
 
+        let streamURL = baseURL.appendingPathComponent("api/stream.mjpg")
         unoQCamTask = Task { [weak self] in
+            // Persistent zero-RTT MJPEG stream reader (full 30 FPS with near-zero delay, auto-fallback to fast snapshot)
             while !Task.isCancelled {
                 guard self?.roverOnline == true else {
-                    try? await Task.sleep(for: .milliseconds(400))
+                    try? await Task.sleep(for: .milliseconds(300))
                     continue
                 }
-                var req = URLRequest(url: snapURL)
+                var req = URLRequest(url: streamURL)
                 req.cachePolicy = .reloadIgnoringLocalCacheData
-                req.timeoutInterval = 2.0
-                if let (data, resp) = try? await URLSession.shared.data(for: req),
-                   (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty {
-                    await MainActor.run { [weak self] in
-                        self?.cameraFrame = data
+                req.timeoutInterval = 15.0
+                do {
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+                    guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                    var buffer = Data()
+                    buffer.reserveCapacity(65536)
+                    let soi = Data([0xFF, 0xD8])
+                    let eoi = Data([0xFF, 0xD9])
+                    for try await byte in bytes {
+                        if Task.isCancelled { break }
+                        buffer.append(byte)
+                        if buffer.count >= 4,
+                           buffer[buffer.count - 2] == 0xFF,
+                           buffer[buffer.count - 1] == 0xD9 {
+                            if let startRange = buffer.range(of: soi),
+                               let endRange = buffer.range(of: eoi, options: .backwards, in: startRange.lowerBound..<buffer.endIndex) {
+                                let frame = Data(buffer[startRange.lowerBound..<endRange.upperBound])
+                                buffer.removeAll(keepingCapacity: true)
+                                if frame.count > 1000 {
+                                    await MainActor.run { [weak self] in
+                                        self?.cameraFrame = frame
+                                    }
+                                }
+                            } else if buffer.count > 262_144 {
+                                buffer.removeAll(keepingCapacity: true)
+                            }
+                        } else if buffer.count > 262_144 {
+                            buffer.removeAll(keepingCapacity: true)
+                        }
                     }
+                } catch {
+                    // Instant fast-snapshot fallback if stream drops
+                    var sReq = URLRequest(url: snapURL)
+                    sReq.cachePolicy = .reloadIgnoringLocalCacheData
+                    sReq.timeoutInterval = 1.8
+                    if let (data, resp) = try? await URLSession.shared.data(for: sReq),
+                       (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty {
+                        await MainActor.run { [weak self] in
+                            self?.cameraFrame = data
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(45))
                 }
-                try? await Task.sleep(for: .milliseconds(90))
             }
         }
     }

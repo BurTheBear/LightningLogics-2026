@@ -125,7 +125,7 @@ export function RobotControl() {
         ) : (
           <button
             onClick={() => run("Pyro is stopped", robot.estop)}
-            className="press flex h-24 w-full items-center justify-center gap-3 rounded-2xl bg-estop text-[22px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_10px_30px_-10px_rgba(220,38,38,0.7),inset_0_-4px_0_rgba(0,0,0,0.2)] hover:brightness-110"
+            className="press flex h-24 w-full items-center justify-center gap-3 rounded-full bg-estop text-[22px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_12px_32px_-10px_rgba(229,72,77,0.75),inset_0_1px_0_rgba(255,255,255,0.22)] hover:brightness-110"
           >
             <OctagonX className="size-8" strokeWidth={2.2} /> Stop Pyro
           </button>
@@ -232,10 +232,10 @@ export function RobotControl() {
             <Link
               href="/dashboard/uno-q"
               className={cn(
-                "press flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-4 text-[14px] font-medium",
+                "press flex h-11 w-full items-center justify-center gap-1.5 px-4 text-[14px]",
                 isSample
-                  ? "border border-line bg-surface text-ink hover:bg-ink/[0.05]"
-                  : "bg-brand text-on-brand hover:brightness-105",
+                  ? "obsidian-pill rounded-full font-medium text-ink"
+                  : "ios-cta-primary",
               )}
             >
               Open UNO Q AI Studio
@@ -284,7 +284,14 @@ function CameraPanel({ isSample, onSwitchLive }: { isSample: boolean; onSwitchLi
           <img src="/images/demo-detect.jpg" alt="Sample preview of PyroBot camera" className="absolute inset-0 size-full object-cover opacity-80" />
         ) : showFeed ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={robot.camera.src!} alt="Live view from PyroBot's Arduino UNO Q camera" className="absolute inset-0 size-full object-cover" />
+          <img
+            src={robot.camera.src!}
+            alt="Live view from PyroBot's Arduino UNO Q camera"
+            decoding="async"
+            loading="eager"
+            fetchPriority="high"
+            className="absolute inset-0 size-full object-cover"
+          />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2.5 px-6 text-center text-white/80">
             <VideoOff className="size-8 text-white/50" />

@@ -285,174 +285,218 @@ html {
 }
 
 /* ==========================================================================
-   PyroBot theme (one theme, no light mode) — same palette as the iOS app.
-   60% midnight #02070A · 30% electric blue #0297DE (brand) · 10% cantaloupe #FC734D (ember)
-   Red (#E5484D) is only for stop / E-stop. Blue buttons use dark text (white on
-   #0297DE is only 3.4:1).
+   PyroBot iOS Theme — Apple TV + Liquid Glass (exact parity with Theme.swift)
+   Midnight black #02070A · Apple TV panel #14181C · Raised #1F252B
+   Pyro Blue #0297DE · Cantaloupe #FC734D · Flame #E8452C · Amber #FFB45E
+   Stop Red #E5484D (E-STOP only) · OK Green #3DBE8B (all clear only)
    ========================================================================== */
 :root,
 .app-cool {
   color-scheme: dark;
   --app: #02070a;
   --paper: #02070a;
-  --surface: #0a1218;
-  --fill: #111c24;
-  --fill-strong: #1a2833;
-  --ink: #eef3f6;
-  --ink-2: #9aa8b2;
-  --ink-3: #7d8a93; /* 4.5:1+ on surface */
-  --line: #16222b;
-  --line-strong: #24323d;
-  --banner: #0a1218;
-  --banner-line: #16222b;
+  --surface: #14181c;
+  --fill: #1a2026;
+  --fill-strong: #1f252b;
+  --ink: #f5f5f7;
+  --ink-2: #a1a8ae;
+  --ink-3: #6e777e;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --banner: #14181c;
+  --banner-line: rgba(255, 255, 255, 0.10);
   --on-ink: #02070a;
   --brand: #0297de;
   --on-brand: #02070a;
   --ember: #fc734d;
-  --ember-soft: rgba(252, 115, 77, 0.14);
+  --ember-mid: #e8452c;
+  --ember-deep: #6e1408;
+  --ember-amber: #ffb45e;
+  --ember-soft: rgba(252, 115, 77, 0.16);
   --ok: #3dbe8b;
-  --ok-soft: rgba(61, 190, 139, 0.12);
-  --alert: #f87171;
-  --alert-soft: rgba(248, 113, 113, 0.13);
-  --warn: #fcd34d;
-  --warn-soft: rgba(252, 211, 77, 0.12);
+  --ok-soft: rgba(61, 190, 139, 0.14);
+  --alert: #e5484d;
+  --alert-soft: rgba(229, 72, 77, 0.15);
+  --warn: #ffb45e;
+  --warn-soft: rgba(255, 180, 94, 0.14);
   --estop: #e5484d;
+  --radius: 0.875rem; /* 14px = iOS Radius.control */
 
   --background: #02070a;
   --foreground: var(--ink);
   --card: var(--surface);
   --card-foreground: var(--ink);
-  --popover: var(--surface);
+  --popover: #14181c;
   --popover-foreground: var(--ink);
-  --primary: var(--brand);
-  --primary-foreground: var(--on-brand);
-  --secondary: var(--fill);
+  --primary: var(--ink); /* Apple TV white capsule CTA */
+  --primary-foreground: #02070a;
+  --secondary: var(--fill-strong);
   --secondary-foreground: var(--ink);
   --muted: var(--fill);
   --muted-foreground: var(--ink-2);
-  --accent: var(--fill);
+  --accent: var(--fill-strong);
   --accent-foreground: var(--ink);
   --border: var(--line);
   --input: var(--line);
   --ring: #0297de;
   --chart-1: #0297de;
   --chart-2: #fc734d;
-  --chart-3: #9aa8b2;
+  --chart-3: #a1a8ae;
   --chart-4: #3dbe8b;
-  --chart-5: #7d8a93;
+  --chart-5: #ffb45e;
   --sidebar: var(--surface);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--brand);
   --sidebar-primary-foreground: var(--on-brand);
-  --sidebar-accent: var(--fill);
+  --sidebar-accent: var(--fill-strong);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
 }
 ::selection {
-  background: rgba(2, 151, 222, 0.4);
-  color: #ffffff;
+  background: rgba(2, 151, 222, 0.42);
+  color: #f5f5f7;
 }
 html {
-  scrollbar-color: rgba(154, 168, 178, 0.22) transparent;
+  scrollbar-color: rgba(161, 168, 174, 0.24) transparent;
 }
 
 /* ==========================================================================
-   Quiet-luxury obsidian surfaces for the dashboard & assistant.
-   Restrained glass elevation, whisper-thin 1px specular hairlines, and calm
-   ambient depth strictly within the #02070A / #0297DE / #FC734D brand palette.
-   Zero layout-property transitions (transform, opacity, color, bg, border, shadow only).
+   iOS Apple TV + Liquid Glass Surfaces (matched to Theme.swift & HomeView.swift)
    ========================================================================== */
 .app-cool :focus-visible {
-  outline: 1.5px solid var(--brand);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 
+/* iOS FlameBackdrop ambient mesh rising subtly behind the top bar into #02070A midnight */
 .obsidian-stage {
-  background-color: var(--app);
+  background-color: #02070a;
   background-image:
-    radial-gradient(62% 46% at 52% -8%, rgba(2, 151, 222, 0.065) 0%, rgba(2, 151, 222, 0.015) 48%, transparent 100%),
-    radial-gradient(38% 36% at 96% 102%, rgba(252, 115, 77, 0.028) 0%, transparent 100%);
+    radial-gradient(58% 42% at 50% -10%, rgba(232, 69, 44, 0.19) 0%, rgba(110, 20, 8, 0.14) 40%, transparent 82%),
+    radial-gradient(42% 32% at 18% -4%, rgba(255, 180, 94, 0.10) 0%, transparent 72%),
+    radial-gradient(44% 34% at 84% -6%, rgba(2, 151, 222, 0.11) 0%, transparent 76%);
 }
 
+/* Liquid Glass floating bar */
 .obsidian-bar {
-  background-color: rgba(10, 18, 24, 0.78);
-  border: 1px solid rgba(238, 243, 246, 0.08);
+  background-color: rgba(20, 24, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(238, 243, 246, 0.055),
-    0 12px 32px -20px rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(18px) saturate(125%);
-  -webkit-backdrop-filter: blur(18px) saturate(125%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 16px 36px -20px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
 }
 
+/* Apple TV 22px raised dark panel (#14181C) */
 .obsidian-canvas {
-  background-color: rgba(10, 18, 24, 0.88);
-  border: 1px solid rgba(238, 243, 246, 0.075);
+  background-color: rgba(20, 24, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 22px;
   box-shadow:
-    inset 0 1px 0 rgba(238, 243, 246, 0.055),
-    0 24px 64px -28px rgba(0, 0, 0, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 28px 64px -28px rgba(0, 0, 0, 0.92);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
 }
 
 .obsidian-rail-active {
   box-shadow:
-    0 0 0 1px rgba(2, 151, 222, 0.45),
-    0 8px 22px -6px rgba(2, 151, 222, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    0 0 0 1px rgba(2, 151, 222, 0.55),
+    0 10px 24px -6px rgba(2, 151, 222, 0.50),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
+/* Liquid Glass composer & elevated cards */
 .obsidian-composer {
-  background-color: rgba(11, 20, 27, 0.92);
-  border: 1px solid rgba(238, 243, 246, 0.11);
+  background-color: rgba(20, 24, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
   box-shadow:
-    inset 0 1px 0 rgba(238, 243, 246, 0.08),
-    0 22px 52px -22px rgba(0, 0, 0, 0.88),
-    0 2px 10px -2px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 22px 52px -22px rgba(0, 0, 0, 0.90);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
   transition: border-color 220ms ease, box-shadow 220ms ease, background-color 220ms ease;
 }
 .obsidian-composer:focus-within {
-  background-color: rgba(13, 23, 31, 0.96);
-  border-color: rgba(2, 151, 222, 0.42);
+  background-color: rgba(31, 37, 43, 0.94);
+  border-color: rgba(2, 151, 222, 0.52);
   box-shadow:
-    inset 0 1px 0 rgba(238, 243, 246, 0.1),
-    0 0 0 1px rgba(2, 151, 222, 0.14),
-    0 26px 58px -22px rgba(0, 0, 0, 0.92);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 1px rgba(2, 151, 222, 0.22),
+    0 26px 58px -22px rgba(0, 0, 0, 0.94);
 }
 
 .obsidian-card {
-  background-color: rgba(13, 23, 31, 0.56);
-  border: 1px solid rgba(238, 243, 246, 0.075);
-  box-shadow: inset 0 1px 0 rgba(238, 243, 246, 0.04);
+  background-color: #14181c;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: transform 200ms var(--ease-out-quint), border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
 }
 .obsidian-card:hover {
-  background-color: rgba(17, 28, 36, 0.84);
-  border-color: rgba(238, 243, 246, 0.16);
+  background-color: #1f252b;
+  border-color: rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(238, 243, 246, 0.075),
-    0 14px 32px -18px rgba(0, 0, 0, 0.84);
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 16px 36px -18px rgba(0, 0, 0, 0.88);
 }
 
 .obsidian-popover {
-  background-color: rgba(10, 18, 24, 0.95);
-  border: 1px solid rgba(238, 243, 246, 0.11);
+  background-color: rgba(20, 24, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow:
-    inset 0 1px 0 rgba(238, 243, 246, 0.07),
-    0 24px 56px -18px rgba(0, 0, 0, 0.92);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 24px 56px -18px rgba(0, 0, 0, 0.94);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
 }
 
+/* Liquid Glass capsule pill (matches iOS .glassEffect(.regular.interactive(), in: .capsule)) */
 .obsidian-pill {
-  background-color: rgba(17, 28, 36, 0.52);
-  border: 1px solid rgba(238, 243, 246, 0.09);
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
   transition: transform 160ms var(--ease-out-quint), border-color 180ms ease, background-color 180ms ease, color 180ms ease;
 }
 .obsidian-pill:hover {
-  background-color: rgba(26, 40, 51, 0.72);
-  border-color: rgba(238, 243, 246, 0.17);
+  background-color: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* Apple TV white primary capsule CTA (.pyro(.primary)) */
+.ios-cta-primary {
+  background-color: #f5f5f7;
+  color: #02070a;
+  border-radius: 9999px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px -10px rgba(245, 245, 247, 0.35);
+  transition: transform 180ms var(--ease-out-quint), opacity 160ms ease, background-color 160ms ease;
+}
+.ios-cta-primary:hover {
+  background-color: #ffffff;
+}
+.ios-cta-primary:active {
+  transform: scale(0.97);
+}
+
+/* iOS Pyro flame gradient capsule CTA (.pyro(.accent) = LinearGradient.flame) */
+.ios-cta-flame {
+  background-image: linear-gradient(135deg, #ffb45e 0%, #fc734d 52%, #e8452c 100%);
+  color: #02070a;
+  border-radius: 9999px;
+  font-weight: 700;
+  box-shadow: 0 10px 28px -10px rgba(232, 69, 44, 0.65);
+  transition: transform 180ms var(--ease-out-quint), filter 160ms ease;
+}
+.ios-cta-flame:hover {
+  filter: brightness(1.06);
+}
+.ios-cta-flame:active {
+  transform: scale(0.97);
 }
 
 /* Crisp, minimal scrollbars inside the dashboard */

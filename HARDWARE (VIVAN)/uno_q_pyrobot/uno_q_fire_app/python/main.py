@@ -954,10 +954,11 @@ class PyroBotVisionRuntime:
         self._battery_last_ts = 0.0
         self.latest_annotated_jpg: bytes | None = None
         self.latest_raw_jpg: bytes | None = None
-        self.frame_size: list[int] = [1280, 720]
+        self.frame_size: list[int] = [800, 448]
         self._pending_jpg: bytes | None = None
         self._pending_source: str = "usb_bridge"
         self._pending_event = threading.Event()
+        self._stream_listeners: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
         self._frame_cond = threading.Condition()
         self._frame_seq = 0
         self.ai_count = 0
@@ -1061,24 +1062,27 @@ class PyroBotVisionRuntime:
                     with self._lock:
                         self._target_ai_lr = (int(nav_fast["motor_left_pct"]), int(nav_fast["motor_right_pct"]))
                         self.latest_navigation = nav_fast
+                with self._lock:
+                    patrol_active = self.auto_patrol and self.motors_armed and not self.manual_stop and not self.deploying
             except Exception:
-                pass
-            time.sleep(0.055)
+                patrol_active = False
+            time.sleep(0.08 if patrol_active else 0.25)
 
     def _obstacle_worker_loop(self) -> None:
-        """Runs Atharv's YOLO11s obstacle/human model asynchronously so it NEVER blocks fire detection or wall avoidance."""
+        """Runs Atharv's YOLO11s obstacle/human model asynchronously at lowest priority so 30 FPS video NEVER lags."""
         try:
-            os.nice(12)
+            os.nice(15)
         except Exception:
             pass
         while True:
-            self._obs_event.wait(timeout=1.0)
+            self._obs_event.wait(timeout=1.2)
             self._obs_event.clear()
             with self._lock:
                 raw_jpg = self._obs_pending_jpg
                 self._obs_pending_jpg = None
                 obs_det = self.obstacle_detector
                 obs_th = self.obstacle_threshold
+                active_mode = self.auto_patrol or bool(self.latest_navigation.get("is_dangerous_fire"))
             if raw_jpg is None or obs_det is None:
                 continue
             try:
@@ -1095,7 +1099,7 @@ class PyroBotVisionRuntime:
                             self.last_obstacle_ms = round(float(obs_ms), 1)
             except Exception:
                 pass
-            time.sleep(0.15)
+            time.sleep(0.35 if active_mode else 0.90)
 
     def _motor_control_loop(self) -> None:
         """
@@ -1191,6 +1195,15 @@ class PyroBotVisionRuntime:
                 # Brief yield so HTTP MJPEG streaming & FastAPI responses stay silky-smooth
                 time.sleep(0.05)
 
+    def _notify_async_streamers(self) -> None:
+        listeners = list(self._stream_listeners)
+        for loop, ev in listeners:
+            try:
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(ev.set)
+            except Exception:
+                pass
+
     def ingest_live_jpg(self, raw_jpg: bytes, source: str = "usb_bridge") -> dict[str, Any]:
         """Zero-copy HD frame ingestion: stores raw JPEG immediately with ZERO re-encode overhead."""
         now_mono = time.monotonic()
@@ -1212,6 +1225,7 @@ class PyroBotVisionRuntime:
 
         with self._frame_cond:
             self._frame_cond.notify_all()
+        self._notify_async_streamers()
         self._pending_event.set()
         with self._lock:
             return {
@@ -1557,7 +1571,7 @@ class PyroBotVisionRuntime:
     def load_fire_model(self, filename: str) -> dict[str, Any]:
         safe_name = Path(filename).name
         target = MODELS_DIR / safe_name
-        det = OnnxYoloDetector(target, UNIFIED_DEFAULT_NAMES, threads=3)
+        det = OnnxYoloDetector(target, UNIFIED_DEFAULT_NAMES, threads=2)
         with self._lock:
             self.fire_detector = det
             self.model_error = None
@@ -1566,7 +1580,7 @@ class PyroBotVisionRuntime:
     def load_obstacle_model(self, filename: str) -> dict[str, Any]:
         safe_name = Path(filename).name
         target = MODELS_DIR / safe_name
-        det = OnnxYoloDetector(target, OBSTACLE_DEFAULT_NAMES, threads=2)
+        det = OnnxYoloDetector(target, OBSTACLE_DEFAULT_NAMES, threads=1)
         with self._lock:
             self.obstacle_detector = det
         return {"loaded": det.name, "backend": det.backend, "imgsz": det.imgsz, "classes": det.names}
@@ -2328,11 +2342,11 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
                     except Exception:
                         pass
                     cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
-                    # Request native hardware MJPG 1280x720 at max supported FPS (60 FPS if camera supports it, locked 30 FPS on C925e)
+                    # Native hardware MJPG 800x448 @ 30 FPS (16:9 crisp widescreen, ~22KB/frame = 4x less Wi-Fi/tunnel lag!)
                     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-                    cap.set(cv2.CAP_PROP_FPS, 60)
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 800)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 448)
+                    cap.set(cv2.CAP_PROP_FPS, 30)
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                     cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
                     cap.set(cv2.CAP_PROP_SHARPNESS, 185)
@@ -2344,8 +2358,8 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
                         hw_name = name_file.read_text(encoding="utf-8", errors="ignore").strip()
                     except Exception:
                         hw_name = Path(dev).name
-                    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1280)
-                    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
+                    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 800)
+                    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 448)
                     runtime.frame_size = [w, h]
                     cam_label = f"uno_q_usb:{hw_name} ({w}x{h})"
                 else:
@@ -2377,7 +2391,7 @@ def _start_local_usb_camera_watcher(runtime: PyroBotVisionRuntime, ui: WebUI) ->
 # --- Initialize Runtime & Arduino App Lab WebUI (port 7000) ---
 runtime = PyroBotVisionRuntime()
 ui = WebUI(port=7000)
-ui.app.add_middleware(GZipMiddleware, minimum_size=1024)
+# Skip GZipMiddleware on port 7000 so MJPEG / JPEG video frames stream directly with zero buffer delay
 
 
 @ui.app.middleware("http")
@@ -2599,27 +2613,42 @@ async def api_snapshot(annotated: int = 0) -> Response:
 
 @ui.app.get("/api/stream.mjpg")
 async def api_mjpeg_stream(annotated: int = 0) -> StreamingResponse:
+    """Zero-lag pure-async MJPEG broadcast: wakes instantly on new V4L2 frame & skips stale frames."""
     want_ann = bool(annotated)
 
     async def _gen():
+        loop = asyncio.get_running_loop()
+        ev = asyncio.Event()
+        entry = (loop, ev)
+        runtime._stream_listeners.add(entry)
         last_seq = -1
-        while True:
-            seq, jpg = await asyncio.to_thread(runtime.wait_next_frame, last_seq, want_ann, 0.5)
-            if jpg and (seq != last_seq or last_seq == -1):
-                last_seq = seq
-                yield (
-                    b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                    + str(len(jpg)).encode("ascii")
-                    + b"\r\n\r\n"
-                    + jpg
-                    + b"\r\n"
-                )
+        try:
+            while True:
+                ev.clear()
+                seq = runtime._frame_seq
+                jpg = runtime.latest_annotated_jpg if want_ann else (runtime.latest_raw_jpg or runtime.latest_annotated_jpg)
+                if jpg and seq != last_seq:
+                    last_seq = seq
+                    yield (
+                        b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                        + str(len(jpg)).encode("ascii")
+                        + b"\r\n\r\n"
+                        + jpg
+                        + b"\r\n"
+                    )
+                try:
+                    await asyncio.wait_for(ev.wait(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            runtime._stream_listeners.discard(entry)
 
     return StreamingResponse(
         _gen(),
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
             "X-Accel-Buffering": "no",
         },
     )
@@ -2753,8 +2782,8 @@ def _start_external_camera_watcher(runtime: PyroBotVisionRuntime) -> None:
                             dname = ""
                         if not dname or "venus" in dname or "codec" in dname or "m2m" in dname:
                             continue
-                        # Skip primary car camera's pair of nodes (video2/video3)
-                        if dev in ("/dev/video0", "/dev/video1", "/dev/video2", "/dev/video3") and "uno_q_usb" in primary:
+                        # Always reserve /dev/video0..3 for Qualcomm codec + Primary Car Camera!
+                        if dev in ("/dev/video0", "/dev/video1", "/dev/video2", "/dev/video3"):
                             continue
                         target = dev
                         break

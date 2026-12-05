@@ -251,7 +251,7 @@ export function UnoQStudio() {
       inFlight = false;
     };
     tick();
-    const id = window.setInterval(tick, 350);
+    const id = window.setInterval(tick, 550);
     return () => {
       active = false;
       window.clearInterval(id);
@@ -475,7 +475,7 @@ export function UnoQStudio() {
             <button
               type="button"
               onClick={handleConnect}
-              className="h-9 rounded-lg bg-brand px-3.5 text-[12.5px] font-semibold text-on-brand hover:opacity-90"
+              className="ios-cta-primary h-9 px-4 text-[12.5px]"
             >
               Connect
             </button>
@@ -483,7 +483,7 @@ export function UnoQStudio() {
               href={`${baseUrl}/`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-fill px-3 text-[12.5px] font-medium text-ink hover:border-brand/60"
+              className="press obsidian-pill inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-medium text-ink"
             >
               Full WebGL Studio <ExternalLink className="size-3.5" />
             </a>
@@ -492,7 +492,7 @@ export function UnoQStudio() {
 
         {/* Primary Grid: Live UNO Q RGB Camera + Robot Movement Guidance */}
         <section className="unoq-reveal grid gap-5 lg:grid-cols-[1.45fr_1fr]">
-          <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4">
+          <div className="flex flex-col gap-3 rounded-[22px] border border-line bg-surface p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <h2 className="text-[15px] font-semibold text-ink">Arduino UNO Q Live Camera</h2>
@@ -541,6 +541,9 @@ export function UnoQStudio() {
                     ref={imgRef}
                     src={`${baseUrl}/api/stream.mjpg?n=${streamNonce}`}
                     alt="Live camera feed from Arduino UNO Q"
+                    decoding="async"
+                    loading="eager"
+                    fetchPriority="high"
                     className="h-full w-full object-contain"
                   />
                   <canvas ref={hudCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
@@ -758,7 +761,7 @@ export function UnoQStudio() {
           {/* Robot Movement Guidance & Safety Controls */}
           <div
             className={cn(
-              "flex flex-col justify-between gap-4 rounded-2xl border bg-surface p-5",
+              "flex flex-col justify-between gap-4 rounded-[22px] border bg-surface p-5",
               safety?.manual_stop
                 ? "border-estop"
                 : nav?.is_dangerous_fire
@@ -959,7 +962,7 @@ export function UnoQStudio() {
                   type="button"
                   disabled={!online || busyAction}
                   onClick={() => postApi("/api/clear_estop")}
-                  className="h-11 w-full rounded-xl bg-brand font-semibold text-on-brand hover:opacity-90 disabled:opacity-50"
+                  className="ios-cta-primary h-12 w-full text-[14px] disabled:opacity-50"
                 >
                   Clear E-STOP
                 </button>
@@ -968,7 +971,7 @@ export function UnoQStudio() {
                   type="button"
                   disabled={!online || busyAction}
                   onClick={() => postApi("/api/estop")}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-estop text-[14px] font-bold uppercase tracking-wider text-white hover:opacity-95 disabled:opacity-50"
+                  className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-estop text-[14px] font-bold uppercase tracking-wider text-white shadow-[0_10px_28px_-10px_rgba(229,72,77,0.7)] hover:brightness-110 disabled:opacity-50"
                 >
                   <OctagonX className="size-5" /> Emergency Stop (E-STOP)
                 </button>
@@ -978,7 +981,7 @@ export function UnoQStudio() {
                   type="button"
                   disabled={!online || busyAction || Boolean(safety?.manual_stop) || !safety?.blanket_loaded}
                   onClick={() => postApi("/api/deploy_blanket")}
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-ember text-[13px] font-semibold text-on-ink hover:opacity-90 disabled:opacity-40"
+                  className="ios-cta-flame inline-flex h-11 items-center justify-center gap-1.5 text-[13px] disabled:opacity-40"
                 >
                   <Flame className="size-4" /> Deploy 180° Blanket
                 </button>
