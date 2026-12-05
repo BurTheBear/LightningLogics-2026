@@ -1,9 +1,4 @@
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
 /// Direct robot controls. Every button goes through PyroStore, which shows a
 /// "Can't control Pyro right now" toast until the robot is paired and online.
@@ -13,6 +8,8 @@ struct ControlView: View {
     @Binding var showPairing: Bool
     @State private var confirmBlanket = false
     @State private var stopTaps = 0
+    /// Height of the clock / notch area (the scroll view draws under it).
+    @State private var topInset: CGFloat = 59
 
     var body: some View {
         NavigationStack {
@@ -61,6 +58,7 @@ struct ControlView: View {
                 .presentationDetents([.height(380)])
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
     }
 
     // MARK: Hero: live camera as the poster
@@ -77,86 +75,95 @@ struct ControlView: View {
         store.link == .connecting || (store.canControl && cameraImage == nil && !store.isSimulator)
     }
 
-    /// The robot camera as a pre-decoded picture (hidden in Sample preview mode).
+    /// The robot camera as a picture (nil until a real JPEG frame arrives; the simulator sends drawings).
     private var cameraImage: Image? {
-        store.isSampleMode ? nil : store.cameraImage
+        if let picture = store.cameraPicture {
+            return Image(decorative: picture.image, scale: 1)
+        }
+        return store.cameraFrame.flatMap { Image(jpeg: $0) }
+    }
+
+    /// Width / height of the camera picture (16:9 until the first frame arrives).
+    private var cameraAspect: CGFloat {
+        if let p = store.cameraPicture, p.image.height > 0 {
+            return CGFloat(p.image.width) / CGFloat(p.image.height)
+        }
+        return 16.0 / 9.0
     }
 
     private var hero: some View {
-        ZStack(alignment: .bottom) {
+        Group {
             if let image = cameraImage {
-                Color.night
-                    .frame(height: 520)
-                    .overlay {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    }
-                    .clipped()
-                    .overlay { DetectionBoxes() }
-                    .clipped()
-                    .overlay {
-                        LinearGradient(stops: [
-                            .init(color: .black.opacity(0.35), location: 0),
-                            .init(color: .clear, location: 0.3),
-                            .init(color: .night.opacity(0.8), location: 0.75),
-                            .init(color: .night, location: 1),
-                        ], startPoint: .top, endPoint: .bottom)
-                    }
-                    .accessibilityLabel("Live camera from Pyro")
-            } else {
-                FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
-                if cameraLoading {
-                    // Skeleton of the camera picture while the first frame is on its way.
-                    RoundedRectangle(cornerRadius: 26)
-                        .fill(Color.white.opacity(0.06))
-                        .frame(height: 220)
-                        .padding(.horizontal, 20)
-                        .shimmer()
-                        .overlay {
-                            Label("Loading camera", systemImage: "video.fill")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Color.ink2)
-                        }
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 70)
-                        .transition(.opacity)
-                } else {
-                    Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.ink2)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .glassEffect(.regular, in: .capsule)
-                        .frame(maxHeight: .infinity)
+                // "Pyro is watching" + Stop button first, then the full camera picture under it.
+                VStack(spacing: 24) {
+                    heroText
+                        .padding(.top, max(topInset, 59) + 60)
+                    image
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .aspectRatio(cameraAspect, contentMode: .fit)
+                        .overlay { DetectionBoxes() }
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(Color.line, lineWidth: 1))
+                        .padding(.horizontal, 12)
+                        .accessibilityLabel("Live camera from Pyro")
                 }
+            } else {
+                ZStack(alignment: .bottom) {
+                    FlameBackdrop(heat: store.fireActive ? 1 : 0.3)
+                    if cameraLoading {
+                        // Skeleton of the camera picture while the first frame is on its way.
+                        RoundedRectangle(cornerRadius: 26)
+                            .fill(Color.white.opacity(0.06))
+                            .frame(height: 220)
+                            .padding(.horizontal, 20)
+                            .shimmer()
+                            .overlay {
+                                Label("Loading camera", systemImage: "video.fill")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Color.ink2)
+                            }
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .padding(.top, 70)
+                            .transition(.opacity)
+                    } else {
+                        Label(store.canControl ? "Waiting for the camera" : "No camera feed", systemImage: "video.slash.fill")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color.ink2)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule)
+                            .frame(maxHeight: .infinity)
+                    }
+                    heroText
+                }
+                .frame(height: 520)
             }
-
-            VStack(spacing: 14) {
-                HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera")
-                    .contentTransition(.interpolate)
-                HeroTitle(text: title, color: store.fireActive ? .amber : .ink)
-                StatusLine()
-                mainButton
-                    .padding(.top, 4)
-            }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 4)
         }
-        .frame(height: 520)
         .animation(.easeOut(duration: 0.3), value: title)
         .animation(.easeOut(duration: 0.4), value: cameraImage == nil)
     }
 
-    /// No robot: pair it. Sample mode: switch to Live. Running: stop it. Stopped: start it again.
+    private var heroText: some View {
+        VStack(spacing: 14) {
+            HeroBadge(text: cameraImage == nil ? (store.fireActive ? "Fire now" : (cameraLoading ? "Connecting" : "Camera off")) : "Live camera")
+                .contentTransition(.interpolate)
+            HeroTitle(text: title, color: store.fireActive ? .amber : .ink)
+            StatusLine()
+            mainButton
+                .padding(.top, 4)
+        }
+        .padding(.horizontal, 32)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// No robot: pair it. Running: stop it. Stopped: start it again.
     @ViewBuilder
     private var mainButton: some View {
-        if store.isSampleMode {
-            Button { store.dataMode = .live } label: {
-                Label("Switch to Live", systemImage: "dot.radiowaves.left.and.right")
-            }
-            .buttonStyle(.pyro(.brand))
-        } else if !store.canControl {
+        if !store.canControl {
             Button { showPairing = true } label: {
                 Label("Pair the robot", systemImage: "qrcode.viewfinder")
             }
@@ -275,7 +282,7 @@ struct ControlView: View {
                 .buttonStyle(.plain)
             }
             .padding(12)
-            .background(Color.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.panel.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         }
     }
@@ -344,7 +351,7 @@ struct ControlView: View {
                     .buttonStyle(.pyro(store.fireOutConfirmed ? .brand : .quiet))
                 } else {
                     Button {
-                        if store.canControl && !store.manualStop && !store.isGuest {
+                        if store.canControl && !store.manualStop {
                             confirmBlanket = true
                         } else {
                             store.deployBlanket()
@@ -400,7 +407,6 @@ struct ControlView: View {
 /// directional vector glow, haptic spring-back, and live throttle/steer telemetry.
 private struct AnalogJoystickView: View {
     @Environment(PyroStore.self) private var store
-    @Environment(\.scenePhase) private var scenePhase
 
     private let padSize: CGFloat = 216
     private let knobSize: CGFloat = 72
@@ -413,11 +419,9 @@ private struct AnalogJoystickView: View {
     @State private var liveSteer: Double = 0
     @State private var grabCount = 0
     @State private var releaseCount = 0
-    @State private var pulseTask: Task<Void, Never>?
 
     private var isLocked: Bool { store.canControl && store.manualStop }
-    private var isGuestLocked: Bool { store.canControl && !store.manualStop && store.isGuest }
-    private var isReady: Bool { store.canControl && !store.manualStop && !store.isGuest }
+    private var isReady: Bool { store.canControl && !store.manualStop }
     private var vectorLength: CGFloat { sqrt(knobOffset.width * knobOffset.width + knobOffset.height * knobOffset.height) }
 
     private var rimColor: Color {
@@ -435,9 +439,7 @@ private struct AnalogJoystickView: View {
 
     private var readoutText: String {
         if isLocked { return "E-STOP ENGAGED · CONTROLS LOCKED" }
-        if store.isSampleMode { return "SAMPLE MODE · SWITCH TO LIVE" }
         if !store.canControl { return "OFFLINE · PAIR TO DRIVE" }
-        if isGuestLocked { return "GUEST MODE · VIEW & E-STOP ONLY" }
         if isDragging {
             return "THR \(signedPct(liveThrottle)) · STR \(signedPct(liveSteer))"
         }
@@ -446,7 +448,7 @@ private struct AnalogJoystickView: View {
 
     private var readoutColor: Color {
         if isLocked { return Color.stopRed }
-        if !store.canControl || isGuestLocked { return Color.ink3 }
+        if !store.canControl { return Color.ink3 }
         if isDragging {
             return (abs(liveThrottle) >= 0.08 || abs(liveSteer) >= 0.08) ? Color.pyroBlue : Color.ink
         }
@@ -571,12 +573,6 @@ private struct AnalogJoystickView: View {
             .onChange(of: store.canControl) { _, ready in
                 if !ready { resetStick(notifyStore: false) }
             }
-            .onChange(of: store.role) { _, role in
-                if role == .guest { resetStick(notifyStore: true) }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active { resetStick(notifyStore: true) }
-            }
             .onDisappear {
                 resetStick(notifyStore: true)
             }
@@ -660,10 +656,6 @@ private struct AnalogJoystickView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Color.stopRed)
-            } else if isGuestLocked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.ink3)
             } else if !store.canControl {
                 Image(systemName: "wifi.slash")
                     .font(.system(size: 17, weight: .semibold))
@@ -730,8 +722,6 @@ private struct AnalogJoystickView: View {
     }
 
     private func resetStick(notifyStore: Bool) {
-        pulseTask?.cancel()
-        pulseTask = nil
         withAnimation(.spring(duration: 0.28, bounce: 0.34)) {
             knobOffset = .zero
             isDragging = false
@@ -744,11 +734,9 @@ private struct AnalogJoystickView: View {
     }
 
     private func pulseDrive(_ direction: DriveDirection) {
-        pulseTask?.cancel()
         store.startDriving(direction)
-        pulseTask = Task {
+        Task {
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
             store.stopDriving()
         }
     }
@@ -801,17 +789,14 @@ struct DetectionBoxes: View {
     var body: some View {
         GeometryReader { geo in
             let all = store.fireDetections + store.obstacleDetections
-            if let frame = store.detectionFrameSize ?? store.cameraImageSize,
-               frame.width > 0, frame.height > 0,
-               !all.isEmpty {
-                let scale = max(geo.size.width / frame.width, geo.size.height / frame.height)
+            if let frame = store.detectionFrameSize, !all.isEmpty {
+                let scale = min(geo.size.width / frame.width, geo.size.height / frame.height)
                 let dx = (geo.size.width - frame.width * scale) / 2
                 let dy = (geo.size.height - frame.height * scale) / 2
                 ForEach(Array(all.enumerated()), id: \.offset) { _, d in
-                    if let b = d.bbox, b.count == 4 {
-                        let w = max(0, (b[2] - b[0]) * scale)
-                        let h = max(0, (b[3] - b[1]) * scale)
-                        let rect = CGRect(x: b[0] * scale + dx, y: b[1] * scale + dy, width: w, height: h)
+                    if let b = d.bbox {
+                        let rect = CGRect(x: b[0] * scale + dx, y: b[1] * scale + dy,
+                                          width: (b[2] - b[0]) * scale, height: (b[3] - b[1]) * scale)
                         let color = Self.color(for: d.label)
                         RoundedRectangle(cornerRadius: 6)
                             .stroke(color, lineWidth: 3)
@@ -832,7 +817,6 @@ struct DetectionBoxes: View {
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.15), value: store.fireDetections)
-        .animation(.easeOut(duration: 0.15), value: store.obstacleDetections)
     }
 
     static func color(for label: String) -> Color {

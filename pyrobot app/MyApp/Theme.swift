@@ -40,7 +40,7 @@ enum Radius {
 
 extension LinearGradient {
     /// The Pyro flame, for buttons and tiles.
-    static let flame = LinearGradient(colors: [.amber, .pyroOrange, .ember],
+    @MainActor static let flame = LinearGradient(colors: [.amber, .pyroOrange, .ember],
                                       startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
