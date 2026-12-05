@@ -255,13 +255,13 @@ struct ControlView: View {
                         .foregroundStyle(Color.ink)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(Color.surface, in: .capsule)
+                        .background(Color.panelHigh, in: .capsule)
                         .overlay(Capsule().strokeBorder(Color.line, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
             .padding(12)
-            .background(Color.card.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.panel.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         }
     }
