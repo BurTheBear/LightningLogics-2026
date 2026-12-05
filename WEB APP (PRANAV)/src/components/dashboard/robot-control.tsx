@@ -5,7 +5,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { OctagonX, Pause, Flame, RotateCcw, Plug, Unplug, Search, Radio, Cpu, ArrowUpRight, VideoOff } from "lucide-react";
 import { useRobot, statusLabel, type RobotAlert } from "@/lib/robot";
 import { useDataMode } from "@/lib/data-mode";
-import { getSavedUnoQUrl } from "@/lib/uno-q-live";
+import { getSavedUnoQUrl, getDefaultUnoQUrl } from "@/lib/uno-q-live";
+import { ZeroLagCamera } from "@/components/dashboard/zero-lag-camera";
+import { AnalogJoystick } from "@/components/dashboard/analog-joystick";
 import { useDemoUser } from "@/lib/demo-user";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +23,7 @@ export function RobotControl() {
   const { dataMode, setDataMode } = useDataMode();
   const { isSupervisor } = useDemoUser();
   const unoqUrl = useSyncExternalStore(noopSubscribe, getSavedUnoQUrl, () => "");
+  const unoqBaseUrl = unoqUrl || getDefaultUnoQUrl();
   const [note, setNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
   const t = robot.telemetry;
@@ -99,7 +102,7 @@ export function RobotControl() {
           </div>
         )}
 
-        <CameraPanel isSample={isSample} onSwitchLive={() => setDataMode("live")} />
+        <CameraPanel isSample={isSample} onSwitchLive={() => setDataMode("live")} unoqBaseUrl={unoqBaseUrl} />
         <AlertsPanel alerts={robot.alerts} isSample={isSample} />
       </section>
 
@@ -130,6 +133,13 @@ export function RobotControl() {
             <OctagonX className="size-8" strokeWidth={2.2} /> Stop Pyro
           </button>
         )}
+
+        <AnalogJoystick
+          baseUrl={unoqBaseUrl}
+          online={connected && !isSample}
+          locked={robot.manualStop}
+          onEstop={() => void run("Pyro is stopped", robot.estop)}
+        />
 
         {/* Fire blanket: always behind a confirm */}
         {!confirmDeploy ? (
@@ -265,7 +275,15 @@ export function RobotControl() {
   );
 }
 
-function CameraPanel({ isSample, onSwitchLive }: { isSample: boolean; onSwitchLive: () => void }) {
+function CameraPanel({
+  isSample,
+  onSwitchLive,
+  unoqBaseUrl,
+}: {
+  isSample: boolean;
+  onSwitchLive: () => void;
+  unoqBaseUrl: string;
+}) {
   const robot = useRobot();
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -283,15 +301,7 @@ function CameraPanel({ isSample, onSwitchLive }: { isSample: boolean; onSwitchLi
           // eslint-disable-next-line @next/next/no-img-element
           <img src="/images/demo-detect.jpg" alt="Sample preview of PyroBot camera" className="absolute inset-0 size-full object-cover opacity-80" />
         ) : showFeed ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={robot.camera.src!}
-            alt="Live view from PyroBot's Arduino UNO Q camera"
-            decoding="async"
-            loading="eager"
-            fetchPriority="high"
-            className="absolute inset-0 size-full object-cover"
-          />
+          <ZeroLagCamera baseUrl={unoqBaseUrl} objectFit="cover" />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2.5 px-6 text-center text-white/80">
             <VideoOff className="size-8 text-white/50" />

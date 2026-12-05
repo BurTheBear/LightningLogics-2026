@@ -1,8 +1,9 @@
 /**
  * PyroBot Live Webcam Optical Viewport HUD
  *
- * Precision optical overlay layered seamlessly over the Arduino UNO Q MJPEG
- * feed (`#live-stream`), with resilient MJPEG reconnection + automatic
+ * Precision optical overlay layered seamlessly over the Arduino UNO Q camera
+ * feed (`#live-stream`), with ACK-paced zero-bufferbloat binary WebSocket
+ * (`/ws/camera`) primary transport, automatic MJPEG (`/api/stream.mjpg`) and
  * `/api/snapshot.jpg` fallback, smoothly interpolated targeting reticles,
  * center ±14% deadband alignment corridor, top bearing compass tick tape,
  * and selectable `optical` / `thermal` / `raw` HUD modes.
@@ -247,8 +248,15 @@ export function initVisionHud({
   let overlayHidden = false;
   let overlayHideTimer = null;
 
-  // Stream resilience state (MJPEG primary + automatic snapshot fallback)
-  let transportMode = "mjpeg"; // "mjpeg" | "snapshot"
+  // Stream resilience state (WS camera primary + MJPEG & snapshot fallback)
+  let transportMode = "ws"; // "ws" | "mjpeg" | "snapshot"
+  let wsCamera = null;
+  let wsReconnectTimer = null;
+  let wsFailCount = 0;
+  let wsStartedAt = performance.now();
+  let wsDeliveredCurrentConn = false;
+  let wsPendingAck = false;
+  let pendingRevokeObjectUrl = null;
   let mjpegErrorCount = 0;
   let mjpegReconnectTimer = null;
   let mjpegConnectedAt = 0;
@@ -303,8 +311,37 @@ export function initVisionHud({
   syncModeButtonsUI();
 
   // -------------------------------------------------------------------------
-  // Stream Manager: MJPEG auto-reconnect + automatic /api/snapshot.jpg fallback
+  // Stream Manager: ACK-paced /ws/camera primary + MJPEG & snapshot fallback
   // -------------------------------------------------------------------------
+
+  function clearWsTimers() {
+    if (wsReconnectTimer) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+    }
+  }
+
+  function stopWsCamera() {
+    clearWsTimers();
+    wsPendingAck = false;
+    wsDeliveredCurrentConn = false;
+    if (wsCamera) {
+      const ws = wsCamera;
+      wsCamera = null;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      try {
+        if (
+          ws.readyState === WebSocket.OPEN ||
+          ws.readyState === WebSocket.CONNECTING
+        ) {
+          ws.close();
+        }
+      } catch (_) {}
+    }
+  }
 
   function clearMjpegTimers() {
     if (mjpegReconnectTimer) {
@@ -334,15 +371,139 @@ export function initVisionHud({
     }
   }
 
+  function revokePendingObjectUrl() {
+    if (pendingRevokeObjectUrl) {
+      URL.revokeObjectURL(pendingRevokeObjectUrl);
+      pendingRevokeObjectUrl = null;
+    }
+  }
+
   function revokeActiveObjectUrl() {
+    revokePendingObjectUrl();
     if (activeObjectUrl) {
       URL.revokeObjectURL(activeObjectUrl);
       activeObjectUrl = null;
     }
   }
 
+  function connectWsCamera() {
+    if (disposed || !imgEl) return;
+    stopWsCamera();
+    stopSnapshotLoop();
+    clearMjpegTimers();
+
+    if (
+      typeof WebSocket === "undefined" ||
+      typeof window === "undefined" ||
+      !window.location ||
+      !window.location.host
+    ) {
+      connectMjpeg(true);
+      return;
+    }
+
+    transportMode = "ws";
+    wsStartedAt = performance.now();
+    wsDeliveredCurrentConn = false;
+
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${wsProto}//${window.location.host}/ws/camera`;
+
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (_) {
+      wsFailCount += 1;
+      if (wsFailCount >= 2) {
+        connectMjpeg(true);
+      } else {
+        wsReconnectTimer = setTimeout(() => {
+          wsReconnectTimer = null;
+          connectWsCamera();
+        }, 700);
+      }
+      return;
+    }
+
+    ws.binaryType = "blob";
+    wsCamera = ws;
+
+    let deliveredFrame = false;
+    let closed = false;
+
+    const handleWsClosed = () => {
+      if (closed) return;
+      closed = true;
+      if (wsCamera === ws) {
+        wsCamera = null;
+      }
+      wsPendingAck = false;
+      if (disposed || transportMode !== "ws") return;
+
+      if (deliveredFrame) {
+        wsFailCount = 0;
+        wsReconnectTimer = setTimeout(() => {
+          wsReconnectTimer = null;
+          connectWsCamera();
+        }, 800);
+        return;
+      }
+
+      wsFailCount += 1;
+      if (wsFailCount >= 2) {
+        connectMjpeg(true);
+      } else {
+        wsReconnectTimer = setTimeout(() => {
+          wsReconnectTimer = null;
+          connectWsCamera();
+        }, 700);
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      if (disposed || wsCamera !== ws || transportMode !== "ws") return;
+      const data = ev.data;
+      const blob =
+        data instanceof Blob
+          ? data
+          : data instanceof ArrayBuffer
+            ? new Blob([data], { type: "image/jpeg" })
+            : null;
+      if (!blob || blob.size === 0) return;
+
+      deliveredFrame = true;
+      wsDeliveredCurrentConn = true;
+      wsFailCount = 0;
+
+      const nextUrl = URL.createObjectURL(blob);
+      const prevUrl = activeObjectUrl;
+      activeObjectUrl = nextUrl;
+
+      revokePendingObjectUrl();
+      if (prevUrl) {
+        pendingRevokeObjectUrl = prevUrl;
+      }
+
+      wsPendingAck = true;
+      imgEl.src = nextUrl;
+    };
+
+    ws.onerror = () => {
+      if (wsCamera !== ws) return;
+      try {
+        ws.close();
+      } catch (_) {}
+      handleWsClosed();
+    };
+
+    ws.onclose = () => {
+      handleWsClosed();
+    };
+  }
+
   function connectMjpeg(forceReload = false) {
     if (disposed || !imgEl) return;
+    stopWsCamera();
     stopSnapshotLoop();
     clearMjpegTimers();
     transportMode = "mjpeg";
@@ -476,6 +637,7 @@ export function initVisionHud({
 
   function activateSnapshotFallback() {
     if (disposed || !imgEl || transportMode === "snapshot") return;
+    stopWsCamera();
     clearMjpegTimers();
     transportMode = "snapshot";
     fetchNextSnapshot();
@@ -508,7 +670,17 @@ export function initVisionHud({
 
   function onImgLoad() {
     if (disposed) return;
-    if (transportMode === "mjpeg") {
+    if (transportMode === "ws") {
+      if (activeObjectUrl && imgEl && imgEl.src === activeObjectUrl) {
+        revokePendingObjectUrl();
+        if (wsPendingAck && wsCamera && wsCamera.readyState === WebSocket.OPEN) {
+          wsPendingAck = false;
+          try {
+            wsCamera.send("n");
+          } catch (_) {}
+        }
+      }
+    } else if (transportMode === "mjpeg") {
       mjpegErrorCount = 0;
       mjpegConnectedAt = performance.now();
       lastPixelChangeTs = mjpegConnectedAt;
@@ -519,6 +691,18 @@ export function initVisionHud({
 
   function onImgError() {
     if (disposed || !imgEl) return;
+    if (transportMode === "ws") {
+      if (activeObjectUrl && imgEl.src === activeObjectUrl) {
+        revokePendingObjectUrl();
+        if (wsPendingAck && wsCamera && wsCamera.readyState === WebSocket.OPEN) {
+          wsPendingAck = false;
+          try {
+            wsCamera.send("n");
+          } catch (_) {}
+        }
+      }
+      return;
+    }
     if (transportMode === "snapshot") {
       // Snapshot loop handles its own backoff
       return;
@@ -537,16 +721,36 @@ export function initVisionHud({
   if (imgEl) {
     imgEl.addEventListener("load", onImgLoad);
     imgEl.addEventListener("error", onImgError);
-    connectMjpeg(false);
+    connectWsCamera();
 
-    // Watchdog: detect MJPEG stalls (e.g., browser paused multipart stream) and switch to snapshot fallback
+    // Watchdog: detect WS/MJPEG stalls and fall back cleanly
     stallCheckInterval = setInterval(() => {
       if (disposed || !imgEl) return;
       if (typeof document !== "undefined" && document.hidden) return;
-      if (transportMode !== "mjpeg") return;
 
       const now = performance.now();
       const hasLiveFrames = lastSeenFrameCount > 0;
+
+      if (transportMode === "ws") {
+        if (hasLiveFrames && !wsDeliveredCurrentConn && now - wsStartedAt > 4500) {
+          if (wsCamera) {
+            try {
+              wsCamera.close();
+            } catch (_) {}
+          } else if (!wsReconnectTimer) {
+            wsFailCount += 1;
+            if (wsFailCount >= 2) {
+              connectMjpeg(true);
+            } else {
+              connectWsCamera();
+            }
+          }
+        }
+        return;
+      }
+
+      if (transportMode !== "mjpeg") return;
+
       const recentlyAdvanced =
         hasLiveFrames && now - lastFrameCountAdvanceTs < 4500;
 
@@ -1981,6 +2185,7 @@ export function initVisionHud({
     disposed = true;
 
     stopLoop();
+    stopWsCamera();
     clearMjpegTimers();
     stopSnapshotLoop();
     revokeActiveObjectUrl();

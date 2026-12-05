@@ -28,6 +28,8 @@ import {
   type UnoQTriangulation,
 } from "@/lib/uno-q-live";
 import type { TwinCameraPreset } from "@/components/dashboard/pyrobot-twin-3d";
+import { ZeroLagCamera } from "@/components/dashboard/zero-lag-camera";
+import { AnalogJoystick } from "@/components/dashboard/analog-joystick";
 
 const PyroBotTwin3D = dynamic(
   () => import("@/components/dashboard/pyrobot-twin-3d").then((m) => m.PyroBotTwin3D),
@@ -151,7 +153,6 @@ export function UnoQStudio() {
 
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
 
   // Zero-setup auto-connect: connects anyone on wormhole Wi-Fi OR HTTPS website without ever plugging in USB
   useEffect(() => {
@@ -251,7 +252,7 @@ export function UnoQStudio() {
       inFlight = false;
     };
     tick();
-    const id = window.setInterval(tick, 550);
+    const id = window.setInterval(tick, 300);
     return () => {
       active = false;
       window.clearInterval(id);
@@ -261,8 +262,7 @@ export function UnoQStudio() {
   // Crisp HiDPI optical detection overlay over the live UNO Q RGB webcam stream
   useEffect(() => {
     const canvas = hudCanvasRef.current;
-    const img = imgRef.current;
-    if (!canvas || !img) return;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -278,7 +278,7 @@ export function UnoQStudio() {
 
     if (hudMode === "raw" || !status) return;
 
-    const [srcW, srcH] = status.frame_size || [img.naturalWidth || 1280, img.naturalHeight || 720];
+    const [srcW, srcH] = status?.frame_size ?? [1280, 720];
     const scale = Math.min(w / srcW, h / srcH);
     const dispW = srcW * scale;
     const dispH = srcH * scale;
@@ -536,16 +536,7 @@ export function UnoQStudio() {
             <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-black">
               {online ? (
                 <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    ref={imgRef}
-                    src={`${baseUrl}/api/stream.mjpg?n=${streamNonce}`}
-                    alt="Live camera feed from Arduino UNO Q"
-                    decoding="async"
-                    loading="eager"
-                    fetchPriority="high"
-                    className="h-full w-full object-contain"
-                  />
+                  <ZeroLagCamera baseUrl={baseUrl} streamNonce={streamNonce} objectFit="contain" />
                   <canvas ref={hudCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
                   {hudMode === "optical" && ver && (
                     <div className="pointer-events-none absolute bottom-3 left-3 max-w-[85%] rounded-lg border border-brand/60 bg-app/85 px-3 py-1.5 backdrop-blur-md">
@@ -831,44 +822,17 @@ export function UnoQStudio() {
                 </div>
               </div>
 
-              {/* Speed Limit Selector (Slow / Normal / Fast / Max 100%) + Battery Power Check */}
+              <AnalogJoystick
+                baseUrl={baseUrl}
+                online={online}
+                locked={Boolean(safety?.manual_stop)}
+                speedLimit={cfg?.speed_limit ?? 0.5}
+                onSpeedChange={(lim) => void postApi("/api/config", { speed_limit: lim })}
+              />
+
+              {/* Battery Power Check + 3D Triangulation Zero Pose */}
               <div className="flex flex-col gap-2 rounded-xl border border-line bg-fill p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Drive Speed</span>
-                  <span className="font-mono text-[11px] font-semibold text-ink">
-                    {Math.round(((cfg?.speed_limit ?? 0.65) as number) * 100)}%
-                  </span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[
-                    { label: "Slow", pct: "30%", value: 0.3 },
-                    { label: "Normal", pct: "50%", value: 0.5 },
-                    { label: "Fast", pct: "80%", value: 0.8 },
-                    { label: "Max", pct: "100%", value: 1.0 },
-                  ].map((opt) => {
-                    const active = Math.abs((cfg?.speed_limit ?? 0.65) - opt.value) < 0.08;
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        disabled={!online || busyAction}
-                        onClick={() => postApi("/api/config", { speed_limit: opt.value })}
-                        className={cn(
-                          "rounded-lg border px-2 py-1.5 text-center text-[11.5px] font-semibold transition-colors disabled:opacity-45",
-                          active
-                            ? opt.value >= 1.0
-                              ? "border-ember bg-ember text-on-ink"
-                              : "border-brand bg-brand text-on-brand"
-                            : "border-line bg-app text-ink-2 hover:text-ink",
-                        )}
-                      >
-                        <div>{opt.label}</div>
-                        <div className="font-mono text-[10px] opacity-80">{opt.pct}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-1 flex items-center justify-between gap-2 border-t border-line pt-2">
                   <div className="min-w-0">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-2">Battery Power</span>
                     <p className="truncate font-mono text-[11.5px] font-semibold text-ink">
