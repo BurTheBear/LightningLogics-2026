@@ -8,6 +8,7 @@
  *   - Operator control dashboards (`ws://.../ws?role=operator` & REST `/api/*`)
  */
 
+import fs from "node:fs";
 import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -31,8 +32,17 @@ const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 // Telegram alerts: the server forwards fire / blanket / E-stop alerts to the
 // Cloudflare function, which holds the bot token. Off unless PYRO_ALERT_KEY is set.
 // Contract: WEB APP (PRANAV)/AI ASSISTANT (ABHI)/telegram/TELEGRAM-ALERTS.md
-const TELEGRAM_ALERT_URL = process.env.PYRO_TELEGRAM_URL || "https://pyrobot.pages.dev/api/telegram-alert";
-const TELEGRAM_ALERT_KEY = process.env.PYRO_ALERT_KEY || "";
+// `npm run telegram:setup` saves the key in WEB APP (PRANAV)/.pyro-telegram.json (git-ignored).
+const TELEGRAM_SAVED = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, "../../.pyro-telegram.json"), "utf8"));
+  } catch {
+    return {};
+  }
+})();
+const TELEGRAM_ALERT_URL =
+  process.env.PYRO_TELEGRAM_URL || TELEGRAM_SAVED.url || "https://pyrobot.pages.dev/api/telegram-alert";
+const TELEGRAM_ALERT_KEY = process.env.PYRO_ALERT_KEY || TELEGRAM_SAVED.alertKey || "";
 const TELEGRAM_LEVELS = new Set(["fire", "deploy", "clear", "estop"]);
 const TELEGRAM_REPEAT_MS = 30_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;

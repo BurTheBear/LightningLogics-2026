@@ -22,7 +22,7 @@ The bot token only lives on Cloudflare (as a secret), never in git or on the lap
 
 The same alert is sent at most once every 30 s, so the group isn't spammed.
 Alerts from the simulated rover end with "(demo: simulated rover)".
-Spills don't produce alerts on the robot link yet; once they get a `level`, add it to `TELEGRAM_LEVELS`.
+PyroBot is fire/smoke only (no spills), so there are no spill alerts.
 
 ## API
 
@@ -35,25 +35,33 @@ or `{ "test": true }` for a test message. Replies `{ "ok": true, "sent": true }`
 Errors: `401` wrong key, `503` secrets not set, `502` Telegram refused (bad token / chat id).
 
 Files: formatter `formatAlert.mjs` (this folder) · function `WEB APP (PRANAV)/functions/api/telegram-alert.js` ·
-server hook `forwardAlertToTelegram` in `hero-site/server/index.mjs` · test `scripts/telegram-test.mjs`.
+server hook `forwardAlertToTelegram` in `hero-site/server/index.mjs` · setup `scripts/telegram-setup.mjs` · test `scripts/telegram-test.mjs`.
 
 ## One-time setup (~10 min)
 
-1. Telegram → **@BotFather** → `/newbot`, name it **PyroBot**. Copy the token. Don't paste it in chat or git.
+**In Telegram (on your phone):**
+1. Message **@BotFather** → `/newbot`, name it **PyroBot**. Copy the token. Don't paste it in chat or git.
 2. BotFather → `/setuserpic` → PyroBot → send the logo.
-3. BotFather → `/setprivacy` → PyroBot → **Disable** (so the bot can see group messages for step 5).
-4. Make a group **PyroBot Alerts**, add the team and the bot.
-5. Send any message in the group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in your browser.
-   Find `"chat":{"id":-100…` and copy that number, minus sign included. That's the chat id.
-6. Make up a long random alert key (e.g. `openssl rand -hex 24`).
-7. From `WEB APP (PRANAV)/`, after `npx wrangler login`:
-   ```bash
-   npx wrangler pages secret put TELEGRAM_BOT_TOKEN --project-name pyrobot
-   npx wrangler pages secret put TELEGRAM_CHAT_ID --project-name pyrobot
-   npx wrangler pages secret put PYRO_ALERT_KEY --project-name pyrobot
-   ```
-8. Redeploy so the function picks them up: `npm run deploy`.
-9. Test: `PYRO_ALERT_KEY=<key> npm run telegram:test` → "PyroBot is connected" shows up in the group.
-   Add `-- --fire` to send a sample fire alert.
-10. On the laptop running Pyro Connect, start it with the key and the alerts flow automatically:
-    `PYRO_ALERT_KEY=<key> npm run pair -- --sim`
+3. BotFather → `/setprivacy` → PyroBot → **Disable** (so the setup can find the group).
+4. Make a group **PyroBot Alerts**, add the team and the bot, and send any message in it.
+
+**On the team laptop (one command):**
+```bash
+cd "WEB APP (PRANAV)"
+npm install
+npm run telegram:setup
+```
+Paste the token when asked (it's hidden). The script then finds the group's chat id by itself,
+makes the alert key, puts all 3 secrets on Cloudflare (log in if a browser opens), deploys the site,
+and sends a test message to the group. The key is saved in `WEB APP (PRANAV)/.pyro-telegram.json`
+(git-ignored); the Pyro Connect server reads it, so after this, alerts just work whenever the server runs
+on that laptop (e.g. `cd hero-site && npm run pair -- --sim`).
+
+- Sample fire alert: `npm run telegram:test -- --fire`
+- Already deployed some other way? `npm run telegram:setup -- --no-deploy`
+- Another computer running the server: copy `.pyro-telegram.json` to it, or start the server with `PYRO_ALERT_KEY=<key>`.
+
+**By hand instead** (from `WEB APP (PRANAV)/`, after `npx wrangler login`): get the chat id from
+`https://api.telegram.org/bot<TOKEN>/getUpdates` (`"chat":{"id":-100…`, keep the minus), then
+`npx wrangler pages secret put TELEGRAM_BOT_TOKEN --project-name pyrobot` (same for `TELEGRAM_CHAT_ID`
+and `PYRO_ALERT_KEY`), `npm run deploy`, and start the server with `PYRO_ALERT_KEY=<key>`.
