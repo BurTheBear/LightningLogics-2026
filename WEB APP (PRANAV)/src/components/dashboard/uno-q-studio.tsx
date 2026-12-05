@@ -51,6 +51,8 @@ type Detection = {
   bbox_xyxy: [number, number, number, number];
   center_xy: [number, number];
   area_ratio: number;
+  distance_cm?: number;
+  distance_ft?: number;
 };
 
 type ModelItem = {
@@ -337,7 +339,12 @@ export function UnoQStudio() {
       ctx.lineWidth = 2;
       ctx.strokeRect(bx, by, bw, bh);
 
-      const label = `${det.label.toUpperCase()} ${Math.round(det.confidence * 100)}%`;
+      const distCm = det.distance_cm;
+      const distLabel =
+        typeof distCm === "number" && Number.isFinite(distCm)
+          ? ` · ~${(det.distance_ft ?? distCm / 30.48).toFixed(1)} ft (${Math.round(distCm)} cm)`
+          : "";
+      const label = `${det.label.toUpperCase()} ${Math.round(det.confidence * 100)}%${distLabel}`;
       ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
       const tw = ctx.measureText(label).width + 12;
       ctx.fillStyle = "rgba(2, 7, 10, 0.85)";
@@ -811,8 +818,7 @@ export function UnoQStudio() {
                     {nav?.direction_text || "Connect to the Arduino UNO Q to receive live movement guidance."}
                   </p>
                   <p className="mt-1 font-mono text-[11.5px] text-ink-2">
-                    Target: 32 cm · Blanket: {safety?.blanket_loaded ? "Loaded (0°)" : "Deployed (180°)"} · Person clear:{" "}
-                    {nav?.person_clear === false ? "NO (HOLD)" : "YES"}
+                    Target: 1.0 ft (30.5 cm) · Blanket: {safety?.blanket_loaded ? "Loaded (0°)" : "Deployed (180°)"}
                   </p>
                 </div>
               </div>

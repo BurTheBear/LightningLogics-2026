@@ -914,6 +914,7 @@ export function initVisionHud({
           kind: "fire",
           label: String(d.label || "dangerous_fire"),
           confidence: Number(d.confidence) || 0,
+          distanceCm: Number.isFinite(Number(d.distance_cm)) ? Number(d.distance_cm) : null,
           box,
           isPrimary: i === 0 && d.label === "dangerous_fire",
         });
@@ -930,6 +931,7 @@ export function initVisionHud({
           kind: "obstacle",
           label: String(d.label || "obstacle"),
           confidence: Number(d.confidence) || 0,
+          distanceCm: Number.isFinite(Number(d.distance_cm)) ? Number(d.distance_cm) : null,
           box,
           isPrimary: false,
         });
@@ -971,6 +973,7 @@ export function initVisionHud({
         matchedTrackIds.add(bestId);
         tr.targetBox = item.box.slice();
         tr.targetConfidence = item.confidence;
+        tr.distanceCm = item.distanceCm;
         tr.isPrimary = item.isPrimary;
         tr.alphaTarget = 1;
         tr.lastSeenTs = now;
@@ -985,6 +988,7 @@ export function initVisionHud({
           targetBox: item.box.slice(),
           currConfidence: item.confidence,
           targetConfidence: item.confidence,
+          distanceCm: item.distanceCm,
           isPrimary: item.isPrimary,
           alpha: reducedMotion ? 1 : 0.08,
           alphaTarget: 1,
@@ -1744,10 +1748,15 @@ export function initVisionHud({
         c.fill();
 
         let tag = `FIRE LOCK · ${confPct}%`;
+        const dCm = tr.distanceCm ?? (tr.isPrimary ? nav?.standoff_cm : null);
+        const distSuffix =
+          typeof dCm === "number" && Number.isFinite(dCm) && dCm > 0
+            ? ` · ~${(dCm / 30.48).toFixed(1)}FT (${Math.round(dCm)}CM)`
+            : "";
         if (tr.isPrimary && nav?.ready_to_deploy) {
-          tag = `DEPLOY READY · ${confPct}%`;
-        } else if (tr.isPrimary && nav?.standoff_cm != null) {
-          tag += ` · ${Math.round(nav.standoff_cm)}CM`;
+          tag = `STOP 1FT · DEPLOY · ${confPct}%${distSuffix}`;
+        } else {
+          tag += distSuffix;
         }
         drawReticleTag(c, hud, bx, by, bh, tag, COLORS.fire, COLORS.fireRgb, 0.86);
       } else if (tr.label === "safe_candle_or_flame") {
@@ -1825,9 +1834,11 @@ export function initVisionHud({
         c.lineWidth = 1;
         drawCornerBrackets(c, bx + 4, by + 4, Math.max(8, bw - 8), Math.max(8, bh - 8), arm * 0.5);
 
-        const tag = holding
-          ? `PERSON · HOLD · ${confPct}%`
-          : `PERSON · ${confPct}%`;
+        const pDist =
+          typeof tr.distanceCm === "number" && Number.isFinite(tr.distanceCm) && tr.distanceCm > 0
+            ? ` · ~${(tr.distanceCm / 30.48).toFixed(1)}FT (${Math.round(tr.distanceCm)}CM)`
+            : "";
+        const tag = `PERSON · ${confPct}%${pDist}`;
         drawReticleTag(c, hud, bx, by, bh, tag, COLORS.person, COLORS.personRgb, 0.86);
       } else {
         // Obstacles in electric blue #0297DE
@@ -1844,7 +1855,11 @@ export function initVisionHud({
         c.lineWidth = 1.85;
         drawCornerBrackets(c, bx, by, bw, bh, arm);
 
-        const tag = `${formatObstacleName(tr.label)} · ${confPct}%`;
+        const oDist =
+          typeof tr.distanceCm === "number" && Number.isFinite(tr.distanceCm) && tr.distanceCm > 0
+            ? ` · ~${(tr.distanceCm / 30.48).toFixed(1)}FT (${Math.round(tr.distanceCm)}CM)`
+            : "";
+        const tag = `${formatObstacleName(tr.label)} · ${confPct}%${oDist}`;
         drawReticleTag(
           c,
           hud,

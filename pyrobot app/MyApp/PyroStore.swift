@@ -81,6 +81,14 @@ struct VisionDetection: Equatable {
     var confidence: Double
     /// Box around the thing the model found: [left, top, right, bottom] in camera-frame pixels.
     var bbox: [Double]? = nil
+    /// Calibrated approximate distance from camera to the detected object in centimeters.
+    var distanceCm: Double? = nil
+
+    var formattedDistance: String? {
+        guard let cm = distanceCm, cm.isFinite, cm > 0 else { return nil }
+        let ft = cm / 30.48
+        return String(format: "~%.1f ft (%.0f cm)", ft, cm)
+    }
 
     var readableLabel: String {
         switch label {
@@ -571,7 +579,8 @@ final class PyroStore {
             guard let label = item["label"] as? String else { return nil }
             let conf = doubleValue(item["confidence"]) ?? 0.0
             let box = (item["bbox_xyxy"] as? [Any])?.compactMap { doubleValue($0) }
-            return VisionDetection(label: label, confidence: conf, bbox: box?.count == 4 ? box : nil)
+            let distCm = doubleValue(item["distance_cm"])
+            return VisionDetection(label: label, confidence: conf, bbox: box?.count == 4 ? box : nil, distanceCm: distCm)
         }
     }
 

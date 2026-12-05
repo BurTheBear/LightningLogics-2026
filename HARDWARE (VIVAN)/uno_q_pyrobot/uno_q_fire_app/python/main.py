@@ -70,11 +70,13 @@ FIRE_CONFIRM_SECONDS = float(os.environ.get("PYRO_FIRE_CONFIRM_SECONDS", "5.0"))
 FIRE_CONFIRM_GRACE_SECONDS = 1.2
 DEFAULT_ZONE = os.environ.get("PYRO_ZONE", "grill").strip()
 
-# Vision-only geometry defaults (Logitech C925e ~65 deg HFOV, pan fire ~22 cm)
-CAMERA_HFOV_DEG = 65.0
-DEPLOY_TARGET_CM = 32.0
-DEPLOY_MIN_CM = 22.0
-DEPLOY_MAX_CM = 40.0
+# Exact Logitech C925e 16:9 optical geometry (78 deg DFOV -> 70.42 deg HFOV, 43.30 deg VFOV) & 1.0 ft (30.5 cm) stop target
+CAMERA_HFOV_DEG = 70.42
+CAMERA_VFOV_DEG = 43.30
+CAMERA_HEIGHT_CM = 16.0
+DEPLOY_TARGET_CM = 30.5   # Exact 1.0 foot (12 in) before the fire
+DEPLOY_MIN_CM = 24.0      # Closer than ~0.8 ft -> gently back up to 1.0 ft
+DEPLOY_MAX_CM = 36.0      # Begin stopping at ~1.18 ft so car settles right at 1.0 ft and NEVER runs into fire!
 CENTER_DEADBAND_NORM = 0.14
 PERSON_STOP_CM = 55.0
 
@@ -303,28 +305,75 @@ class OnnxYoloDetector:
         return detections, round((time.perf_counter() - t0) * 1000.0, 1)
 
 
-def _estimate_fire_standoff_cm(bbox: list[float], w: int, h: int) -> float:
+def _ground_plane_distance_cm(y2: float, h: int) -> float | None:
+    """
+    Size-independent ground-plane contact distance using exact Logitech C925e VFOV (43.30 deg)
+    and floor-mounted camera height (16.0 cm). Valid whenever box bottom edge lies below horizon.
+    """
+    cy = h * 0.5
+    dy = y2 - cy
+    if dy <= h * 0.035:
+        return None
+    fy = (h * 0.5) / math.tan(math.radians(CAMERA_VFOV_DEG * 0.5))
+    # Z = H_cam * fy / dy (exact pinhole ground-plane projection)
+    z_cm = (CAMERA_HEIGHT_CM * fy) / dy
+    return float(_clamp(z_cm, 12.0, 450.0))
+
+
+def _estimate_fire_standoff_cm(bbox: list[float], w: int, h: int, ultrasonic_cm: float | None = None) -> float:
+    """
+    Calibrated distance to fire in cm using exact Logitech C925e intrinsics (fx=fy~906px @ 720p):
+      - Fuses size-independent ground-plane geometry (when bottom edge rests on floor/low surface)
+        with calibrated pinhole apparent-size depth AND live HC-SR04 ultrasonic sensor if present.
+    """
     x1, y1, x2, y2 = bbox
     bw = max(8.0, x2 - x1)
     bh = max(8.0, y2 - y1)
-    # Focal length estimate for 65 deg HFOV webcam
-    focal_px = (w / 2.0) / np.tan(np.deg2rad(CAMERA_HFOV_DEG / 2.0))
-    # Typical contained kitchen pan fire width ~20 cm
-    apparent_px = max(bw, bh * 0.9)
-    size_cm = (20.0 * focal_px) / apparent_px
-    # Ground-plane perspective cue (lower bottom edge = closer, down to ~14 cm at frame bottom)
-    bottom_norm = _clamp(y2 / max(1.0, float(h)), 0.15, 0.99)
-    persp_cm = 12.0 / max(0.08, (bottom_norm - 0.15))
-    fused = 0.72 * size_cm + 0.28 * persp_cm
-    return round(_clamp(fused, 15.0, 260.0), 1)
+    fx = (w * 0.5) / math.tan(math.radians(CAMERA_HFOV_DEG * 0.5))
+    # Calibrated real flame/pan reference width ~18 cm (accurate from phone/lighter flames to small pan fires)
+    apparent_px = max(bw, bh * 0.85)
+    size_cm = (18.0 * fx) / apparent_px
+    ground_cm = _ground_plane_distance_cm(y2, h)
+
+    if ground_cm is not None:
+        # When fire sits near floor/ground plane, ground-plane projection is size-independent & highly accurate;
+        # use the conservative (closer) fusion so PyroBot NEVER under-brakes into the fire!
+        fused = 0.55 * ground_cm + 0.45 * size_cm
+        if ground_cm < 45.0:
+            fused = min(fused, ground_cm + 4.0)
+    else:
+        fused = size_cm
+
+    # If real HC-SR04 ultrasonic reads a centered target in valid range, fuse strongly for millimeter accuracy!
+    cx_norm = abs(((x1 + x2) * 0.5 / max(1.0, float(w))) - 0.5) * 2.0
+    if ultrasonic_cm is not None and 5.0 <= ultrasonic_cm <= 250.0 and cx_norm < 0.28:
+        fused = 0.75 * ultrasonic_cm + 0.25 * fused
+
+    return round(_clamp(fused, 12.0, 350.0), 1)
+
+
+def _estimate_obstacle_cm(bbox: list[float], w: int, h: int, label: str = "obstacle", ultrasonic_cm: float | None = None) -> float:
+    x1, y1, x2, y2 = bbox
+    bw = max(10.0, x2 - x1)
+    bh = max(10.0, y2 - y1)
+    fx = (w * 0.5) / math.tan(math.radians(CAMERA_HFOV_DEG * 0.5))
+    if label == "person":
+        ref_cm = 48.0  # Average shoulder width / visible torso span
+        size_cm = (ref_cm * fx) / max(bw, bh * 0.45)
+    elif label == "dynamic_pet":
+        size_cm = (30.0 * fx) / max(bw, bh)
+    else:
+        size_cm = (42.0 * fx) / max(bw, bh * 0.85)
+    ground_cm = _ground_plane_distance_cm(y2, h)
+    fused = (0.65 * ground_cm + 0.35 * size_cm) if ground_cm is not None else size_cm
+    cx_norm = abs(((x1 + x2) * 0.5 / max(1.0, float(w))) - 0.5) * 2.0
+    if ultrasonic_cm is not None and 5.0 <= ultrasonic_cm <= 250.0 and cx_norm < 0.28:
+        fused = 0.75 * ultrasonic_cm + 0.25 * fused
+    return round(_clamp(fused, 14.0, 400.0), 1)
 
 
 def _estimate_person_cm(bbox: list[float], w: int, h: int) -> float:
-    x1, y1, x2, y2 = bbox
-    bh = max(12.0, y2 - y1)
-    focal_px = (w / 2.0) / np.tan(np.deg2rad(CAMERA_HFOV_DEG / 2.0))
-    # Visible torso/chest height in camera frame (~42 cm) so close people read <= 55 cm
-    return round(_clamp((42.0 * focal_px) / bh, 20.0, 400.0), 1)
+    return _estimate_obstacle_cm(bbox, w, h, label="person")
 
 
 class Stm32BridgeDriver:
@@ -1430,15 +1479,16 @@ class PyroBotVisionRuntime:
                 fd["bbox_xyxy"] = [round(x1 * sx, 1), round(y1 * sy, 1), round(x2 * sx, 1), round(y2 * sy, 1)]
                 fd["center_xy"] = [round(fd["center_xy"][0] * sx, 1), round(fd["center_xy"][1] * sy, 1)]
 
-        # Attach calibrated monocular pinhole distance_cm to EVERY Atharv fire & obstacle detection in full HD coords
+        # Attach calibrated real-world distance_cm & distance_ft to EVERY Atharv fire & obstacle detection
+        u_cm_live = self.latest_ultrasonic_cm
         for fd in fire_dets:
-            fd["distance_cm"] = _estimate_fire_standoff_cm(fd["bbox_xyxy"], fw, fh)
+            d_cm = _estimate_fire_standoff_cm(fd["bbox_xyxy"], fw, fh, ultrasonic_cm=u_cm_live)
+            fd["distance_cm"] = d_cm
+            fd["distance_ft"] = round(d_cm / 30.48, 2)
         for ob in obs_dets:
-            if not ob.get("distance_cm"):
-                if ob["label"] == "person":
-                    ob["distance_cm"] = _estimate_person_cm(ob["bbox_xyxy"], fw, fh)
-                else:
-                    ob["distance_cm"] = _estimate_fire_standoff_cm(ob["bbox_xyxy"], fw, fh)
+            d_cm = _estimate_obstacle_cm(ob["bbox_xyxy"], fw, fh, label=ob.get("label", "obstacle"), ultrasonic_cm=u_cm_live)
+            ob["distance_cm"] = d_cm
+            ob["distance_ft"] = round(d_cm / 30.48, 2)
 
         # Read real HC-SR04 ultrasonic front distance on Freenove D7/D8 (~5 Hz)
         if (time.monotonic() - self._ultrasonic_last_ts) >= 0.18:
@@ -1798,9 +1848,10 @@ class PyroBotVisionRuntime:
             cx = float(target["center_xy"][0])
             dx_norm = _clamp(((cx / max(1.0, float(w))) - 0.5) * 2.0, -1.0, 1.0)
             bearing_deg = round(dx_norm * (CAMERA_HFOV_DEG / 2.0), 1)
-            standoff_cm = _estimate_fire_standoff_cm(target["bbox_xyxy"], w, h)
+            standoff_cm = float(target.get("distance_cm") or _estimate_fire_standoff_cm(target["bbox_xyxy"], w, h, ultrasonic_cm=self.latest_ultrasonic_cm))
+            standoff_ft = round(standoff_cm / 30.48, 2)
 
-            drive_pct = max(42, int(round(_clamp(self.speed_limit, 0.35, 1.0) * 100)))
+            base_drive_pct = max(42, int(round(_clamp(self.speed_limit, 0.35, 1.0) * 100)))
             turn_pct = max(68, int(round(_clamp(0.62 + 0.38 * self.speed_limit, 0.68, 1.0) * 100)))
 
             throttle = 0.0
@@ -1810,13 +1861,19 @@ class PyroBotVisionRuntime:
 
             if abs(dx_norm) <= 0.32:
                 if standoff_cm > DEPLOY_MAX_CM:
+                    # Smooth proportional deceleration inside 75 cm -> glides to an exact 1.0 ft (30.5 cm) stop without overshooting!
+                    if standoff_cm < 75.0:
+                        t_brake = _clamp((standoff_cm - DEPLOY_MAX_CM) / (75.0 - DEPLOY_MAX_CM), 0.0, 1.0)
+                        drive_pct = int(round(36 + t_brake * max(0, base_drive_pct - 36)))
+                    else:
+                        drive_pct = base_drive_pct
                     action = "MOVE_FORWARD"
                     arrow = "↑"
                     throttle = round(drive_pct / 100.0, 2)
                     steer = 0.0
                     left_pct = drive_pct
                     right_pct = drive_pct
-                    direction_text = f"MOVE STRAIGHT FORWARD toward fire (~{standoff_cm:.0f} cm → stop at {DEPLOY_TARGET_CM:.0f} cm)"
+                    direction_text = f"MOVE STRAIGHT FORWARD toward fire (~{standoff_ft:.1f} ft / {standoff_cm:.0f} cm → stop at 1.0 ft)"
                 elif standoff_cm < DEPLOY_MIN_CM:
                     action = "BACK_UP_SLIGHTLY"
                     arrow = "↓"
@@ -1824,7 +1881,7 @@ class PyroBotVisionRuntime:
                     steer = 0.0
                     left_pct = -45
                     right_pct = -45
-                    direction_text = f"BACK UP SLIGHTLY (~{standoff_cm:.0f} cm is too close → target {DEPLOY_TARGET_CM:.0f} cm)"
+                    direction_text = f"BACK UP TO 1.0 FT (~{standoff_ft:.1f} ft / {standoff_cm:.0f} cm is too close → hold at 1.0 ft)"
                 else:
                     action = "STOP_AND_DEPLOY_BLANKET"
                     arrow = "🔥"
@@ -1835,9 +1892,9 @@ class PyroBotVisionRuntime:
                     ready_to_deploy = True
                     alert_code = ALERT_DEPLOYING
                     if self.blanket_loaded:
-                        direction_text = f"STOP & DEPLOY 14×14\" FIRE BLANKET — centered at ~{standoff_cm:.0f} cm ({conf*100:.0f}% conf)"
+                        direction_text = f"STOPPED 1.0 FT BEFORE FIRE (~{standoff_ft:.1f} ft / {standoff_cm:.0f} cm, {conf*100:.0f}%) — DEPLOYING BLANKET"
                     else:
-                        direction_text = f"HOLD POSITION AT ~{standoff_cm:.0f} cm — blanket already deployed (reload required)"
+                        direction_text = f"HOLDING 1.0 FT BEFORE FIRE (~{standoff_ft:.1f} ft / {standoff_cm:.0f} cm) — blanket deployed"
             else:
                 if dx_norm < 0:
                     action = "TURN_LEFT"

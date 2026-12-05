@@ -12,6 +12,8 @@ export type UnoQLiveDetection = {
   bbox_xyxy: [number, number, number, number];
   center_xy: [number, number];
   area_ratio: number;
+  distance_cm?: number;
+  distance_ft?: number;
 };
 
 export type UnoQSceneVerifier = {

@@ -802,7 +802,7 @@ struct DetectionBoxes: View {
                             .stroke(color, lineWidth: 3)
                             .frame(width: rect.width, height: rect.height)
                             .overlay(alignment: .topLeading) {
-                                Text("\(d.readableLabel) \(d.confidencePct)%")
+                                Text(d.formattedDistance.map { "\(d.readableLabel) \(d.confidencePct)% · \($0)" } ?? "\(d.readableLabel) \(d.confidencePct)%")
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(.black)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
