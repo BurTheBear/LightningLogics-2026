@@ -10,6 +10,7 @@ import { Check, Play, Sparkles, Square, Volume2, X } from "lucide-react";
 import { VoiceRing } from "voice-ring";
 import { ThinkingOrb } from "thinking-orbs";
 import {
+  ELEVEN_VOICES,
   PERSONAS,
   applyPersona,
   pyroSpeak,
@@ -61,6 +62,15 @@ const t = {
     tip: "Tip: Edge has the most natural voices (Microsoft “Natural”). On a Mac, add Premium voices in System Settings › Accessibility › Spoken Content.",
     close: "Done",
     preview: "Preview",
+    engine: "Voice engine",
+    eleven: "ElevenLabs",
+    elevenSub: "Most natural. Needs internet.",
+    device: "This device",
+    deviceSub: "Free, works offline.",
+    elevenVoices: "ElevenLabs voice",
+    elevenDown: "ElevenLabs isn’t set up on the server yet, so Pyro is using this device’s voices.",
+    elevenOk: "Connected",
+    deviceVoices: "Backup voice on this device",
   },
   es: {
     title: "Voz de Pyro",
@@ -83,6 +93,15 @@ const t = {
     tip: "Consejo: Edge tiene las voces más naturales (Microsoft “Natural”). En Mac, agrega voces Premium en Configuración › Accesibilidad › Contenido hablado.",
     close: "Listo",
     preview: "Escuchar",
+    engine: "Motor de voz",
+    eleven: "ElevenLabs",
+    elevenSub: "La más natural. Necesita internet.",
+    device: "Este equipo",
+    deviceSub: "Gratis, funciona sin internet.",
+    elevenVoices: "Voz de ElevenLabs",
+    elevenDown: "ElevenLabs aún no está configurado en el servidor, así que Pyro usa las voces de este equipo.",
+    elevenOk: "Conectado",
+    deviceVoices: "Voz de respaldo en este equipo",
   },
 };
 
@@ -147,7 +166,8 @@ export function VoiceSettings({
   open: boolean;
   onClose: () => void;
 }) {
-  const { prefs, voices, speaking } = useVoiceState();
+  const { prefs, voices, speaking, eleven } = useVoiceState();
+  const elevenOn = prefs.engine === "eleven";
   const reducedMotion = useReducedMotion();
   const [showAll, setShowAll] = useState(false);
   const [previewingUri, setPreviewingUri] = useState<string | null>(null);
@@ -332,6 +352,116 @@ export function VoiceSettings({
           <section>
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">
+                {s.engine}
+              </h3>
+              {elevenOn && eleven === "ok" && (
+                <LiquidGlassPill tone="ok" dot size="xs">
+                  {s.elevenOk}
+                </LiquidGlassPill>
+              )}
+            </div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+              <PersonaCapsule
+                name={s.eleven}
+                blurb={s.elevenSub}
+                active={elevenOn}
+                onSelect={() => setPrefs({ engine: "eleven" })}
+              />
+              <PersonaCapsule
+                name={s.device}
+                blurb={s.deviceSub}
+                active={!elevenOn}
+                onSelect={() => setPrefs({ engine: "browser" })}
+              />
+            </div>
+            {elevenOn && eleven === "down" && (
+              <p className="lg-well mt-2.5 rounded-[20px] px-4 py-3 text-[12.5px] leading-relaxed text-ink-2">
+                {s.elevenDown}
+              </p>
+            )}
+          </section>
+
+          {elevenOn && eleven !== "down" && (
+            <section>
+              <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">
+                {s.elevenVoices}
+              </h3>
+              <ul className="lg-well mt-2.5 divide-y divide-white/[0.07] overflow-hidden rounded-[20px]">
+                {ELEVEN_VOICES.map((v) => {
+                  const selected = prefs.elevenVoice === v.id;
+                  const isPreviewing = activePreviewUri === `eleven:${v.id}`;
+                  return (
+                    <li
+                      key={v.id}
+                      className={cn(
+                        "flex items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-white/[0.04]",
+                        isPreviewing
+                          ? "bg-[#3dbe8b]/[0.09]"
+                          : selected && "bg-[#0297de]/[0.09]",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPrefs({ elevenVoice: v.id })}
+                        aria-pressed={selected}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <span
+                          className={cn(
+                            "grid size-5 shrink-0 place-items-center rounded-full border transition-[background-color,border-color,box-shadow] duration-150",
+                            selected
+                              ? "border-[#0297de] bg-[#0297de] text-[#02070a] shadow-[0_0_14px_-2px_rgba(2,151,222,0.72)]"
+                              : "border-white/[0.22] bg-white/[0.04]",
+                          )}
+                        >
+                          {selected && (
+                            <Check className="size-3" strokeWidth={3} aria-hidden />
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[14px] font-medium text-ink">
+                            {v.name}
+                          </span>
+                          <span className="block truncate text-[12px] text-ink-3">
+                            {v.blurb[lang]} · EN + ES
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isPreviewing) {
+                            pyroStop();
+                            setPreviewingUri(null);
+                          } else {
+                            setPreviewingUri(`eleven:${v.id}`);
+                            pyroSpeak(SAMPLE[lang], lang, { elevenVoice: v.id });
+                          }
+                        }}
+                        aria-label={isPreviewing ? `${s.stop}: ${v.name}` : `${s.preview}: ${v.name}`}
+                        aria-pressed={isPreviewing}
+                        className={cn(
+                          "press grid size-8 shrink-0 place-items-center rounded-full transition-[background-color,border-color,box-shadow,color] duration-150",
+                          isPreviewing
+                            ? "border border-[#ffb45e]/45 bg-[#fc734d] text-[#02070a] shadow-[inset_0_1px_0_rgba(255,255,255,0.40),0_6px_16px_-4px_rgba(252,115,77,0.62)]"
+                            : "lg-pill text-ink",
+                        )}
+                      >
+                        {isPreviewing ? (
+                          <Square className="size-3 fill-current" aria-hidden />
+                        ) : (
+                          <Play className="size-3.5 translate-x-[0.5px] fill-current" aria-hidden />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+          <section>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">
                 {s.style}
               </h3>
               {prefs.persona === "custom" && (
@@ -363,7 +493,7 @@ export function VoiceSettings({
 
           <section>
             <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">
-              {s.voice}
+              {elevenOn ? s.deviceVoices : s.voice}
             </h3>
             {ranked.length === 0 ? (
               <p className="lg-well mt-2.5 rounded-[20px] px-4 py-3 text-[13.5px] leading-relaxed text-ink-2">
