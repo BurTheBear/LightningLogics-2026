@@ -189,9 +189,9 @@ const CAMERA_PRESET_OPTIONS: ReadonlyArray<{
 ];
 
 const THRESHOLD_PRESETS = [
+  { value: 10, label: "10%" },
   { value: 20, label: "20%" },
   { value: 35, label: "35%" },
-  { value: 50, label: "50%" },
 ] as const;
 
 function normalizeBaseUrl(raw: string): string {

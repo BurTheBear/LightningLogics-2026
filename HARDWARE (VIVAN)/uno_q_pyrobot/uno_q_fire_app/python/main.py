@@ -72,9 +72,10 @@ DEFAULT_MODEL = os.environ.get("PYRO_AI_MODEL", os.environ.get("PYRO_FIRE_MODEL"
 DEFAULT_OBSTACLE_MODEL = os.environ.get("PYRO_OBSTACLE_MODEL", "yolo11s_obstacles_v5.onnx").strip()
 # Only load optional scene verifier if explicitly requested via PYRO_VERIFIER_MODEL (avoids false alarms on red LEDs & cuts CPU lag)
 DEFAULT_VERIFIER_MODEL = os.environ.get("PYRO_VERIFIER_MODEL", "").strip()
-DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.20"))
+DEFAULT_CONFIDENCE = float(os.environ.get("PYRO_CONFIDENCE", "0.10"))
 DEFAULT_OBSTACLE_CONF = float(os.environ.get("PYRO_OBSTACLE_CONF", "0.40"))
-AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.20"))
+AUTO_DEPLOY_THRESHOLD = float(os.environ.get("PYRO_DEPLOY_THRESHOLD", "0.10"))
+SMOKE_MIN_CONFIDENCE = 0.50  # Ignore <50% smoke noise when fire threshold is at 10% so robot NEVER spins on false smoke!
 FIRE_CONFIRM_SECONDS = float(os.environ.get("PYRO_FIRE_CONFIRM_SECONDS", "0.0"))
 FIRE_CONFIRM_GRACE_SECONDS = 1.2
 
@@ -141,7 +142,7 @@ YELLOW_BLANKET_REACH_CM = 16.5
 DEPLOY_TARGET_CM = 7.62   # Exact 0.25 foot (3.00 in / 7.62 cm) from camera lens to fire -> yellow blanket on fire!
 DEPLOY_MIN_CM = 6.9       # Closer than 0.226 ft (6.9 cm) -> gently back up to exact 0.25 ft (7.62 cm)
 DEPLOY_MAX_CM = 8.3       # Tight 0.272 ft (8.3 cm) stop window so car settles dead-on 0.25 ft (7.62 cm)!
-CENTER_DEADBAND_NORM = 0.14
+CENTER_DEADBAND_NORM = 0.22
 PERSON_STOP_CM = 55.0
 
 UNIFIED_DEFAULT_NAMES = {
@@ -1214,6 +1215,7 @@ class PyroBotVisionRuntime:
         self.model_error: str | None = None
         self._manual_drive_until = 0.0
         self._manual_drive_lr = (0, 0)
+        self._ai_pulse_until = 0.0
         self._active_primary_dev: str | None = None
         self._probing_primary_dev: str | None = None
         self._primary_cam_ready = threading.Event()
@@ -1619,6 +1621,12 @@ class PyroBotVisionRuntime:
                         self._manual_drive_lr = (0, 0)
                         self._manual_drive_until = 0.0
                     ai_lr = self._target_ai_lr
+                    ai_pulse_until = self._ai_pulse_until
+                    if ai_pulse_until > 0.0 and now >= ai_pulse_until:
+                        # Timed micro-pivot finished -> brake cleanly so next camera frame is crisp & unblurred!
+                        ai_lr = (0, 0)
+                        self._target_ai_lr = (0, 0)
+                        self._ai_pulse_until = 0.0
                     fire_approaching = bool(self.latest_navigation.get("is_dangerous_fire"))
                     u_cm = (
                         self.latest_ultrasonic_cm
@@ -1670,11 +1678,14 @@ class PyroBotVisionRuntime:
                     out_l = int(round(self._smooth_lr[0]))
                     out_r = int(round(self._smooth_lr[1]))
 
-                self.stm32.set_drive(out_l, out_r)
+                self.stm32.set_drive(out_l, out_r, force=(out_l == 0 and out_r == 0))
                 self.triangulator.update_odometry(out_l, out_r, dt)
             except Exception:
                 pass
-            self._stop_event.wait(0.05)
+            # Use crisp 20 ms ticks while a timed micro-pivot pulse is active so braking angle is dead-accurate!
+            with self._lock:
+                pulse_active = self._ai_pulse_until > 0.0
+            self._stop_event.wait(0.02 if pulse_active else 0.05)
 
     def wait_next_frame(self, last_seq: int, annotated: bool = False, timeout: float = 0.5) -> tuple[int, bytes | None]:
         """Instant condition-variable wake when a fresh camera frame arrives (zero polling delay)."""
@@ -1838,14 +1849,22 @@ class PyroBotVisionRuntime:
             obs_dets.extend([_clone_det(ob) for ob in self._latest_async_obs_dets])
             obs_ms = self.last_obstacle_ms
 
-        # Zero-delay fire-track momentum: cache deep-copied FULL-RES boxes under _lock ONLY if fire model unchanged
+        # Zero-delay fire-track momentum: ONLY cache CENTERED fire boxes for 0.30s so straight charging
+        # stays smooth while off-center turns NEVER ghost-spin on stale boxes!
         now_mono = time.monotonic()
         with self._lock:
             if self.fire_detector is unified_det:
-                if any(d["label"] == "dangerous_fire" for d in fire_dets):
-                    self._last_fire_dets_cache = [_clone_det(d) for d in fire_dets if d["label"] == "dangerous_fire"]
-                    self._last_fire_dets_mono = now_mono
-                elif self._last_fire_dets_cache and (now_mono - self._last_fire_dets_mono) <= 0.85:
+                fresh_fires = [d for d in fire_dets if d["label"] == "dangerous_fire"]
+                if fresh_fires:
+                    top_cx = float(fresh_fires[0]["center_xy"][0])
+                    top_dx = abs(((top_cx / max(1.0, float(fw))) - 0.5) * 2.0)
+                    if top_dx <= CENTER_DEADBAND_NORM:
+                        self._last_fire_dets_cache = [_clone_det(d) for d in fresh_fires]
+                        self._last_fire_dets_mono = now_mono
+                    else:
+                        self._last_fire_dets_cache = []
+                        self._last_fire_dets_mono = 0.0
+                elif self._last_fire_dets_cache and (now_mono - self._last_fire_dets_mono) <= 0.30:
                     fire_dets = [_clone_det(d) for d in self._last_fire_dets_cache] + fire_dets
             else:
                 fire_dets = []
@@ -2100,7 +2119,9 @@ class PyroBotVisionRuntime:
                 do_set_alert = int(nav.get("alert_code", ALERT_CLEAR))
                 tgt_l = int(nav["motor_left_pct"])
                 tgt_r = int(nav["motor_right_pct"])
+                pulse_s = float(nav.get("turn_pulse_s") or 0.0)
                 self._target_ai_lr = (tgt_l, tgt_r)
+                self._ai_pulse_until = (now_drive + pulse_s) if (pulse_s > 0.0 and (tgt_l != 0 or tgt_r != 0)) else 0.0
                 self._prev_ai_lr = (
                     float(tgt_l) / 100.0,
                     float(tgt_r) / 100.0,
@@ -2425,21 +2446,32 @@ class PyroBotVisionRuntime:
                         "AEGIS-DRAG Passive Blanket Positioned Over Flame"
                     )
             else:
-                # Off-center fire (|dx_norm| > ±14%): ALWAYS use full ±100% opposing tank-pivot torque to beat 4WD tire scrub + blanket drag!
+                # Off-center fire (|dx_norm| > ±22%): timed micro-pulse opposing tank-pivot so the car
+                # rotates cleanly ONTO the fire and BRAKES BEFORE the next ~500 ms frame (zero 180° overshoot/random spinning!).
+                abs_dx = abs(dx_norm)
+                if abs_dx <= 0.42:
+                    turn_pulse_s = 0.075
+                    piv_pct = 92
+                elif abs_dx <= 0.72:
+                    turn_pulse_s = 0.120
+                    piv_pct = 96
+                else:
+                    turn_pulse_s = 0.170
+                    piv_pct = 100
                 if dx_norm < 0:
                     action = "TURN_LEFT"
                     arrow = "↰"
                     steer = -1.0
-                    left_pct = -100
-                    right_pct = 100
-                    direction_text = f"PIVOT LEFT {abs(bearing_deg):.0f}° to face fire (~{standoff_ft:.2f} ft / {standoff_cm:.2f} cm, {conf*100:.0f}% conf)"
+                    left_pct = -piv_pct
+                    right_pct = piv_pct
+                    direction_text = f"CENTER LEFT {abs(bearing_deg):.0f}° ({int(turn_pulse_s*1000)}ms pulse) toward fire (~{standoff_ft:.2f} ft / {standoff_cm:.2f} cm, {conf*100:.0f}%)"
                 else:
                     action = "TURN_RIGHT"
                     arrow = "↱"
                     steer = 1.0
-                    left_pct = 100
-                    right_pct = -100
-                    direction_text = f"PIVOT RIGHT {abs(bearing_deg):.0f}° to face fire (~{standoff_ft:.2f} ft / {standoff_cm:.2f} cm, {conf*100:.0f}% conf)"
+                    left_pct = piv_pct
+                    right_pct = -piv_pct
+                    direction_text = f"CENTER RIGHT {abs(bearing_deg):.0f}° ({int(turn_pulse_s*1000)}ms pulse) toward fire (~{standoff_ft:.2f} ft / {standoff_cm:.2f} cm, {conf*100:.0f}%)"
 
             return {
                 "action": action,
@@ -2449,6 +2481,7 @@ class PyroBotVisionRuntime:
                 "steer": round(steer, 3),
                 "motor_left_pct": left_pct,
                 "motor_right_pct": right_pct,
+                "turn_pulse_s": turn_pulse_s if abs(dx_norm) > CENTER_DEADBAND_NORM else 0.0,
                 "bearing_deg": bearing_deg,
                 "dx_norm": round(dx_norm, 3),
                 "standoff_cm": standoff_cm,
@@ -2492,36 +2525,24 @@ class PyroBotVisionRuntime:
                 "timestamp": now,
             }
 
-        # 5. Smoke only
-        if smokes:
-            s = smokes[0]
+        # 5. Smoke only (monitor calmly — NEVER spin randomly on low-confidence smoke when fire threshold is 10%!)
+        high_conf_smokes = [s for s in smokes if float(s.get("confidence", 0.0)) >= SMOKE_MIN_CONFIDENCE]
+        if high_conf_smokes:
+            s = high_conf_smokes[0]
             cx = float(s["center_xy"][0])
             dx_norm = _clamp(((cx / max(1.0, float(w))) - 0.5) * 2.0, -1.0, 1.0)
             bearing_deg = round(dx_norm * (CAMERA_HFOV_DEG / 2.0), 1)
-            steer = 0.0
-            left_pct = 0
-            right_pct = 0
-            if abs(dx_norm) > 0.22:
-                # Use strong 95-100% Freenove 4WD opposing pivot torque so smoke inspection never stalls
-                turn_pct = int(round(_clamp(0.95 + 0.05 * self.speed_limit, 0.95, 1.0) * 100))
-                steer = -round(turn_pct / 100.0, 2) if dx_norm < 0 else round(turn_pct / 100.0, 2)
-                left_pct = -turn_pct if dx_norm < 0 else turn_pct
-                right_pct = turn_pct if dx_norm < 0 else -turn_pct
-                action = "INSPECT_SMOKE_LEFT" if dx_norm < 0 else "INSPECT_SMOKE_RIGHT"
-                arrow = "↰" if dx_norm < 0 else "↱"
-                direction_text = f"SMOKE DETECTED ({s['confidence']*100:.0f}%) — TURN {'LEFT' if dx_norm < 0 else 'RIGHT'} {abs(bearing_deg):.0f}° to inspect"
-            else:
-                action = "MONITOR_SMOKE"
-                arrow = "👁️"
-                direction_text = f"SMOKE DETECTED ({s['confidence']*100:.0f}%) — Holding & monitoring for flame"
+            action = "MONITOR_SMOKE"
+            arrow = "👁️"
+            direction_text = f"SMOKE DETECTED ({s['confidence']*100:.0f}%) — Holding & monitoring for flame"
             return {
                 "action": action,
                 "arrow": arrow,
                 "direction_text": direction_text,
                 "throttle": 0.0,
-                "steer": round(steer, 3),
-                "motor_left_pct": left_pct,
-                "motor_right_pct": right_pct,
+                "steer": 0.0,
+                "motor_left_pct": 0,
+                "motor_right_pct": 0,
                 "bearing_deg": bearing_deg,
                 "dx_norm": round(dx_norm, 3),
                 "standoff_cm": None,
@@ -3793,9 +3814,9 @@ async def api_config(request: Request) -> JSONResponse:
     try:
         with runtime._lock:
             if "conf_threshold" in body:
-                runtime.conf_threshold = float(_clamp(float(body["conf_threshold"]), 0.10, 0.95))
+                runtime.conf_threshold = float(_clamp(float(body["conf_threshold"]), 0.05, 0.95))
             if "deploy_threshold" in body:
-                runtime.deploy_threshold = float(_clamp(float(body["deploy_threshold"]), 0.15, 0.99))
+                runtime.deploy_threshold = float(_clamp(float(body["deploy_threshold"]), 0.05, 0.99))
             if "fire_confirm_seconds" in body:
                 runtime.fire_confirm_seconds = float(_clamp(float(body["fire_confirm_seconds"]), 0.0, 30.0))
             if "speed_limit" in body:

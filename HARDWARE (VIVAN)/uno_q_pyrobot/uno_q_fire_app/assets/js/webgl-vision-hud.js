@@ -17,7 +17,7 @@ const VALID_MODES = new Set(["optical", "thermal", "raw"]);
 const DEFAULT_SRC_WIDTH = 1280;
 const DEFAULT_SRC_HEIGHT = 720;
 const CAMERA_HFOV_DEG = 70.42;
-const CENTER_DEADBAND_NORM = 0.14; // matches python/main.py (±14% of dx_norm dead-straight fire pursuit band)
+const CENTER_DEADBAND_NORM = 0.22; // matches python/main.py (±14% of dx_norm dead-straight fire pursuit band)
 const COMPASS_SPAN_DEG = 35.0; // -35° ... 0° ... +35°
 
 let activeStreamUrl = "/api/stream.mjpg";

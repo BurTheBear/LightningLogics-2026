@@ -247,6 +247,9 @@ export function getSavedUnoQUrl(): string {
   const isHttpsPage = window.location.protocol === "https:";
   const sanitizeForPage = (candidate: string): string => {
     const clean = candidate.trim().replace(/\/+$/, "");
+    if (LEGACY_BUILT_IN_TUNNELS.has(clean)) {
+      return PUBLIC_UNOQ_TUNNEL_URL;
+    }
     if (isHttpsPage && clean.startsWith("http://") && !clean.includes("127.0.0.1") && !clean.includes("localhost")) {
       return PUBLIC_UNOQ_TUNNEL_URL;
     }
