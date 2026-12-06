@@ -119,12 +119,22 @@ def send_telegram_alert(level: str, title: str, detail: str = "", confidence: fl
             req = urllib.request.Request(
                 TELEGRAM_ALERT_URL,
                 data=json.dumps({"alert": alert}).encode(),
-                headers={"content-type": "application/json", "x-pyro-alert-key": TELEGRAM_ALERT_KEY},
+                # Cloudflare answers 403 to Python's default "Python-urllib" user agent, so name ourselves.
+                headers={
+                    "content-type": "application/json",
+                    "x-pyro-alert-key": TELEGRAM_ALERT_KEY,
+                    "user-agent": "PyroBot-UNO-Q/1.0",
+                },
                 method="POST",
             )
             urllib.request.urlopen(req, timeout=8).read()
+            print(f"[telegram] alert sent: {title}")
         except Exception as exc:  # no internet etc.: the robot keeps working
             print(f"[telegram] alert not sent: {exc}")
+            try:
+                runtime._push_log("warning", f"Telegram alert not sent: {exc}")
+            except Exception:
+                pass
 
     threading.Thread(target=_post, daemon=True).start()
 ULTRASONIC_TTL_S = 2.0
