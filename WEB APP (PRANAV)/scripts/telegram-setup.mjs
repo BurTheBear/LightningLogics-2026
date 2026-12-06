@@ -96,6 +96,8 @@ function trackGroups(groups, updates) {
 }
 
 async function findChatId(token, botUsername) {
+  // Manual way: set TELEGRAM_CHAT_ID (from https://api.telegram.org/bot<TOKEN>/getUpdates, "chat":{"id":-100...}).
+  if (process.env.TELEGRAM_CHAT_ID) return { id: Number(process.env.TELEGRAM_CHAT_ID), title: GROUP_NAME };
   // A webhook blocks getUpdates; this bot is send-only, so remove any.
   await telegram(token, "deleteWebhook").catch(() => {});
   const groups = new Map();
@@ -123,7 +125,7 @@ async function findChatId(token, botUsername) {
       say(`\n     https://t.me/${botUsername}?startgroup=pyro\n`);
       say(`   Pick "Create a new group" (name it "${GROUP_NAME}") or an existing group, then add your team.`);
       say(`   Already added it? In that group, send: /start@${botUsername}  (bots ignore normal messages)`);
-      say("⏳ Waiting for the bot to join (up to 10 min)...");
+      say("⏳ Waiting for the bot to join (up to 10 min)... Don't click inside this window: on Windows that pauses the script (press Enter if it did).");
       shownLink = true;
     }
   }
