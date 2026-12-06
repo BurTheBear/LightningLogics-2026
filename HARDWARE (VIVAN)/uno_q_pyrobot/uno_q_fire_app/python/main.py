@@ -3635,6 +3635,7 @@ async def ws_control_zero_lag(websocket: WebSocket) -> None:
                             runtime.latest_navigation["motor_left_pct"] = 0
                             runtime.latest_navigation["motor_right_pct"] = 0
                         runtime.stm32.trigger_estop()
+                    send_telegram_alert("estop", "E-stop pressed", detail="All drive motors halted.")
 
                 await asyncio.to_thread(_ws_latch_estop)
                 await websocket.send_text('{"ok":true,"manual_stop":true,"motor_left_pct":0,"motor_right_pct":0}')
