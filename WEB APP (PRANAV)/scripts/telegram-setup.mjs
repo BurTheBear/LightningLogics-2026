@@ -134,6 +134,7 @@ async function findChatId(token, botUsername) {
 
 function wrangler(wranglerArgs, input) {
   const r = spawnSync("npx", ["wrangler", ...wranglerArgs], {
+    shell: process.platform === "win32", // Windows runs npx.cmd, which needs a shell
     cwd: ROOT,
     input,
     encoding: "utf8",
@@ -202,7 +203,7 @@ for (const [name, value] of [
 
 if (!args.has("--no-deploy")) {
   say("\n🚀 Deploying the site so the secrets take effect (a few minutes)...");
-  const r = spawnSync("npm", ["run", "deploy"], { cwd: ROOT, stdio: "inherit" });
+  const r = spawnSync("npm", ["run", "deploy"], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
   if (r.status !== 0) fail("Deploy failed. Fix the build error above, then run `npm run deploy` and `npm run telegram:test`.");
 }
 
