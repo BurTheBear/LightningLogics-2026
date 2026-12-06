@@ -5,10 +5,13 @@
  *
  * Secret (set once): npm run voice:setup
  *   (or: npx wrangler pages secret put ELEVENLABS_API_KEY --project-name pyrobot)
- * Optional: ELEVENLABS_MODEL (default eleven_flash_v2_5, fast and speaks English + Spanish)
+ * Optional: ELEVENLABS_MODEL (default eleven_v3: the most human-sounding model;
+ *   it reads the mood of the sentence, breathes and pauses like a person).
+ *   If v3 ever fails we retry once with eleven_multilingual_v2 so Pyro never goes quiet.
  *
- *   GET  /api/tts                          -> { ok, configured, voices }
- *   POST /api/tts { text, lang, voice, speed } -> audio/mpeg
+ *   GET  /api/tts                                  -> { ok, configured, voices, model }
+ *   POST /api/tts { text, lang, voice, speed, tone } -> audio/mpeg
+ *   tone (optional): "calm" | "serious" | "friendly" — a v3 delivery hint, never spoken
  *
  * Guard rails so nobody can burn our credits: only our own sites may call it
  * (CORS + Origin check), at most 900 characters per request, and only the
@@ -24,6 +27,39 @@ const VOICES = {
 };
 const DEFAULT_VOICE = "sarah";
 const MAX_CHARS = 900;
+const DEFAULT_MODEL = "eleven_v3";
+const BACKUP_MODEL = "eleven_multilingual_v2";
+const TONES = new Set(["calm", "serious", "friendly"]);
+
+// v3 understands [audio tags] as directions; older models would read them out loud.
+const isV3 = (model) => model.startsWith("eleven_v3");
+const stripTags = (text) => text.replace(/\[[a-z ]{2,24}\]\s*/gi, "").trim();
+
+function speechBody(model, text, lang, speed, tone) {
+  if (isV3(model)) {
+    return {
+      text: tone ? `[${tone}] ${text}` : text,
+      model_id: model,
+      language_code: lang,
+      // v3 "Natural" stability: close to a real recording, still expressive.
+      voice_settings: { stability: 0.5, similarity_boost: 0.8, use_speaker_boost: true, speed },
+    };
+  }
+  return {
+    text: stripTags(text),
+    model_id: model,
+    language_code: lang,
+    voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true, speed },
+  };
+}
+
+function elevenRequest(env, voiceId, body) {
+  return fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "content-type": "application/json", accept: "audio/mpeg" },
+    body: JSON.stringify(body),
+  });
+}
 
 const ALLOWED_ORIGINS = [
   /^https:\/\/pyrobot-six\.vercel\.app$/,
@@ -62,7 +98,11 @@ export function onRequestOptions({ request }) {
 }
 
 export function onRequestGet({ request, env }) {
-  return json(200, { ok: true, configured: Boolean(env.ELEVENLABS_API_KEY), voices: Object.keys(VOICES) }, allowedOrigin(request));
+  return json(
+    200,
+    { ok: true, configured: Boolean(env.ELEVENLABS_API_KEY), voices: Object.keys(VOICES), model: env.ELEVENLABS_MODEL || DEFAULT_MODEL },
+    allowedOrigin(request),
+  );
 }
 
 export async function onRequestPost({ request, env }) {
@@ -86,16 +126,14 @@ export async function onRequestPost({ request, env }) {
   const voiceId = VOICES[body.voice] || VOICES[DEFAULT_VOICE];
   const speed = Math.min(1.2, Math.max(0.7, Number(body.speed) || 1));
 
-  const el = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
-    method: "POST",
-    headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "content-type": "application/json", accept: "audio/mpeg" },
-    body: JSON.stringify({
-      text,
-      model_id: env.ELEVENLABS_MODEL || "eleven_flash_v2_5",
-      language_code: lang,
-      voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true, speed },
-    }),
-  });
+  const tone = TONES.has(body.tone) ? body.tone : null;
+  const model = env.ELEVENLABS_MODEL || DEFAULT_MODEL;
+
+  let el = await elevenRequest(env, voiceId, speechBody(model, text, lang, speed, tone));
+  // Key/quota problems won't fix themselves; anything else gets one retry on the backup model.
+  if (!el.ok && el.status !== 401 && el.status !== 402 && model !== BACKUP_MODEL) {
+    el = await elevenRequest(env, voiceId, speechBody(BACKUP_MODEL, text, lang, speed, tone));
+  }
   if (!el.ok) {
     const detail = await el.text().catch(() => "");
     return json(502, { ok: false, error: `ElevenLabs said ${el.status}`, detail: detail.slice(0, 300) }, origin);

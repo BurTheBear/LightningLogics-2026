@@ -1,6 +1,6 @@
 # PyroBot pitch: run of show (Gaicom AI Hackathon 2026)
 
-**Deck:** https://claude.ai/artifact/Lid3EKzjhmyUGL3A7i36zY (23 slides, doodle sketchbook style, speaker notes on every slide; Present mode plays the videos and animations)
+**Deck:** https://claude.ai/artifact/Lid3EKzjhmyUGL3A7i36zY (24 slides, doodle sketchbook style, speaker notes on every slide; Present mode plays the videos and animations)
 **Live site:** https://pyrobot-six.vercel.app
 
 | # | Slide | Time | Notes |
@@ -18,8 +18,9 @@
 | 18 | Agentic workflow | 0:45 | AGENTS.md routing, git-sync hook, 40/78 commits |
 | 19 | Prompt engineering | 0:45 | Pyro's real system prompt, guardrails, 37 safety tests |
 | 20 | Website and app | 0:30 | Highlights only, they saw it live |
-| 21 | 🎙 Claude asks "Would a real restaurant use this?" | 0:10 | "Glad you asked, Claude. We went and found out." |
-| 22 | Lokal Eatery & Bar | 1:00 | **Fill in their real quote and insights** |
-| 23 | Thank you | 0:20 | Questions |
+| 21 | Pyro's voice: ElevenLabs | 0:30 | v3 voice, mood hints, 0.8 s to first word. "You already heard it: every Claude question was ElevenLabs." |
+| 22 | 🎙 Claude asks "Would a real restaurant use this?" | 0:10 | "Glad you asked, Claude. We went and found out." |
+| 23 | Lokal Eatery & Bar | 1:00 | **Fill in their real quote and insights** |
+| 24 | Thank you | 0:20 | Questions |
 
-Before presenting: fill the Lokal quote on slide 22, check the team list on slide 23, and test the room speakers (slides 1, 6, 15, 21 play sound).
+Before presenting: fill the Lokal quote on slide 23, check the team list on slide 24, and test the room speakers (slides 1, 6, 15, 22 play sound).

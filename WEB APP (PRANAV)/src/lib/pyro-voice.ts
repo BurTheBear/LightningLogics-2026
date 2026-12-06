@@ -174,6 +174,10 @@ function forSpeech(text: string) {
     .replace(/(\d)\s*°/g, "$1 degrees")
     .replace(/(\d)\s*″/g, "$1 inch")
     .replace(/\bE-stop\b/gi, "E stop")
+    .replace(/\bAEGIS-DRAG\b/g, "Aegis Drag")
+    .replace(/\bUNO Q\b/g, "Uno Q")
+    .replace(/\bPyroBot\b/g, "Pyro Bot")
+    .replace(/https?:\/\/\S+/g, "the link")
     .replace(/[*_#`>]/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -240,14 +244,23 @@ function stopAudio() {
   cancelAnimationFrame(raf);
 }
 
-async function fetchClip(text: string, l: VoiceLang, voice: string, speed: number, signal: AbortSignal) {
-  const key = `${voice}|${l}|${speed.toFixed(2)}|${text}`;
+type Tone = "calm" | "serious" | "friendly";
+
+/** A delivery hint for ElevenLabs v3 (never spoken): serious for emergencies, calm for safety steps. */
+function toneFor(text: string): Tone {
+  if (/\b(911|evacuat\w*|get (everyone )?out|emergency|emergencia|evacú\w*|llam\w* al 911|salgan)\b/i.test(text)) return "serious";
+  if (/\b(never|don't|do not|nunca|no (use|eches|uses))\b.*\bwater\b|\bagua\b/i.test(text)) return "calm";
+  return "friendly";
+}
+
+async function fetchClip(text: string, l: VoiceLang, voice: string, speed: number, tone: Tone, signal: AbortSignal) {
+  const key = `${voice}|${l}|${speed.toFixed(2)}|${tone}|${text}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const res = await fetch(ttsUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text, lang: l, voice, speed }),
+    body: JSON.stringify({ text, lang: l, voice, speed, tone }),
     signal,
   });
   if (!res.ok) {
@@ -308,11 +321,15 @@ async function elevenSpeak(text: string, lang: string, override: Override | unde
   const voice = override?.elevenVoice ?? state.prefs.elevenVoice;
   const speed = Math.min(1.2, Math.max(0.7, override?.rate ?? state.prefs.rate));
   const volume = override?.volume ?? state.prefs.volume;
-  // Long answers go in pieces of up to ~800 characters; the next one is fetched while this one plays.
+  const tone = toneFor(clean);
+  // The first sentence goes on its own so Pyro starts talking in about a second;
+  // the rest go in bigger pieces (more natural flow) that are made while the first one plays.
   const parts: string[] = [];
+  const all = chunks(clean);
+  if (all.length > 1) parts.push(all.shift()!);
   let cur = "";
-  for (const c of chunks(clean)) {
-    if ((cur + " " + c).length > 800 && cur) {
+  for (const c of all) {
+    if ((cur + " " + c).length > 450 && cur) {
       parts.push(cur);
       cur = c;
     } else cur = cur ? `${cur} ${c}` : c;
@@ -320,8 +337,8 @@ async function elevenSpeak(text: string, lang: string, override: Override | unde
   if (cur) parts.push(cur);
   const ac = new AbortController();
   aborter = ac;
-  const timeout = setTimeout(() => ac.abort(), 12_000);
-  const urls = parts.map((p) => fetchClip(p, l, voice, speed, ac.signal));
+  const timeout = setTimeout(() => ac.abort(), 15_000);
+  const urls = parts.map((p) => fetchClip(p, l, voice, speed, tone, ac.signal));
   urls.forEach((u) => u.catch(() => {}));
   try {
     for (let i = 0; i < parts.length; i++) {
