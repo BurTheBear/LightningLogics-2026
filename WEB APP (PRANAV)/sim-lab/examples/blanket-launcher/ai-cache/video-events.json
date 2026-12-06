@@ -1,0 +1,13 @@
+{
+  "match": "rt-v1",
+  "response": {
+    "events": [
+      { "frame": 51, "t": 0.425, "kind": "latch-released", "label": "Servo pin clears the arm", "confidence": 0.82, "evidence": "Frames 50→52: the yellow tip marker leaves its rest position; the servo horn has already rotated away." },
+      { "frame": 76, "t": 0.636, "kind": "chassis-lifted", "label": "Front wheels lift", "confidence": 0.7, "evidence": "A gap opens under the front wheels while the arm is still accelerating; the green chassis marker rotates counter-clockwise." },
+      { "frame": 86, "t": 0.715, "kind": "arm-hit-stop", "label": "Arm hits the stop", "confidence": 0.86, "evidence": "Tip marker reverses direction abruptly; motion blur on the arm drops to zero within one frame." },
+      { "frame": 92, "t": 0.764, "kind": "blanket-released", "label": "Blanket leaves the tray", "confidence": 0.78, "evidence": "The orange bundle separates from the tray lip and continues on a shallow arc." },
+      { "frame": 147, "t": 1.223, "kind": "blanket-landed", "label": "Blanket lands short", "confidence": 0.84, "evidence": "Bundle touches the floor between the 500 mm mark and the end of the tape, well short of the 3 m target." }
+    ],
+    "notes": "The arm reaches the stop later and the blanket leaves slower than the twin predicts — consistent with less stored energy than rated. The chassis rocks back at the stop but does not tip."
+  }
+}

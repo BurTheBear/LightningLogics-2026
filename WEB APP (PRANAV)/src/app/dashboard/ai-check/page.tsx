@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LenisPanel } from "@/components/dashboard/lenis-panel";
 import { PageHeader } from "@/components/dashboard/shell";
 import { AiCheck } from "./ai-check";
 
@@ -10,9 +11,9 @@ export default function AiCheckPage() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="AI safety check" />
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
+      <LenisPanel contentClassName="p-5 sm:p-6">
         <AiCheck />
-      </div>
+      </LenisPanel>
     </div>
   );
 }

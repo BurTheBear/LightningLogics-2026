@@ -14,10 +14,10 @@ const steps = [
   },
   {
     img: "/images/demo-confirm.jpg",
-    alt: "Demo still: PyroBot drives straight to a 1.0 ft standoff while alerting the companion app",
-    title: "Moves in at 50%+ confidence.",
-    tag: "Over 50% sure",
-    body: "Above 50% confidence, PyroBot drives straight to a 1.0 ft (30.5 cm) standoff without waiting and alerts the station. Anyone can hit E-STOP to halt all 4WD motors immediately.",
+    alt: "Demo still: PyroBot drives straight to an exact 0.25 ft camera-to-fire stop while alerting the companion app",
+    title: "Moves in at 20%+ confidence.",
+    tag: "Over 20% sure",
+    body: "Above 20% confidence, PyroBot drives straight to an exact 0.25 ft (7.62 cm) camera-to-fire stop so its front yellow fire blanket covers the fire directly, and alerts the station. Anyone can hit E-STOP to halt all 4WD motors immediately.",
   },
   {
     img: "/images/demo-smother.jpg",

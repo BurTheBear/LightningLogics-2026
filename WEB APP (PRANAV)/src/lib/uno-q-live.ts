@@ -4,6 +4,8 @@
 export const UNOQ_STORAGE_KEY = "pyro.unoq.url";
 export const DEFAULT_UNOQ_URL =
   (typeof process !== "undefined" && process.env.NEXT_PUBLIC_UNO_Q_URL) || "http://127.0.0.1:7000";
+export const DEFAULT_TARGET_STANDOFF_CM = 7.62; // 0.25 ft exact camera-to-fire stop (front yellow blanket covers fire directly)
+export const DEFAULT_FIRE_THRESHOLD_PCT = 20; // 20% AI fire detection threshold
 
 export type UnoQLiveDetection = {
   class_id: number;
@@ -104,6 +106,13 @@ export type UnoQLiveSnapshot = {
     bearing_deg: number;
     standoff_cm: number | null;
     target_standoff_cm: number;
+    ultrasonic_cm?: number | null;
+    front_clearance_cm?: number | null;
+    standoff_locked?: boolean;
+    spatial_3d?: {
+      ultrasonic_cm?: number | null;
+      front_clearance_cm?: number | null;
+    } | null;
     person_clear: boolean;
     obstacle_blocking: boolean;
     ready_to_deploy: boolean;
@@ -138,7 +147,8 @@ let defaultTunnelSynced = false;
 let queryParamApplied = false;
 let memorySavedUnoQUrl: string | null = null;
 
-const SNAPSHOT_TTL_MS = 900;
+const SNAPSHOT_TTL_MS = 180;
+const OFFLINE_SNAPSHOT_TTL_MS = 900;
 const DISCOVERY_COOLDOWN_MS = 15_000;
 
 let cachedSnapshot: UnoQLiveSnapshot | null = null;
@@ -433,7 +443,8 @@ export async function fetchUnoQSnapshot(timeoutMs = 3500): Promise<UnoQLiveSnaps
   if (typeof window === "undefined") return null;
   syncUnoQDefaultTunnelOnce();
   const currentUrl = getSavedUnoQUrl();
-  if (cachedSnapshotUrl === currentUrl && Date.now() - cachedSnapshotAt < SNAPSHOT_TTL_MS) {
+  const cacheTtl = cachedSnapshot !== null ? SNAPSHOT_TTL_MS : OFFLINE_SNAPSHOT_TTL_MS;
+  if (cachedSnapshotUrl === currentUrl && Date.now() - cachedSnapshotAt < cacheTtl) {
     return cachedSnapshot;
   }
   if (inFlightSnapshot) {
@@ -746,6 +757,53 @@ export function getActiveUnoQModels(snap: UnoQLiveSnapshot): {
   };
 }
 
+export function extractUltrasonicCm(snap: UnoQLiveSnapshot | null | undefined): number | null {
+  if (!snap?.navigation) return null;
+  const direct = snap.navigation.ultrasonic_cm;
+  if (typeof direct === "number" && Number.isFinite(direct)) return direct;
+  const spatial = snap.navigation.spatial_3d?.ultrasonic_cm;
+  if (typeof spatial === "number" && Number.isFinite(spatial)) return spatial;
+  return null;
+}
+
+export function formatUnoQNavAction(
+  action: string | null | undefined,
+  targetStandoffCm: number = DEFAULT_TARGET_STANDOFF_CM,
+): string {
+  const stopFt = (
+    (Number.isFinite(targetStandoffCm) && targetStandoffCm > 0 ? targetStandoffCm : DEFAULT_TARGET_STANDOFF_CM) / 30.48
+  ).toFixed(2);
+  const code = (action || "").trim().toUpperCase();
+  switch (code) {
+    case "TURN_LEFT":
+      return "TURN LEFT";
+    case "TURN_RIGHT":
+      return "TURN RIGHT";
+    case "MOVE_FORWARD":
+      return "MOVE FORWARD";
+    case "BACK_UP_SLIGHTLY":
+      return `BACK UP TO ${stopFt} FT`;
+    case "FIRE_STANDOFF_HOLD":
+      return `STOPPED ${stopFt} FT`;
+    case "DRAG_BLANKET_READY":
+      return `STOPPED ${stopFt} FT · BLANKET READY`;
+    case "CONFIRMING_FIRE":
+      return `STOPPED ${stopFt} FT · CONFIRMING`;
+    case "STOP_AND_DEPLOY_BLANKET":
+      return `STOPPED ${stopFt} FT · DEPLOY READY`;
+    case "ESTOP_HALT":
+      return "E-STOP HALT";
+    case "PATROL_CLEAR":
+      return "PATROL CLEAR";
+    case "IGNORE_SAFE_FLAME":
+      return "SAFE FLAME IGNORED";
+    case "":
+      return "STANDBY";
+    default:
+      return code.replace(/_/g, " ");
+  }
+}
+
 function formatDetections(dets: UnoQLiveDetection[], emptyText: string): string {
   if (!dets.length) return emptyText;
   return dets.map((d) => `${d.label} (${Math.round(d.confidence * 100)}%)`).join(", ");
@@ -762,25 +820,39 @@ export function buildLiveFireReply(
   const hasFrame = snap.frame_count > 0;
   const snapshotUrl = hasFrame ? getUnoQSnapshotUrl() : undefined;
   const models = getActiveUnoQModels(snap);
+  const targetCm =
+    typeof nav.target_standoff_cm === "number" && Number.isFinite(nav.target_standoff_cm)
+      ? nav.target_standoff_cm
+      : DEFAULT_TARGET_STANDOFF_CM;
+  const targetFt = (targetCm / 30.48).toFixed(2);
+  const confThresholdPct =
+    typeof snap.config?.conf_threshold === "number" && Number.isFinite(snap.config.conf_threshold)
+      ? Math.round(snap.config.conf_threshold * 100)
+      : DEFAULT_FIRE_THRESHOLD_PCT;
+  const ultrasonicCm = extractUltrasonicCm(snap);
+  const actionLabel = formatUnoQNavAction(nav.action, targetCm);
   const fireSummary = formatDetections(snap.fire_detections, lang === "es" ? "ninguna" : "none");
   const obstacleSummary = formatDetections(snap.obstacle_detections, lang === "es" ? "despejado (sin personas ni obstáculos)" : "clear (no humans or obstacles)");
   const verifierText = ver
     ? `v5 Scene Verifier: ${ver.scene_class} · level ${ver.fire_level} · fire ${Math.round(ver.fire_present_prob * 100)}% · danger ${Math.round(ver.is_dangerous_prob * 100)}% (${ver.inference_ms} ms)`
     : null;
+  const bearingLabel = `${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°`;
   const navBullet: { icon: "ok" | "warn"; text: string } = {
     icon: nav.is_dangerous_fire || safety.manual_stop ? "warn" : "ok",
-    text: `Navigation: ${nav.arrow ? `${nav.arrow} ` : ""}${nav.action} · Motors L:${nav.motor_left_pct}% / R:${nav.motor_right_pct}%${
-      nav.standoff_cm != null ? ` · Standoff ~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm, ${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°)` : ""
-    }`,
+    text: `Navigation: ${nav.arrow ? `${nav.arrow} ` : ""}${actionLabel} · Bearing ${bearingLabel} · Motors L ${nav.motor_left_pct}% · R ${nav.motor_right_pct}%${
+      nav.standoff_cm != null
+        ? ` · Fire ~${(nav.standoff_cm / 30.48).toFixed(2)} ft (${Math.round(nav.standoff_cm)} cm vs ${targetFt} ft / ${targetCm.toFixed(2)} cm stop)`
+        : ` · Stop target ${targetFt} ft (${targetCm.toFixed(2)} cm)`
+    }${ultrasonicCm != null ? ` · Ultrasonic ${Math.round(ultrasonicCm)} cm` : ""} · AI threshold ${confThresholdPct}%`,
   };
   const baseStatus: { icon: "ok" | "warn"; text: string }[] = [
     navBullet,
     ...(verifierText
-      ? [{ icon: (ver && ver.is_dangerous_prob >= 0.5 ? "warn" : "ok") as "ok" | "warn", text: verifierText }]
+      ? [{ icon: (ver && ver.is_dangerous_prob >= 0.2 ? "warn" : "ok") as "ok" | "warn", text: verifierText }]
       : []),
     {
       icon: snap.fire_detections.some((d) => d.label === "dangerous_fire" || d.label === "smoke") ? "warn" : "ok",
-      text: `Fire detections: ${fireSummary}`,
+      text: `Fire detections (≥${confThresholdPct}%): ${fireSummary}`,
     },
     {
       icon: nav.obstacle_blocking ? "warn" : "ok",
@@ -794,7 +866,7 @@ export function buildLiveFireReply(
       icon: safety.manual_stop ? "warn" : safety.stm32_bridge_connected ? "ok" : "warn",
       text: safety.manual_stop
         ? `E-STOP ACTIVE — all 4WD motors locked · Camera ${(snap.fps ?? 0).toFixed(1)} FPS`
-        : `Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS) · STM32 4WD ${safety.stm32_bridge_connected ? "connected" : "standby"} · AEGIS-DRAG Passive Fire Blanket (0 arm motors)`,
+        : `Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS) · STM32 4WD ${safety.stm32_bridge_connected ? "connected" : "standby"} · Stop ${targetFt} ft (${targetCm.toFixed(2)} cm) · AEGIS-DRAG Passive Blanket (0 arm motors)`,
     },
   ];
 
@@ -854,22 +926,22 @@ export function buildLiveFireReply(
     const pct = Math.round(nav.confidence * 100);
     const dist =
       nav.standoff_cm != null
-        ? `~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm)`
+        ? `~${(nav.standoff_cm / 30.48).toFixed(2)} ft (${Math.round(nav.standoff_cm)} cm)`
         : "unknown distance";
     return {
       heading: lang === "es" ? "🔥 Fuego detectado en vivo (Arduino UNO Q)" : "🔥 Live Fire Detected (Arduino UNO Q)",
       paragraphs: [
         lang === "es"
-          ? `Sí — el detector de fuego de Atharv en el Arduino UNO Q (${snap.fire_model?.name ?? "modelo local"}) detectó un fuego peligroso con ${pct}% de confianza a ${dist} (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°).`
-          : `Yes — Atharv's on-chip Fire Detector (${snap.fire_model?.name ?? "local model"}) detects a dangerous fire at ${pct}% confidence, ${dist} away (${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}° bearing).`,
+          ? `Sí — el detector de fuego de Atharv en el Arduino UNO Q (${snap.fire_model?.name ?? "modelo local"}, umbral ${confThresholdPct}%) detectó un fuego peligroso con ${pct}% de confianza a ${dist} (${bearingLabel}, parada objetivo ${targetFt} ft / ${targetCm.toFixed(2)} cm).`
+          : `Yes — Atharv's on-chip Fire Detector (${snap.fire_model?.name ?? "local model"}, ${confThresholdPct}% threshold) detects a dangerous fire at ${pct}% confidence, ${dist} away (${bearingLabel} bearing, ${targetFt} ft / ${targetCm.toFixed(2)} cm stop target).`,
         ...(ver
           ? [
               `Atharv v5 Scene Verifier confirms ${ver.scene_class} (fire level: ${ver.fire_level}, fire present ${Math.round(ver.fire_present_prob * 100)}%, danger ${Math.round(ver.is_dangerous_prob * 100)}%).`,
             ]
           : []),
         lang === "es"
-          ? `Movimiento del robot: ${nav.direction_text}`
-          : `Movement guidance: ${nav.direction_text}`,
+          ? `Movimiento del robot (${actionLabel} · motores I ${nav.motor_left_pct}% / D ${nav.motor_right_pct}%): ${nav.direction_text}`
+          : `Movement guidance (${actionLabel} · motors L ${nav.motor_left_pct}% / R ${nav.motor_right_pct}%): ${nav.direction_text}`,
       ],
       status: baseStatus,
       snapshotUrl,
@@ -931,8 +1003,8 @@ export function buildLiveFireReply(
         : `Live human & obstacle detections on the Arduino UNO Q camera: ${obstacleSummary}.`
       : asksMove
         ? lang === "es"
-          ? `Guía de movimiento actual (${nav.action}): ${nav.direction_text}`
-          : `Current movement guidance (${nav.action}): ${nav.direction_text}`
+          ? `Guía de movimiento actual (${actionLabel} · rumbo ${bearingLabel} · motores I ${nav.motor_left_pct}% / D ${nav.motor_right_pct}% · parada ${targetFt} ft / ${targetCm.toFixed(2)} cm): ${nav.direction_text}`
+          : `Current movement guidance (${actionLabel} · bearing ${bearingLabel} · motors L ${nav.motor_left_pct}% / R ${nav.motor_right_pct}% · stop target ${targetFt} ft / ${targetCm.toFixed(2)} cm): ${nav.direction_text}`
         : candle
           ? lang === "es"
             ? `No hay fuego peligroso. El detector de Atharv (${snap.fire_model.name}) vio una llama segura/vela (${Math.round(candle.confidence * 100)}%) y la ignoró.`
@@ -1032,13 +1104,25 @@ export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
     ? `mode=${snap.triangulation.mode}${pose ? `, pose=(${pose.x_m.toFixed(2)}m, ${pose.y_m.toFixed(2)}m, ${Math.round(pose.heading_deg)}deg)` : ""}${snap.triangulation.external_camera?.connected ? ", dual-cam active" : ""}`
     : null;
 
+  const targetCm =
+    typeof nav.target_standoff_cm === "number" && Number.isFinite(nav.target_standoff_cm)
+      ? nav.target_standoff_cm
+      : DEFAULT_TARGET_STANDOFF_CM;
+  const targetFt = (targetCm / 30.48).toFixed(2);
+  const confThresholdPct =
+    typeof snap.config?.conf_threshold === "number" && Number.isFinite(snap.config.conf_threshold)
+      ? Math.round(snap.config.conf_threshold * 100)
+      : DEFAULT_FIRE_THRESHOLD_PCT;
+  const ultrasonicCm = extractUltrasonicCm(snap);
+  const actionLabel = formatUnoQNavAction(nav.action, targetCm);
+
   return [
     "LIVE ARDUINO UNO Q HARDWARE TELEMETRY (authoritative real-time state from the robot right now — NEVER fabricate or cite simulated demo incidents or stations):",
-    `- Board: ${snap.board} | STM32 4WD motor bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"}`,
+    `- Board: ${snap.board} | STM32 4WD motor bridge: ${safety.stm32_bridge_connected ? "connected" : "standby"} | Motors armed: ${snap.config?.motors_armed ? "yes" : "no"}`,
     `- Battery/Power: ${batteryLine}`,
     `- Camera: ${snap.camera_source} (${(snap.fps ?? 0).toFixed(1)} FPS, ${snap.frame_count} frames)`,
     ...(triangulationLine ? [`- 3D Triangulation: ${triangulationLine}`] : []),
-    `- Atharv Fire Detector model: ${fireModelLine}`,
+    `- Atharv Fire Detector model: ${fireModelLine} | Fire threshold: ${confThresholdPct}%`,
     `- Atharv Obstacle/Human Detector model: ${obstacleModelLine}`,
     `- Atharv v5 Scene Verifier model: ${verifierModelLine}`,
     `- Fire/smoke detections: ${fires}`,
@@ -1048,8 +1132,8 @@ export function formatUnoQContext(snap: UnoQLiveSnapshot | null): string {
         ]
       : []),
     `- Humans/obstacles detected: ${obstacles} (person nearby: ${nav.person_clear ? "no" : "yes — logged for awareness; PyroBot continues moving/pursuing fire without halting for people"}, obstacle blocking: ${nav.obstacle_blocking ? "yes" : "no"})`,
-    `- Robot movement guidance: ${nav.action} — ${nav.direction_text}`,
-    `- Drive motors: left ${nav.motor_left_pct}%, right ${nav.motor_right_pct}% | bearing ${nav.bearing_deg} deg | standoff ${nav.standoff_cm != null ? `~${(nav.standoff_cm / 30.48).toFixed(1)} ft (${Math.round(nav.standoff_cm)} cm)` : "n/a"} (target 1.0 ft / ${nav.target_standoff_cm ?? 30.5} cm)`,
+    `- Robot movement guidance: ${nav.action} (${actionLabel}) — ${nav.direction_text}`,
+    `- Drive motors: left ${nav.motor_left_pct}%, right ${nav.motor_right_pct}% | bearing ${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg} deg | ultrasonic ${ultrasonicCm != null ? `${Math.round(ultrasonicCm)} cm` : "n/a"} | standoff ${nav.standoff_cm != null ? `~${(nav.standoff_cm / 30.48).toFixed(2)} ft (${Math.round(nav.standoff_cm)} cm)` : "n/a"} (target ${targetFt} ft / ${targetCm.toFixed(2)} cm)`,
     `- Safety: E-STOP ${safety.manual_stop ? "ACTIVE (4WD motors locked)" : "clear"} | Suppression: AEGIS-DRAG passive floor-dragging fire blanket (zero arm motors)`,
     "- Recent hardware events from Arduino UNO Q:",
     ...recentLogs,

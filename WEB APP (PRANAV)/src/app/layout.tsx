@@ -1,23 +1,20 @@
 import type { Metadata } from "next";
-import { Archivo, Geist_Mono, Newsreader } from "next/font/google";
+import { Archivo, Geist_Mono } from "next/font/google";
 import "lenis/dist/lenis.css";
 import "./globals.css";
 
-// Shreyansh's site font, so the dashboard and website feel like one product
+// Unified geometric grotesque across the marketing site, iOS app, and dashboard
 const archivo = Archivo({
+  weight: ["400", "500", "600", "700", "800", "900"],
   variable: "--font-archivo",
   subsets: ["latin"],
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
-});
-
-const newsreader = Newsreader({
-  variable: "--font-display",
-  subsets: ["latin"],
-  style: ["normal", "italic"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -33,7 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${archivo.variable} ${geistMono.variable} ${newsreader.variable} h-full antialiased`}
+      className={`${archivo.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>

@@ -24,6 +24,9 @@ struct HomeView: View {
                     roverTwinSection
                         .padding(.horizontal, 20)
                         .riseIn(delay: 0.32)
+                    simulatorLaunchCard
+                        .padding(.horizontal, 20)
+                        .riseIn(delay: 0.35)
                     recentEvents
                         .riseIn(delay: 0.38)
                     Text("PyroBot helps with small, contained fires only. It never replaces your extinguishers, hood system or sprinklers. For a big fire, get everyone out and call 911.")
@@ -238,6 +241,103 @@ struct HomeView: View {
                 .font(.caption)
                 .foregroundStyle(Color.ink3)
         }
+    }
+
+    private var simulatorLaunchCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "cube.transparent.fill")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(
+                        LinearGradient(
+                            colors: [.pyroBlue, Color(hex: 0x015D8F)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .shadow(color: Color.pyroBlue.opacity(0.4), radius: 10, y: 4)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("Physics Simulator")
+                            .font(.headline)
+                            .foregroundStyle(Color.ink)
+                        Text("CAD · RAPIER 3D")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color.pyroBlue)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .glassEffect(.clear, in: .capsule)
+                            .overlay(Capsule().strokeBorder(Color.pyroBlue.opacity(0.35), lineWidth: 0.75))
+                    }
+                    Text("Run the CAD-exact passive yellow AEGIS-DRAG blanket sweep and inspect the 9-part Bambu X2D chassis analysis.")
+                        .font(.caption)
+                        .foregroundStyle(Color.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack(spacing: 8) {
+                simulatorSpecPill(icon: "flame.fill", text: "Fire Sweep", tint: .pyroOrange)
+                simulatorSpecPill(icon: "square.stack.3d.up.fill", text: "9-Part X2D", tint: .pyroBlue)
+                simulatorSpecPill(icon: "gauge.with.dots.needle.33percent", text: "≤ 70% CPU", tint: .okGreen)
+            }
+
+            Button {
+                tab = .simulator
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "cube.transparent.fill")
+                    Text("Launch Sim")
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.bold))
+                }
+            }
+            .buttonStyle(.pyro(.brand))
+            .accessibilityLabel("Launch Physics Simulator")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack(alignment: .topTrailing) {
+                Color.panel
+                RadialGradient(
+                    colors: [
+                        Color.pyroBlue.opacity(0.18),
+                        Color.pyroOrange.opacity(0.08),
+                        .clear,
+                    ],
+                    center: .topTrailing,
+                    startRadius: 10,
+                    endRadius: 210
+                )
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Color.pyroBlue.opacity(0.28), lineWidth: 1)
+        )
+    }
+
+    private func simulatorSpecPill(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+            Text(text)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Color.ink2)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .glassEffect(.clear, in: .capsule)
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
     }
 
     @ViewBuilder

@@ -1,0 +1,1 @@
+{"name":"@lab/scripts","private":true,"type":"module","dependencies":{"@dimforge/rapier3d-compat":"^0.21.0","@lab/schema":"workspace:*","@lab/sim":"workspace:*"}}

@@ -1,0 +1,149 @@
+{
+  "match": "v4",
+  "response": {
+    "title": "V4 Tip tray — assembly",
+    "steps": [
+      {
+        "title": "Print, then join the split parts",
+        "text": "Print both plates in PLA (TPU for the stop pad). The launch arm and band post are longer than the 256 mm bed, so each comes as two halves: bolt each pair through its printed splice plate with 2× M3 per side and a thin line of CA glue, clamped flat on the bench. Let the glue cure for 30 minutes before loading anything.",
+        "partIds": [
+          "arm-beam",
+          "band-post"
+        ],
+        "tools": [
+          "flush cutters",
+          "2.5 mm hex key",
+          "CA glue",
+          "two clamps"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Deck and wheels",
+        "text": "Fit the four wheels to the plywood deck and roll the car across the floor — it must track straight, because any yaw at release shows up as lateral miss.",
+        "partIds": [
+          "deck",
+          "wheel-1",
+          "wheel-2",
+          "wheel-3",
+          "wheel-4"
+        ],
+        "tools": [
+          "2.5 mm hex key"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Ballast low and forward",
+        "text": "Bolt the steel ballast plate to the front of the deck. The tipping analysis assumes it sits flat on the deck, as far forward as it will go.",
+        "partIds": [
+          "ballast"
+        ],
+        "tools": [
+          "2.5 mm hex key"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Electronics, battery unplugged",
+        "text": "Mount the Nano, TB6612, MP1584 buck and MPU-6050 (flat, Z up). Wire to the revised schematic: servo on the separate 5 V servo rail with the 470 µF capacitor at the servo, PWMB on D6. Plug in USB only, upload the generated sketch and confirm READY and PONG in the Hardware link.",
+        "partIds": [
+          "controller",
+          "battery"
+        ],
+        "tools": [
+          "soldering iron",
+          "multimeter",
+          "USB cable"
+        ],
+        "caution": "Check VBAT to GND for shorts with a multimeter before the battery is ever connected."
+      },
+      {
+        "title": "Pivot towers",
+        "text": "Bolt both towers to the deck, square to it, and check that the pivot holes line up by sliding the bare bolt through both.",
+        "partIds": [
+          "tower-l",
+          "tower-r"
+        ],
+        "tools": [
+          "2.5 mm hex key",
+          "small square"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Arm and hub on the pivot",
+        "text": "Press two 625ZZ bearings into the hub, fit the joined arm to the hub, then pass the M5 shoulder bolt through tower, hub and tower. Tighten until there is no side play but the arm still swings freely under its own weight.",
+        "partIds": [
+          "arm-hub",
+          "arm-beam"
+        ],
+        "tools": [
+          "4 mm hex key",
+          "vice"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Stop pad",
+        "text": "Fit the TPU stop pad where the arm lands. Swing the arm by hand: it should hit the pad squarely across its full width.",
+        "partIds": [
+          "stop"
+        ],
+        "tools": [
+          "2.5 mm hex key"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Tip tray",
+        "text": "Assemble the tray floor with the outer and inner lips and mount it to the arm tip. The outer lip is the taller one and faces forward — it is what tips the folded blanket out flat.",
+        "partIds": [
+          "tray-floor",
+          "tray-lip-outer",
+          "tray-lip-inner"
+        ],
+        "tools": [
+          "2.5 mm hex key"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Latch servo and limit switch",
+        "text": "Mount the MG90S and latch pin. With the arm uncocked and no bands fitted, send SERVO 20 and SERVO 110 from the Hardware link and adjust the horn until 20° holds the pin fully engaged and 110° clears it. The arm-cocked switch must click closed when the arm is latched.",
+        "partIds": [
+          "servo",
+          "latch-pin"
+        ],
+        "tools": [
+          "USB cable",
+          "small screwdriver"
+        ],
+        "caution": null
+      },
+      {
+        "title": "Bands — last",
+        "text": "Fit the band post and the six bands (about 45 N/m per strand). Cock the arm by hand, engage the latch and check that the limit switch reads cocked in telemetry.",
+        "partIds": [
+          "band-post"
+        ],
+        "tools": [
+          "gloves",
+          "safety glasses"
+        ],
+        "caution": "Stored energy: about 9.5 J in the bands when cocked (simulated). Transport and adjust the robot uncocked, and never reach across the arm's arc while it is latched."
+      },
+      {
+        "title": "Load and launch",
+        "text": "Fold the 16 × 16 in blanket into the tray, place the robot at the start mark 3 m from the target, clear the area, then ARM. Film from the side at 120 fps with the magenta floor marks in frame and bring the clip back to Capture.",
+        "partIds": [
+          "payload"
+        ],
+        "tools": [
+          "phone on a tripod"
+        ],
+        "caution": "Clear 4 m in front of the robot before arming."
+      }
+    ]
+  }
+}

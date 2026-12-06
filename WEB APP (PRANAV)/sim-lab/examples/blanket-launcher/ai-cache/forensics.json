@@ -1,0 +1,62 @@
+{
+  "match": "rt-v1",
+  "response": {
+    "rootCause": {
+      "title": "V1 is underpowered for 3 m",
+      "statement": "Even the nominal twin, with bands at their rated stiffness, only throws the blanket about 1 m. Four bands store roughly 4 J and the open tray lets the blanket slide off before the stop, so only about a fifth of that energy reaches it. No amount of tuning the latch fixes this: the energy store and the release are the problem.",
+      "t": 0.609,
+      "frame": 84,
+      "partId": "tray-floor",
+      "evidence": [
+        { "quantity": "landing distance (twin, nominal bands)", "value": 1.011, "unit": "m", "source": "simulated" },
+        { "quantity": "stored energy", "value": 4.14, "unit": "J", "source": "simulated" },
+        { "quantity": "launch efficiency", "value": 21, "unit": "%", "source": "simulated" }
+      ],
+      "confidence": 0.86
+    },
+    "contributing": [
+      {
+        "title": "The real bands are weaker than rated",
+        "statement": "The real arm reaches the stop about 65 ms later than the twin and the blanket lands roughly 200 mm shorter. The simplest explanation is less band tension — aged or under-stretched bands.",
+        "t": 0.557,
+        "frame": 78,
+        "partId": "band-post",
+        "evidence": [
+          { "quantity": "landing distance (footage)", "value": 0.81, "unit": "m", "source": "measured" },
+          { "quantity": "arm hits stop (twin)", "value": 0.557, "unit": "s", "source": "simulated" },
+          { "quantity": "arm hits stop (footage, sim time)", "value": 0.623, "unit": "s", "source": "measured" }
+        ],
+        "confidence": 0.74
+      },
+      {
+        "title": "The arm is overloaded at the stop",
+        "statement": "The arm decelerates from about 17 rad/s against the stop pad; the twin puts its bending safety factor just under 1 at the stop section. It survived this test, but repeated launches will crack or creep it.",
+        "t": 0.558,
+        "frame": 78,
+        "partId": "arm-beam",
+        "evidence": [
+          { "quantity": "arm safety factor", "value": 0.97, "unit": "", "source": "simulated" },
+          { "quantity": "arm speed at the stop", "value": 16.8, "unit": "rad/s", "source": "simulated" }
+        ],
+        "confidence": 0.7
+      },
+      {
+        "title": "The chassis rocks back",
+        "statement": "Wheels lift as the arm accelerates and again at the stop. The tilt is not enough to tip, but it throws away launch energy and scatters the landing point.",
+        "t": 0.476,
+        "frame": 68,
+        "partId": "deck",
+        "evidence": [
+          { "quantity": "max chassis tilt", "value": 13.3, "unit": "°", "source": "simulated" }
+        ],
+        "confidence": 0.6
+      }
+    ],
+    "recommendations": [
+      "Store more energy: six bands or an extension spring, sized with the simulator rather than by feel.",
+      "Release at the stop, not before it — a deeper tray or a hook that lets go at a set angle.",
+      "Thicken the arm at the stop section (or move the stop pad outward) until the safety factor is above 1.5.",
+      "Recalibrate the twin to this footage before trusting its predictions for the next build."
+    ]
+  }
+}

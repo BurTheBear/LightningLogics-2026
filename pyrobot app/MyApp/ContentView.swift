@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTab: Hashable {
-    case home, control, events, pyro
+    case home, control, simulator, events, pyro
 }
 
 struct ContentView: View {
@@ -21,6 +21,9 @@ struct ContentView: View {
             Tab("Control", systemImage: "dpad.fill", value: AppTab.control) {
                 ControlView(showPairing: $showPairing).tint(Color.pyroBlue)
             }
+            Tab("Sim", systemImage: "cube.transparent.fill", value: AppTab.simulator) {
+                SimulatorView(isActive: tab == .simulator).tint(Color.pyroBlue)
+            }
             Tab("Events", systemImage: "flame.fill", value: AppTab.events) {
                 EventsView().tint(Color.pyroBlue)
             }
@@ -33,8 +36,8 @@ struct ContentView: View {
         .tint(Color.ember)
         .minimizeTabBarOnScroll()
         .safeAreaInset(edge: .top, spacing: 0) {
-            // Fire mode: pinned on Events and chat so navigation bars shift cleanly below it.
-            if !store.isSampleMode, store.firePhase != .none, tab == .events || tab == .pyro {
+            // Fire mode: pinned on Simulator, Events and chat so navigation bars shift cleanly below it.
+            if !store.isSampleMode, store.firePhase != .none, tab == .simulator || tab == .events || tab == .pyro {
                 FireModeBanner { tab = .control }
                     .padding(.horizontal, 16)
                     .padding(.top, 6)

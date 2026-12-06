@@ -43,15 +43,15 @@ export const QUIZ: QuizQuestion[] = [
     why: { en: "If it's bigger than one pan, spreading, or in the hood, get out and call 911. Pyro is only for small pan fires.", es: "Si es más grande que una sartén, se extiende o llega a la campana, salgan y llamen al 911. Pyro es solo para fuegos pequeños." },
   },
   {
-    q: { en: "What does PyroBot do when it's more than 50% sure it sees a fire?", es: "¿Qué hace PyroBot cuando está más de 50% seguro de ver fuego?" },
+    q: { en: "What does PyroBot do when it's more than 20% sure it sees a fire?", es: "¿Qué hace PyroBot cuando está más de 20% seguro de ver fuego?" },
     options: {
-      en: ["Sprays water", "Drives to 1.0 ft standoff and smothers flames with its AEGIS-DRAG passive fire blanket", "Only beeps"],
-      es: ["Rocía agua", "Se acerca a 1.0 ft y sofoca con su manta pasiva AEGIS-DRAG", "Solo pita"],
+      en: ["Sprays water", "Drives to 0.25 ft camera-to-fire stop so its front yellow fire blanket covers the fire directly", "Only beeps"],
+      es: ["Rocía agua", "Se acerca a 0.25 ft cámara-a-fuego para cubrir directamente las llamas con su manta ignífuga amarilla frontal", "Solo pita"],
     },
     answer: 1,
     why: {
-      en: "Above 50% confidence PyroBot drives to a 1.0 ft (30.5 cm) standoff, uses its 100% passive floor-dragging 14×14 in AEGIS-DRAG blanket (zero arm motors) to cut off oxygen, and alerts the crew.",
-      es: "Arriba de 50% se acerca a 1.0 ft (30.5 cm), usa su manta pasiva de arrastre AEGIS-DRAG de 14×14 in (sin motores de brazo) para cortar el oxígeno y avisa al equipo.",
+      en: "Above 20% confidence PyroBot drives to an exact 0.25 ft (7.62 cm) camera-to-fire stop so its front yellow 14×14 in passive AEGIS-DRAG fiberglass fire blanket covers the fire directly (zero arm motors) to cut off oxygen, and alerts the crew.",
+      es: "Arriba de 20% se acerca exactamente a 0.25 ft (7.62 cm) de cámara a fuego para que su manta ignífuga amarilla frontal pasiva AEGIS-DRAG de 14×14 in (sin motores de brazo) cubra el fuego directamente, corte el oxígeno y avise al equipo.",
     },
   },
   {

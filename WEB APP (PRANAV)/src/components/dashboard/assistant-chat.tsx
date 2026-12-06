@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ThinkingOrb } from "thinking-orbs";
-import { BorderBeam } from "border-beam";
 import { VoiceBeam, useMicrophone } from "voice-glow";
 import {
   ArrowUp,
@@ -33,6 +32,8 @@ import {
   BookMarked,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
+import { LiquidSegmentedControl } from "@/components/dashboard/liquid-glass";
+import { SPRING_EASE, useReducedMotion } from "@/components/dashboard/motion-primitives";
 import { incidents as demoIncidents, robot as demoRobot, stationName, zones, type DemoUser, type Incident } from "@/lib/demo-data";
 import { useDataMode } from "@/lib/data-mode";
 import { useDemoUser } from "@/lib/demo-user";
@@ -72,9 +73,12 @@ import { useRobot } from "@/lib/robot";
 import {
   buildLiveFireReply,
   buildUnoQOfflineReply,
+  DEFAULT_FIRE_THRESHOLD_PCT,
+  DEFAULT_TARGET_STANDOFF_CM,
   executeUnoQChatCommand,
   fetchUnoQSnapshot,
   formatUnoQContext,
+  formatUnoQNavAction,
   getActiveUnoQModels,
   isUnoQChatCommand,
   isUnoQLiveStatusQuery,
@@ -145,16 +149,16 @@ const actions: Record<Lang, { id: Action; icon: React.ElementType; title: string
 
 const liveQuestions: Record<Lang, { icon: React.ElementType; title: string; sub: string }[]> = {
   en: [
-    { icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Live Arduino UNO Q fire, obstacle & v5 verifier check" },
-    { icon: Camera, title: "What does the camera see right now?", sub: "Live snapshot, fire/obstacle detections & danger %" },
+    { icon: ShieldCheck, title: "Is the kitchen clear right now?", sub: "Live Arduino UNO Q fire (≥20%), obstacle & v5 verifier check" },
+    { icon: Camera, title: "What does the camera see right now?", sub: "Live snapshot, calibrated fire distance & danger %" },
     { icon: Cpu, title: "What is the AI model status on UNO Q?", sub: "Active Atharv Fire, Obstacle & v5 Scene Verifier models" },
-    { icon: Bot, title: "Where should Pyro move right now?", sub: "Live navigation vector, motors & person-clear status" },
+    { icon: Bot, title: "Where should Pyro move right now?", sub: "Live UNO Q action, bearing, motors L/R% & 0.25 ft stop" },
   ],
   es: [
-    { icon: ShieldCheck, title: "¿La cocina está despejada ahora?", sub: "Lectura en vivo de cámara, fuego y verificador v5 en UNO Q" },
-    { icon: Camera, title: "¿Qué ve la cámara en este momento?", sub: "Captura en vivo, detecciones de fuego/obstáculos y riesgo %" },
+    { icon: ShieldCheck, title: "¿La cocina está despejada ahora?", sub: "Lectura en vivo de fuego (≥20%), obstáculos y verificador v5 en UNO Q" },
+    { icon: Camera, title: "¿Qué ve la cámara en este momento?", sub: "Captura en vivo, distancia calibrada al fuego y riesgo %" },
     { icon: Cpu, title: "¿Cuál es el estado de los modelos IA en UNO Q?", sub: "Modelos activos de Atharv (Fuego, Obstáculos y Verificador v5)" },
-    { icon: Bot, title: "¿Dónde debe moverse Pyro ahora?", sub: "Guía de movimiento en vivo, motores y zona segura" },
+    { icon: Bot, title: "¿Dónde debe moverse Pyro ahora?", sub: "Acción UNO Q en vivo, rumbo, motores I/D% y parada a 0.25 ft" },
   ],
 };
 
@@ -186,27 +190,47 @@ function buildLiveBriefing(lang: Lang, user: DemoUser, snap: UnoQLiveSnapshot | 
       : "";
   if (!snap) {
     return lang === "es"
-      ? `Hola ${user.firstName} — el Arduino UNO Q está desconectado ahora. Conéctalo en UNO Q AI Studio para recibir detecciones en vivo de fuego, obstáculos y verificador v5 (sin datos simulados).${notesTail}`
-      : `Hi ${user.firstName} — the Arduino UNO Q is currently offline. Connect it in UNO Q AI Studio for real live camera, Atharv model, and fire telemetry (no simulated data is shown).${notesTail}`;
+      ? `Hola ${user.firstName} — el Arduino UNO Q está desconectado ahora. Conéctalo en UNO Q AI Studio para recibir detecciones en vivo de fuego (≥20%), parada a 0.25 ft (7.62 cm), rumbo y motores (sin datos simulados).${notesTail}`
+      : `Hi ${user.firstName} — the Arduino UNO Q is currently offline. Connect it in UNO Q AI Studio for real live camera, fire lock (≥20%), 0.25 ft (7.62 cm) stop, bearing, and motor telemetry (no simulated data is shown).${notesTail}`;
   }
   const models = getActiveUnoQModels(snap);
+  const nav = snap.navigation;
+  const targetCm =
+    typeof nav.target_standoff_cm === "number" && Number.isFinite(nav.target_standoff_cm)
+      ? nav.target_standoff_cm
+      : DEFAULT_TARGET_STANDOFF_CM;
+  const targetFt = (targetCm / 30.48).toFixed(2);
+  const confPct =
+    typeof snap.config?.conf_threshold === "number" && Number.isFinite(snap.config.conf_threshold)
+      ? Math.round(snap.config.conf_threshold * 100)
+      : DEFAULT_FIRE_THRESHOLD_PCT;
+  const actionLabel = formatUnoQNavAction(nav.action, targetCm);
+  const bearingLabel = `${nav.bearing_deg > 0 ? "+" : ""}${nav.bearing_deg}°`;
+  const motorLabel =
+    lang === "es"
+      ? `I ${nav.motor_left_pct}% / D ${nav.motor_right_pct}%`
+      : `L ${nav.motor_left_pct}% / R ${nav.motor_right_pct}%`;
   const ver = snap.scene_verifier;
   const verNote = ver
     ? ` v5 verifier: ${ver.scene_class} (${ver.fire_level}, ${Math.round(ver.is_dangerous_prob * 100)}% danger).`
     : "";
   if (snap.safety.manual_stop) {
     return lang === "es"
-      ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS) — PARO DE EMERGENCIA ACTIVO. Todos los motores 4WD están detenidos.${notesTail}`
-      : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS) — E-STOP is latched. All 4WD drive motors are halted.${notesTail}`;
+      ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS) — PARO DE EMERGENCIA ACTIVO. Todos los motores 4WD están detenidos (${motorLabel}).${notesTail}`
+      : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS) — E-STOP is latched. All 4WD drive motors are halted (${motorLabel}).${notesTail}`;
   }
-  if (snap.navigation.is_dangerous_fire) {
+  if (nav.is_dangerous_fire) {
+    const distPart =
+      nav.standoff_cm != null
+        ? ` ~${(nav.standoff_cm / 30.48).toFixed(2)} ft (${Math.round(nav.standoff_cm)} cm)`
+        : "";
     return lang === "es"
-      ? `🔥 Alerta en vivo en Arduino UNO Q: fuego peligroso detectado (${Math.round(snap.navigation.confidence * 100)}%).${verNote} ${snap.navigation.direction_text}`
-      : `🔥 Live Arduino UNO Q alert: dangerous fire detected (${Math.round(snap.navigation.confidence * 100)}%).${verNote} ${snap.navigation.direction_text}`;
+      ? `🔥 Alerta UNO Q en vivo: ${actionLabel} (${Math.round(nav.confidence * 100)}% fuego · umbral ${confPct}% · rumbo ${bearingLabel} · ${motorLabel}${distPart} → parada ${targetFt} ft / ${targetCm.toFixed(2)} cm).${verNote} ${nav.direction_text}`
+      : `🔥 Live UNO Q alert: ${actionLabel} (${Math.round(nav.confidence * 100)}% fire · ≥${confPct}% gate · bearing ${bearingLabel} · ${motorLabel}${distPart} → ${targetFt} ft / ${targetCm.toFixed(2)} cm stop).${verNote} ${nav.direction_text}`;
   }
   return lang === "es"
-    ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS · ${models.activeCount}/3 modelos de Atharv activos). Cocina despejada.${verNote}${notesTail}`
-    : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS · ${models.activeCount}/3 Atharv models active). Area clear.${verNote}${notesTail}`;
+    ? `Arduino UNO Q en línea (${snap.fps.toFixed(1)} FPS · ${actionLabel} · rumbo ${bearingLabel} · ${motorLabel} · fuego ≥${confPct}% · parada ${targetFt} ft / ${targetCm.toFixed(2)} cm · ${models.activeCount}/3 modelos). Cocina despejada.${verNote}${notesTail}`
+    : `Arduino UNO Q online (${snap.fps.toFixed(1)} FPS · ${actionLabel} · bearing ${bearingLabel} · ${motorLabel} · fire ≥${confPct}% · stop ${targetFt} ft / ${targetCm.toFixed(2)} cm · ${models.activeCount}/3 models). Area clear.${verNote}${notesTail}`;
 }
 
 const ui = {
@@ -243,6 +267,9 @@ const ui = {
     sources: "Sources",
     readAloud: "Read aloud",
     spokeFirst: "Pyro spoke first",
+    tabQuick: "Quick actions",
+    tabLive: "Live checks",
+    tabSample: "Sample checks",
   },
   es: {
     newChat: "Nuevo chat",
@@ -277,6 +304,9 @@ const ui = {
     sources: "Fuentes",
     readAloud: "Leer en voz alta",
     spokeFirst: "Pyro habló primero",
+    tabQuick: "Acciones rápidas",
+    tabLive: "Consultas en vivo",
+    tabSample: "Consultas de muestra",
   },
 };
 
@@ -332,7 +362,7 @@ const sampleScript: Record<ScriptId, { prompt: string; title: string; reply: Rep
     reply: {
       paragraphs: [
         "On my way. Pyro is in the center aisle, so the fryers are about 15 seconds away. I'll watch the fryer station with the Logitech C925e camera for flame and smoke.",
-        "If I'm more than 50% sure it's a fire, I'll drive up to a 1.0 ft (30.5 cm) standoff, drag the AEGIS-DRAG passive fire blanket smoothly across the flames on operator command (zero arm motors), and alert the fryer station. Hit Stop Pyro any time to halt all 4WD motors immediately.",
+        "If I'm more than 20% sure it's a fire, I'll drive straight to an exact 0.25 ft (7.62 cm) camera-to-fire stop so the front yellow fire blanket covers the fire directly (zero arm motors), and alert the fryer station. Hit Stop Pyro any time to halt all 4WD motors immediately.",
       ],
       status: [{ icon: "ok", text: "Fryers: no events tonight" }],
       link: { href: "/dashboard/overview", label: "Watch Pyro on the kitchen map" },
@@ -409,7 +439,13 @@ export function AssistantChat() {
   const robot = useRobot();
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [welcomeTab, setWelcomeTab] = useState<"quick" | "live">("quick");
   const historyRef = useRef<HTMLDivElement>(null);
+  const historyBtnRef = useRef<HTMLButtonElement>(null);
+  const isNearBottomRef = useRef(true);
+  const isStreamingRef = useRef(false);
+  const prevCountRef = useRef(0);
+  const reducedMotion = useReducedMotion();
   const [savedChats, setSavedChats] = useState<SavedChat<Message>[]>([]);
   const [proactive, setProactiveState] = useState(true);
   const [demoAlertActive, setDemoAlertActive] = useState(false);
@@ -427,8 +463,21 @@ export function AssistantChat() {
 
   useEffect(() => {
     if (!historyOpen) return;
+    const el = historyRef.current;
+    if (el && !reducedMotion && typeof el.animate === "function") {
+      el.animate(
+        [
+          { opacity: 0, transform: "translateY(-8px) scale(0.97)" },
+          { opacity: 1, transform: "translateY(0) scale(1)" },
+        ],
+        { duration: 240, easing: SPRING_EASE },
+      );
+    }
     const onDown = (e: PointerEvent) => {
-      if (!historyRef.current?.contains(e.target as Node)) setHistoryOpen(false);
+      const target = e.target as Node;
+      if (!historyRef.current?.contains(target) && !historyBtnRef.current?.contains(target)) {
+        setHistoryOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setHistoryOpen(false);
@@ -439,7 +488,7 @@ export function AssistantChat() {
       document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [historyOpen]);
+  }, [historyOpen, reducedMotion]);
 
   function setProactive(on: boolean) {
     setProactiveState(on);
@@ -602,10 +651,33 @@ export function AssistantChat() {
   }, [messages, thinking, proactive]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  function handleThreadScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distanceFromBottom < 120;
+  }
+
   useEffect(() => {
-    if (messages.length === 0) return;
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, thinking]);
+    if (messages.length === 0) {
+      prevCountRef.current = 0;
+      isNearBottomRef.current = true;
+      return;
+    }
+    const el = scrollRef.current;
+    if (!el) return;
+    const countChanged = messages.length !== prevCountRef.current;
+    prevCountRef.current = messages.length;
+    const streamingUpdate = isStreamingRef.current || !countChanged;
+
+    if (!isNearBottomRef.current) return;
+
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: streamingUpdate || reducedMotion ? "auto" : "smooth",
+    });
+  }, [messages, thinking, reducedMotion]);
 
   // Voice: talk to Pyro. The glow follows your voice; when you pause, it sends.
   const mic = useMicrophone();
@@ -673,6 +745,7 @@ export function AssistantChat() {
               }
             : { id: nextId(), role: "quiz", lang, spoken: talk };
     if (action === "fire-demo") setDemoAlertActive(true);
+    isNearBottomRef.current = true;
     setMessages((m) => [
       ...m,
       { id: nextId(), role: "user", text: said },
@@ -700,6 +773,7 @@ export function AssistantChat() {
     if (reply === null) return false;
     if (messages.length === 0) setTitle(t.notes);
     setInput("");
+    isNearBottomRef.current = true;
     setMessages((m) => [
       ...m,
       { id: nextId(), role: "user", text: clean },
@@ -719,6 +793,7 @@ export function AssistantChat() {
     if (!scriptId && memoryReply(clean, spoken)) return;
     stopSpeaking();
     if (messages.length === 0) setTitle(scriptId ? sampleScript[scriptId].title : clean.slice(0, 40));
+    isNearBottomRef.current = true;
     setMessages((m) => [...m, { id: nextId(), role: "user", text: clean }]);
     setInput("");
     setThinking(true);
@@ -907,6 +982,7 @@ export function AssistantChat() {
         const promptContext = isSample
           ? [kitchenContext(user, live), notesForPrompt(notes)].filter(Boolean).join("\n\n")
           : [formatUnoQContext(unoq), buildLiveOperatorContext(user, []), notesForPrompt(notes)].filter(Boolean).join("\n\n");
+        isStreamingRef.current = true;
         const { text: answer, docIds } = await answerPyro(
           turns,
           promptContext,
@@ -916,6 +992,7 @@ export function AssistantChat() {
           },
           lang,
         );
+        isStreamingRef.current = false;
         if (!current()) return;
         const final = answer || t.noAnswer;
         const baseSources = answerSources(lang, { question: text, docIds, safety: false, usedNotes: notes.length > 0 });
@@ -931,7 +1008,9 @@ export function AssistantChat() {
 
       const { answerPyro } = await import("@/lib/pyro-llm");
       if (!current()) return;
+      isStreamingRef.current = true;
       const { text: answer, docIds } = await answerPyro(turns, "", (partial) => current() && show(partial), undefined, lang);
+      isStreamingRef.current = false;
       if (!current()) return;
       const final = answer || t.noAnswer;
       show(final, {
@@ -948,6 +1027,7 @@ export function AssistantChat() {
       setMessages((m) => [...m, { id: nextId(), role: "assistant", reply: aiUnavailable(why, lang), demo: false }]);
     } finally {
       if (current()) {
+        isStreamingRef.current = false;
         setThinking(false);
         setLoadStatus(null);
       }
@@ -961,6 +1041,9 @@ export function AssistantChat() {
   function newChat() {
     window.clearTimeout(timer.current);
     chatGen.current += 1;
+    isStreamingRef.current = false;
+    isNearBottomRef.current = true;
+    prevCountRef.current = 0;
     const freshId = nextId();
     chatId.current = freshId;
     setCurrentChatId(freshId);
@@ -1006,8 +1089,7 @@ export function AssistantChat() {
     const targets = container.querySelectorAll<HTMLElement>("[data-pyro-welcome]");
     if (targets.length === 0) return;
 
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    if (reduced) {
+    if (reducedMotion) {
       gsap.set(targets, { clearProps: "all" });
       return;
     }
@@ -1015,13 +1097,13 @@ export function AssistantChat() {
     const ctx = gsap.context(() => {
       gsap.fromTo(
         targets,
-        { opacity: 0, y: 18, scale: 0.985 },
+        { opacity: 0, y: 16, scale: 0.988 },
         {
           opacity: 1,
           y: 0,
           scale: 1,
-          duration: 0.76,
-          stagger: 0.042,
+          duration: 0.68,
+          stagger: 0.04,
           ease: "power4.out",
           clearProps: "transform,opacity",
         },
@@ -1029,15 +1111,13 @@ export function AssistantChat() {
     }, container);
 
     return () => ctx.revert();
-  }, [empty]);
+  }, [empty, reducedMotion]);
 
   // Pointer-tracked Apple Liquid Glass specular sheen on [data-specular] suggestion cards
   useEffect(() => {
-    if (!empty) return;
+    if (!empty || reducedMotion) return;
     const container = welcomeRef.current;
     if (!container) return;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    if (reduced) return;
 
     let raf = 0;
     let lastEvent: PointerEvent | null = null;
@@ -1045,7 +1125,7 @@ export function AssistantChat() {
     const updateSpecular = () => {
       raf = 0;
       const e = lastEvent;
-      if (!e) return;
+      if (!e || e.pointerType === "touch") return;
       const card = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-specular]");
       if (!card) return;
       const rect = card.getBoundingClientRect();
@@ -1065,43 +1145,64 @@ export function AssistantChat() {
       container.removeEventListener("pointermove", onMove);
       if (raf) window.cancelAnimationFrame(raf);
     };
-  }, [empty]);
+  }, [empty, reducedMotion]);
 
   const brief = isSample
     ? briefing(lang, user, zones, [...live, ...demoIncidents], demoRobot.battery, kitchenNotes.length)
     : buildLiveBriefing(lang, user, activeUnoQ, kitchenNotes.length);
   const unoqModels = activeUnoQ ? getActiveUnoQModels(activeUnoQ) : null;
+  const unoqTargetCm =
+    typeof activeUnoQ?.navigation.target_standoff_cm === "number" &&
+    Number.isFinite(activeUnoQ.navigation.target_standoff_cm)
+      ? activeUnoQ.navigation.target_standoff_cm
+      : DEFAULT_TARGET_STANDOFF_CM;
+  const unoqTargetFt = (unoqTargetCm / 30.48).toFixed(2);
+  const unoqConfPct =
+    typeof activeUnoQ?.config?.conf_threshold === "number" &&
+    Number.isFinite(activeUnoQ.config.conf_threshold)
+      ? Math.round(activeUnoQ.config.conf_threshold * 100)
+      : DEFAULT_FIRE_THRESHOLD_PCT;
+  const unoqActionLabel = activeUnoQ ? formatUnoQNavAction(activeUnoQ.navigation.action, unoqTargetCm) : null;
   const unoqPillTitle = isSample
     ? "Sample preview mode — switch to Live UNO Q in the top bar for live hardware"
     : activeUnoQ
-      ? `${unoqModels?.summaryLine ?? ""}${activeUnoQ.scene_verifier ? ` · v5: ${activeUnoQ.scene_verifier.scene_class} (${activeUnoQ.scene_verifier.fire_level})` : ""} · ${activeUnoQ.fps.toFixed(1)} FPS`
+      ? `${unoqActionLabel} · Bearing ${activeUnoQ.navigation.bearing_deg > 0 ? "+" : ""}${activeUnoQ.navigation.bearing_deg}° · L ${activeUnoQ.navigation.motor_left_pct}% / R ${activeUnoQ.navigation.motor_right_pct}% · Stop ${unoqTargetFt} ft (${unoqTargetCm.toFixed(1)} cm) · Fire ≥${unoqConfPct}% · ${unoqModels?.summaryLine ?? ""}${activeUnoQ.scene_verifier ? ` · v5: ${activeUnoQ.scene_verifier.scene_class} (${activeUnoQ.scene_verifier.fire_level})` : ""} · ${activeUnoQ.fps.toFixed(1)} FPS`
       : "Arduino UNO Q offline — click to open UNO Q AI Studio";
+
+  const liveTabCount = isSample
+    ? lang === "es"
+      ? spanishSampleQuestions.length
+      : sampleSuggestions.length
+    : liveQuestions[lang].length;
 
   return (
     <div className="flex h-full">
       {/* Chat */}
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="relative flex min-h-[62px] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/[0.07] bg-surface/35 px-6 py-2.5">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="lg-chrome relative z-20 mx-3 mt-3 flex min-h-[56px] shrink-0 flex-wrap items-center justify-between gap-2 rounded-[18px] px-3 py-2 sm:mx-4 sm:mt-3.5 sm:h-[56px] sm:flex-nowrap sm:gap-2.5 sm:px-4 sm:py-0">
+          <div className="flex min-w-0 shrink items-center gap-2.5">
             <PyroBadge mood={mood} lang={lang} />
-            <span aria-hidden className="hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
-            <h1 className="truncate text-[17px] font-semibold tracking-[-0.02em] text-ink">{empty ? t.newChat : title}</h1>
+            <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-white/[0.10] lg:inline-block" />
+            <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-ink">
+              {empty ? t.newChat : title}
+            </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
             <Link
               href="/dashboard/uno-q"
               title={unoqPillTitle}
               className={cn(
-                "press tabular inline-flex max-w-[260px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tracking-[0.005em]",
+                "press tabular inline-flex h-8 max-w-[170px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium tracking-[0.005em] sm:max-w-[210px]",
                 isSample
-                  ? "border-ember/35 bg-ember-soft text-ember"
+                  ? "lg-tint-ember text-[#ffb097]"
                   : !activeUnoQ
-                    ? "obsidian-pill text-ink-2 hover:text-ink"
+                    ? "lg-pill text-ink-2 hover:text-ink"
                     : activeUnoQ.safety.manual_stop
-                      ? "border-estop/55 bg-alert-soft text-alert"
+                      ? "lg-tint-alert text-[#ff9da0]"
                       : activeUnoQ.navigation.is_dangerous_fire
-                        ? "border-ember/55 bg-ember-soft text-ember"
-                        : "border-brand/35 bg-brand/[0.09] text-ink hover:border-brand/60 hover:bg-brand/[0.14]",
+                        ? "lg-tint-ember text-[#ffb097]"
+                        : "lg-tint-brand text-ink",
               )}
             >
               {activeUnoQ ? (
@@ -1109,16 +1210,16 @@ export function AssistantChat() {
                   className={cn(
                     "size-3.5 shrink-0",
                     activeUnoQ.safety.manual_stop
-                      ? "text-estop"
+                      ? "text-[#ff9da0]"
                       : activeUnoQ.navigation.is_dangerous_fire
-                        ? "text-ember"
-                        : "text-brand",
+                        ? "text-[#ffb097]"
+                        : "text-[#7dd3fc]",
                   )}
                 />
               ) : (
-                <WifiOff className={cn("size-3.5 shrink-0", isSample ? "text-ember" : "text-ink-3")} />
+                <WifiOff className={cn("size-3.5 shrink-0", isSample ? "text-[#ffb097]" : "text-ink-3")} />
               )}
-              <span className="truncate">
+              <span className="hidden truncate sm:inline">
                 {isSample
                   ? "Sample preview"
                   : !activeUnoQ
@@ -1126,74 +1227,130 @@ export function AssistantChat() {
                     : activeUnoQ.safety.manual_stop
                       ? "UNO Q · E-STOP"
                       : activeUnoQ.navigation.is_dangerous_fire
-                        ? `UNO Q · Fire${unoqModels?.primaryName ? ` · ${unoqModels.primaryName}` : ""}`
+                        ? `UNO Q · ${unoqActionLabel}`
                         : unoqModels?.primaryName
-                          ? `UNO Q · ${unoqModels.primaryName}${unoqModels.activeCount > 1 ? ` +${unoqModels.activeCount - 1}` : ""}`
+                          ? `UNO Q · ${unoqActionLabel ?? unoqModels.primaryName}`
                           : "UNO Q Online · No model"}
               </span>
             </Link>
-            <button
-              onClick={() => setProactive(!proactive)}
-              aria-pressed={proactive}
-              title={t.speaksFirstHint}
-              className={cn(
-                "press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium",
-                proactive
-                  ? "border-ember/40 bg-ember-soft text-ember hover:border-ember/60"
-                  : "obsidian-pill text-ink-2 hover:text-ink",
-              )}
-            >
-              <BellRing className="size-3.5" /> {t.speaksFirst}
-            </button>
-            <button
-              onClick={() => setVoiceOpen(true)}
-              className="press obsidian-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-ink-2 hover:text-ink"
-            >
-              <Volume2 className="size-3.5" /> {t.voice}
-            </button>
-            <button
-              onClick={() => setHistoryOpen((v) => !v)}
-              aria-expanded={historyOpen}
-              className={cn(
-                "press obsidian-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium",
-                historyOpen ? "border-white/[0.18] bg-fill-strong/80 text-ink" : "text-ink-2 hover:text-ink",
-              )}
-            >
-              <History className="size-3.5" /> {t.history}
-            </button>
-            <LangToggle lang={lang} onChange={setLang} />
+
+            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/[0.10] bg-white/[0.04] p-0.5">
+              <button
+                type="button"
+                onClick={() => setProactive(!proactive)}
+                aria-pressed={proactive}
+                aria-label={t.speaksFirst}
+                title={t.speaksFirstHint}
+                className={cn(
+                  "press inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors",
+                  proactive
+                    ? "lg-tint-ember text-[#ffb097]"
+                    : "text-ink-2 hover:bg-white/[0.08] hover:text-ink",
+                )}
+              >
+                <BellRing className="size-3.5 shrink-0" />
+                <span className="hidden xl:inline">{t.speaksFirst}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setVoiceOpen(true)}
+                aria-label={t.voice}
+                title={t.voice}
+                className="press inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-white/[0.08] hover:text-ink"
+              >
+                <Volume2 className="size-3.5 shrink-0" />
+                <span className="hidden lg:inline">{t.voice}</span>
+              </button>
+
+              <button
+                ref={historyBtnRef}
+                type="button"
+                onClick={() => setHistoryOpen((v) => !v)}
+                aria-expanded={historyOpen}
+                aria-haspopup="dialog"
+                aria-label={`${t.history} (${savedChats.length})`}
+                title={t.history}
+                className={cn(
+                  "press inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors",
+                  historyOpen
+                    ? "bg-white/[0.14] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
+                    : "text-ink-2 hover:bg-white/[0.08] hover:text-ink",
+                )}
+              >
+                <History className="size-3.5 shrink-0" />
+                <span className="hidden lg:inline">{t.history}</span>
+                <span
+                  className={cn(
+                    "tabular inline-flex min-w-[1.15rem] items-center justify-center rounded-full px-1.5 py-[1px] text-[10.5px] font-semibold leading-none",
+                    savedChats.length > 0
+                      ? "bg-white/[0.14] text-ink"
+                      : "bg-white/[0.07] text-ink-3",
+                  )}
+                >
+                  {savedChats.length}
+                </span>
+              </button>
+            </div>
+
+            <div className="shrink-0">
+              <LangToggle lang={lang} onChange={setLang} />
+            </div>
+
             {!empty && (
               <button
+                type="button"
                 onClick={newChat}
-                className="press obsidian-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-ink hover:border-brand/40"
+                aria-label={t.newChat}
+                title={t.newChat}
+                className="press lg-pill inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-ink hover:border-brand/45"
               >
-                <Plus className="size-3.5" /> {t.newChat}
+                <Plus className="size-3.5 shrink-0" />
+                <span className="hidden md:inline">{t.newChat}</span>
               </button>
             )}
           </div>
+
           {historyOpen && (
-            <div ref={historyRef} className="obsidian-popover absolute right-5 top-full z-30 mt-2.5 w-[min(390px,92vw)] space-y-4 rounded-2xl p-5">
+            <div
+              ref={historyRef}
+              role="dialog"
+              aria-label={t.history}
+              className="lg-sheet absolute right-0 top-full z-30 mt-2.5 w-[min(390px,calc(100vw-2rem))] rounded-[22px] p-4"
+            >
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-ink-3">{t.recent}</p>
+                <div className="flex items-center justify-between px-1">
+                  <p className="text-[12.5px] font-semibold text-ink-2">{t.recent}</p>
+                  <span className="tabular text-[11.5px] text-ink-3">{savedChats.length}</span>
+                </div>
                 {savedChats.length === 0 ? (
-                  <p className="mt-1.5 text-[13.5px] text-ink-3">{t.noChats}</p>
+                  <p className="lg-well mt-2 px-3.5 py-3 text-[13px] text-ink-3">{t.noChats}</p>
                 ) : (
-                  <ul className="mt-2 max-h-[220px] space-y-0.5 overflow-y-auto">
+                  <ul className="lg-well mt-2 max-h-[224px] divide-y divide-white/[0.06] overflow-y-auto">
                     {savedChats.map((c) => (
                       <li key={c.id} className="flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => openChat(c)}
                           className={cn(
-                            "min-w-0 flex-1 truncate rounded-xl px-2.5 py-2 text-left text-[13.5px] transition-colors hover:bg-white/[0.05]",
-                            c.id === currentChatId ? "bg-white/[0.04] font-semibold text-ink" : "text-ink/90",
+                            "flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 text-left text-[13.5px] transition-colors hover:bg-white/[0.05]",
+                            c.id === currentChatId ? "bg-white/[0.045] font-semibold text-ink" : "text-ink/90",
                           )}
                         >
-                          {c.title}
-                          <span className="tabular ml-2 text-[11.5px] font-normal text-ink-3">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "size-1.5 shrink-0 rounded-full",
+                              c.id === currentChatId ? "bg-brand" : "bg-white/[0.18]",
+                            )}
+                          />
+                          <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                          <span className="tabular shrink-0 text-[11px] font-normal text-ink-3">
                             {new Date(c.updated).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}
                           </span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             const wasCurrent = c.id === currentChatId;
                             deleteChat(user.id, c.id);
@@ -1201,7 +1358,7 @@ export function AssistantChat() {
                             if (wasCurrent) newChat();
                           }}
                           aria-label={`Delete ${c.title}`}
-                          className="press grid size-7 place-items-center rounded-full text-ink-3 hover:bg-white/[0.06] hover:text-ink"
+                          className="press mr-1.5 grid size-7 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-white/[0.08] hover:text-ink"
                         >
                           <Trash2 className="size-3.5" />
                         </button>
@@ -1210,34 +1367,44 @@ export function AssistantChat() {
                   </ul>
                 )}
               </div>
-              <div className="border-t border-white/[0.07] pt-4">
-                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-ink-3">
-                  <BookMarked className="size-3.5" /> {t.notes}
-                </p>
-                {kitchenNotes.length === 0 ? (
-                  <p className="mt-1.5 text-[13.5px] text-ink-3">{t.noNotes}</p>
-                ) : (
-                  <>
-                    <ul className="mt-2 space-y-1.5">
-                      {kitchenNotes.map((n) => (
-                        <li key={n.id} className="flex items-start gap-2 rounded-xl bg-white/[0.025] px-2.5 py-1.5 text-[13.5px]">
-                          <span className="min-w-0 flex-1 text-ink/90">
-                            {n.text} <span className="text-[11.5px] text-ink-3">· {n.by}</span>
-                          </span>
-                          <button
-                            onClick={() => removeKitchenNote(n.id)}
-                            aria-label={`Forget: ${n.text}`}
-                            className="press grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-white/[0.06] hover:text-ink"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    <button onClick={clearKitchenNotes} className="mt-2.5 text-[12.5px] font-medium text-ember underline decoration-ember/40 underline-offset-4 hover:decoration-ember">
+
+              <hr className="lg-divider my-3.5" />
+
+              <div>
+                <div className="flex items-center justify-between px-1">
+                  <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink-2">
+                    <BookMarked className="size-3.5 text-ink-3" /> {t.notes}
+                  </p>
+                  {kitchenNotes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearKitchenNotes}
+                      className="text-[12px] font-medium text-[#ffb097] underline decoration-[#ffb097]/40 underline-offset-4 hover:decoration-[#ffb097]"
+                    >
                       {t.clearNotes}
                     </button>
-                  </>
+                  )}
+                </div>
+                {kitchenNotes.length === 0 ? (
+                  <p className="lg-well mt-2 px-3.5 py-3 text-[13px] text-ink-3">{t.noNotes}</p>
+                ) : (
+                  <ul className="lg-well mt-2 max-h-[180px] divide-y divide-white/[0.06] overflow-y-auto">
+                    {kitchenNotes.map((n) => (
+                      <li key={n.id} className="flex items-start gap-2 px-3 py-2 text-[13px]">
+                        <span className="min-w-0 flex-1 text-ink/90">
+                          {n.text} <span className="text-[11.5px] text-ink-3">· {n.by}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeKitchenNote(n.id)}
+                          aria-label={`Forget: ${n.text}`}
+                          className="press grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-white/[0.08] hover:text-ink"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
             </div>
@@ -1245,11 +1412,11 @@ export function AssistantChat() {
         </header>
         <VoiceSettings lang={lang} open={voiceOpen} onClose={() => setVoiceOpen(false)} />
 
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scrollRef} onScroll={handleThreadScroll} className="min-h-0 flex-1 overflow-y-auto">
           {empty ? (
             <div
               ref={welcomeRef}
-              className="ios-flame-hero relative mx-auto flex min-h-full max-w-[820px] flex-col justify-center overflow-hidden rounded-[22px] px-6 py-12"
+              className="ios-flame-hero relative flex min-h-full w-full flex-col justify-center overflow-hidden px-5 py-8 sm:px-8 sm:py-10"
             >
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1257,84 +1424,164 @@ export function AssistantChat() {
                   src="/renders/pyro-studio-hero.png"
                   alt=""
                   aria-hidden="true"
-                  className="absolute inset-0 h-full w-full object-cover object-top opacity-[0.22] [mask-image:radial-gradient(68%_62%_at_50%_28%,#000_0%,rgba(0,0,0,0.52)_48%,transparent_84%)] [-webkit-mask-image:radial-gradient(68%_62%_at_50%_28%,#000_0%,rgba(0,0,0,0.52)_48%,transparent_84%)]"
+                  className="absolute inset-0 h-full w-full object-cover object-top opacity-[0.18] [mask-image:radial-gradient(62%_56%_at_50%_24%,#000_0%,rgba(0,0,0,0.44)_46%,transparent_82%)] [-webkit-mask-image:radial-gradient(62%_56%_at_50%_24%,#000_0%,rgba(0,0,0,0.44)_46%,transparent_82%)]"
                 />
-                <div className="absolute inset-0 bg-gradient-to-b from-app/20 via-surface/35 to-surface/90" />
+                <div className="absolute left-1/2 top-[6%] h-[280px] w-[520px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(252,115,77,0.22)_0%,rgba(2,151,222,0.10)_48%,transparent_76%)] blur-2xl" />
+                <div className="absolute inset-0 bg-gradient-to-b from-app/15 via-surface/30 to-surface/85" />
               </div>
 
-              <div className="relative z-10 flex flex-col items-center">
-                <div
-                  data-pyro-welcome
-                  className="mb-4 rounded-[32px] border border-ember/30 bg-ember/15 p-3 shadow-[0_14px_40px_-8px_rgba(232,69,44,0.65)] backdrop-blur-xl"
-                >
-                  <PyroPresence mood={mood} stream={mic.stream} lang={lang} />
+              <div className="relative z-10 mx-auto w-full max-w-[780px]">
+              <div className="flex flex-col items-center">
+                <div data-pyro-welcome className="mb-3">
+                  <PyroPresence mood={mood} stream={mic.stream} size={152} lang={lang} />
                 </div>
-                <span data-pyro-welcome className="ios-hero-badge mb-3">
-                  <span className={cn("size-2 rounded-full", activeUnoQ ? "bg-ok" : isSample ? "bg-ember" : "bg-ink-3")} />
-                  {activeUnoQ ? "Live · Arduino UNO Q" : isSample ? "Sample preview" : "Ready"}
-                </span>
-                <h2 data-pyro-welcome className="ios-hero-title text-balance text-center text-[clamp(2.1rem,4vw,3.15rem)]">
+                <h2
+                  data-pyro-welcome
+                  className="text-balance text-center text-[clamp(1.85rem,3.4vw,2.65rem)] font-bold leading-[1.1] tracking-[-0.03em] text-ink [text-shadow:0_4px_24px_rgba(0,0,0,0.48)]"
+                >
                   {t.greet(user.firstName)}
                 </h2>
               </div>
+
               {proactive && (
                 <div
                   data-pyro-welcome
-                  className="relative z-10 mx-auto mt-4 flex max-w-[620px] items-center gap-3 rounded-2xl border border-white/[0.13] bg-surface/60 px-4 py-2.5 text-[13.5px] leading-relaxed text-ink-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_38px_-22px_rgba(0,0,0,0.88)] backdrop-blur-2xl"
+                  className="lg-panel relative z-10 mx-auto mt-4 flex w-full max-w-[640px] items-center gap-3 rounded-[18px] px-4 py-2.5 text-[13.5px] leading-relaxed text-ink-2"
                 >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      activeUnoQ
+                        ? activeUnoQ.safety.manual_stop
+                          ? "bg-estop"
+                          : activeUnoQ.navigation.is_dangerous_fire
+                            ? "bg-ember lg-live-pulse"
+                            : "bg-ok lg-live-pulse"
+                        : isSample
+                          ? "bg-ember"
+                          : "bg-ink-3",
+                    )}
+                  />
                   <p className="min-w-0 flex-1">{brief}</p>
                   <button
+                    type="button"
                     onClick={() => say(brief)}
                     aria-label={t.readAloud}
-                    className="press obsidian-pill grid size-7 shrink-0 place-items-center rounded-full text-ink-2 hover:text-ink"
+                    className="press lg-pill grid size-7 shrink-0 place-items-center rounded-full text-ink-2 hover:text-ink"
                   >
                     <Volume2 className="size-3.5" />
                   </button>
                 </div>
               )}
-              <div data-pyro-welcome className="relative z-10 mt-8">
-                <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} big />
+
+              <div data-pyro-welcome className="relative z-10 mt-6">
+                <Composer
+                  value={input}
+                  onChange={setInput}
+                  onSend={() => send(input)}
+                  thinking={thinking}
+                  paused={voiceOpen}
+                  voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }}
+                  lang={lang}
+                  big
+                />
               </div>
-              <ul className="relative z-10 mt-6 grid gap-2.5 sm:grid-cols-2">
-                {actions[lang].map((a) => (
-                  <li key={a.id} data-pyro-welcome>
-                    <SuggestionButton icon={a.icon} title={a.title} sub={a.sub} accent="ember" onClick={() => runAction(a.id, a.title, false)} />
-                  </li>
-                ))}
-              </ul>
-              {isSample ? (
-                <ul className="relative z-10 mt-2.5 grid gap-2.5 sm:grid-cols-2">
+
+              <div data-pyro-welcome className="relative z-10 mt-5 flex justify-center">
+                <LiquidSegmentedControl
+                  value={welcomeTab}
+                  onValueChange={setWelcomeTab}
+                  ariaLabel={lang === "es" ? "Categorías de sugerencias" : "Prompt categories"}
+                  size="sm"
+                  options={[
+                    {
+                      value: "quick",
+                      label: t.tabQuick,
+                      icon: <Flame className="size-3.5" />,
+                      badge: actions[lang].length,
+                      tone: "ember",
+                    },
+                    {
+                      value: "live",
+                      label: isSample ? t.tabSample : t.tabLive,
+                      icon: <ShieldCheck className="size-3.5" />,
+                      badge: liveTabCount,
+                      tone: "brand",
+                    },
+                  ]}
+                />
+              </div>
+
+              {welcomeTab === "quick" ? (
+                <ul key="quick" className="msg-in relative z-10 mt-3.5 grid gap-2.5 sm:grid-cols-2">
+                  {actions[lang].map((a) => (
+                    <li key={a.id} data-pyro-welcome>
+                      <SuggestionButton
+                        icon={a.icon}
+                        title={a.title}
+                        sub={a.sub}
+                        accent="ember"
+                        onClick={() => runAction(a.id, a.title, false)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : isSample ? (
+                <ul key="sample" className="msg-in relative z-10 mt-3.5 grid gap-2.5 sm:grid-cols-2">
                   {lang === "es" &&
                     spanishSampleQuestions.map((q) => (
-                      <li key={q.title} data-pyro-welcome>
-                        <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} accent="brand" onClick={() => send(q.title)} />
+                      <li key={q.title}>
+                        <SuggestionButton
+                          icon={q.icon}
+                          title={q.title}
+                          sub={q.sub}
+                          accent="brand"
+                          onClick={() => send(q.title)}
+                        />
                       </li>
                     ))}
                   {lang === "en" &&
                     sampleSuggestions.map((s) => (
-                      <li key={s.id} data-pyro-welcome>
-                        <SuggestionButton icon={s.icon} title={s.title} sub={s.sub} accent="brand" onClick={() => send(s.title, s.id)} />
+                      <li key={s.id}>
+                        <SuggestionButton
+                          icon={s.icon}
+                          title={s.title}
+                          sub={s.sub}
+                          accent="brand"
+                          onClick={() => send(s.title, s.id)}
+                        />
                       </li>
                     ))}
                 </ul>
               ) : (
-                <ul className="relative z-10 mt-2.5 grid gap-2.5 sm:grid-cols-2">
+                <ul key="live" className="msg-in relative z-10 mt-3.5 grid gap-2.5 sm:grid-cols-2">
                   {liveQuestions[lang].map((q) => (
-                    <li key={q.title} data-pyro-welcome>
-                      <SuggestionButton icon={q.icon} title={q.title} sub={q.sub} accent="brand" onClick={() => send(q.title)} />
+                    <li key={q.title}>
+                      <SuggestionButton
+                        icon={q.icon}
+                        title={q.title}
+                        sub={q.sub}
+                        accent="brand"
+                        onClick={() => send(q.title)}
+                      />
                     </li>
                   ))}
                 </ul>
               )}
-              <p data-pyro-welcome className="relative z-10 mt-7 text-center text-[12px] tracking-[0.005em] text-ink-3">{t.note}</p>
+
+              <p data-pyro-welcome className="relative z-10 mt-5 text-center text-[12px] tracking-[0.005em] text-ink-3">
+                {t.note}
+              </p>
+              </div>
             </div>
           ) : (
-            <div className="mx-auto max-w-[820px] space-y-8 px-6 py-9">
+            <div className="mx-auto max-w-[820px] space-y-7 px-5 py-7 sm:px-6 sm:py-9">
               {messages.map((m) =>
                 m.role === "user" ? (
                   <div
                     key={m.id}
-                    className="msg-in ml-auto w-fit max-w-[78%] rounded-2xl rounded-br-sm border border-white/[0.09] bg-fill/85 px-4 py-2.5 text-[15px] leading-relaxed text-ink shadow-[inset_0_1px_0_rgba(238,243,246,0.05),0_10px_28px_-18px_rgba(0,0,0,0.8)]"
+                    className="msg-in lg-tint-brand ml-auto w-fit max-w-[78%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-[6px] px-4 py-2.5 text-[15px] leading-relaxed text-ink"
                   >
                     {m.text}
                   </div>
@@ -1379,7 +1626,13 @@ export function AssistantChat() {
               )}
               {thinking && (
                 <div className="msg-in flex items-center gap-3 pl-1 text-[13.5px] text-ink-2" role="status" aria-live="polite">
-                  <ThinkingOrb state="composing" size={20} theme="dark" />
+                  <ThinkingOrb
+                    aria-hidden="true"
+                    state={loadStatus ? "connecting" : "composing"}
+                    size={20}
+                    theme="dark"
+                    paused={reducedMotion}
+                  />
                   <span>{loadStatus ?? t.thinking}</span>
                 </div>
               )}
@@ -1388,8 +1641,16 @@ export function AssistantChat() {
         </div>
 
         {!empty && (
-          <div className="mx-auto w-full max-w-[860px] px-6 pb-5 pt-2">
-            <Composer value={input} onChange={setInput} onSend={() => send(input)} thinking={thinking} voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }} lang={lang} />
+          <div className="mx-auto w-full max-w-[860px] shrink-0 px-4 pb-4 pt-2 sm:px-6">
+            <Composer
+              value={input}
+              onChange={setInput}
+              onSend={() => send(input)}
+              thinking={thinking}
+              paused={voiceOpen}
+              voice={{ ...voice, onToggle: toggleVoice, stream: mic.stream }}
+              lang={lang}
+            />
           </div>
         )}
       </section>
@@ -1415,14 +1676,14 @@ function SuggestionButton({
       type="button"
       data-specular
       onClick={onClick}
-      className="apple-glass-card press group flex w-full items-start gap-3.5 px-4 py-3.5 text-left hover:-translate-y-0.5"
+      className="lg-panel press group flex w-full items-start gap-3.5 px-4 py-3.5 text-left hover:-translate-y-0.5 hover:border-white/[0.18] hover:bg-[#191f25]/95"
     >
       <span
         className={cn(
           "mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] transition-[border-color,color,background-color,box-shadow,transform] duration-200 group-hover:scale-[1.04]",
           accent === "ember"
-            ? "border-ember/25 bg-ember/[0.12] text-ember group-hover:border-ember/55 group-hover:bg-ember/[0.2] group-hover:shadow-[0_0_22px_-4px_rgba(252,115,77,0.55)]"
-            : "border-brand/25 bg-brand/[0.11] text-brand group-hover:border-brand/55 group-hover:bg-brand/[0.18] group-hover:shadow-[0_0_22px_-4px_rgba(2,151,222,0.55)]",
+            ? "border-ember/30 bg-ember/[0.13] text-[#ffb097] group-hover:border-ember/55 group-hover:bg-ember/[0.22] group-hover:shadow-[0_0_22px_-4px_rgba(252,115,77,0.52)]"
+            : "border-brand/30 bg-brand/[0.12] text-[#7dd3fc] group-hover:border-brand/55 group-hover:bg-brand/[0.20] group-hover:shadow-[0_0_22px_-4px_rgba(2,151,222,0.52)]",
         )}
       >
         <Icon className="size-[17px]" strokeWidth={1.85} />
@@ -1457,11 +1718,19 @@ const voiceStatus: Record<Lang, Record<VoiceState, string>> = {
   },
 };
 
+function thinkingBeamLevel(): number {
+  if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    return 0.24;
+  }
+  return 0.22 + 0.16 * (0.5 + 0.5 * Math.sin(performance.now() * 0.0028));
+}
+
 function Composer({
   value,
   onChange,
   onSend,
   thinking,
+  paused,
   voice,
   lang,
   big,
@@ -1470,74 +1739,121 @@ function Composer({
   onChange: (v: string) => void;
   onSend: () => void;
   thinking: boolean;
+  paused: boolean;
   voice: ComposerVoice;
   lang: Lang;
   big?: boolean;
 }) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const canSend = value.trim().length > 0 && !thinking;
   const listening = voice.state === "listening";
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const nextHeight = Math.min(el.scrollHeight, 132);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > 132 ? "auto" : "hidden";
+  }, [value, big]);
+
   return (
     <div>
-      <BorderBeam active={thinking} size="md" colorVariant="ocean" theme="dark" strength={0.65} className="rounded-2xl">
-        <VoiceBeam stream={voice.stream} active={listening} theme="dark" colorVariant="sunset">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onSend();
+      <VoiceBeam
+        stream={listening ? voice.stream : null}
+        level={thinking && !listening ? thinkingBeamLevel : 0}
+        active={listening || thinking}
+        paused={paused}
+        theme="dark"
+        colorVariant={listening ? "sunset" : "ice"}
+        borderRadius={22}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSend();
+          }}
+          className="obsidian-composer relative z-10 rounded-[22px]"
+        >
+          <textarea
+            ref={textareaRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                onSend();
+              }
             }}
-            className="obsidian-composer rounded-2xl"
-          >
-            <textarea
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  onSend();
-                }
-              }}
-              rows={big ? 2 : 1}
-              placeholder={listening ? (lang === "es" ? "Escuchando…" : "Listening…") : lang === "es" ? "Pregunta lo que sea..." : "Ask anything..."}
-              aria-label="Message Pyro"
-              className="relative z-[5] block w-full resize-none bg-transparent px-5 pt-4 text-[15.5px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
-            />
-            <div className="relative z-[5] flex items-center justify-between px-3.5 pb-3 pt-1.5">
-              <div className="ml-auto flex items-center gap-2">
-                {voice.supported && (
-                  <button
-                    type="button"
-                    onClick={voice.onToggle}
-                    disabled={thinking}
-                    aria-pressed={listening}
-                    aria-label={listening ? "Stop listening" : "Talk to Pyro"}
-                    className={cn(
-                      "press grid size-9 place-items-center rounded-full transition-[transform,color,background-color,border-color,box-shadow] duration-200 disabled:opacity-50",
-                      listening
-                        ? "bg-ember text-on-ink shadow-[0_6px_18px_-4px_rgba(252,115,77,0.55)]"
-                        : "obsidian-pill text-ink-2 hover:text-ink",
-                    )}
-                  >
-                    {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[17px]" />}
-                  </button>
-                )}
+            rows={big ? 2 : 1}
+            placeholder={
+              listening
+                ? lang === "es"
+                  ? "Escuchando…"
+                  : "Listening…"
+                : lang === "es"
+                  ? "Pregunta lo que sea..."
+                  : "Ask anything..."
+            }
+            aria-label={lang === "es" ? "Mensaje para Pyro" : "Message Pyro"}
+            className={cn(
+              "block max-h-[132px] w-full resize-none bg-transparent px-5 pt-3.5 text-[15.5px] leading-[1.48] text-ink outline-none placeholder:text-ink-3",
+              big ? "min-h-[60px]" : "min-h-[44px]",
+            )}
+          />
+          <div className="flex items-center justify-between gap-2 px-3.5 pb-3 pt-1.5">
+            <span className="hidden pl-1.5 text-[11.5px] text-ink-3 sm:inline">
+              {listening
+                ? lang === "es"
+                  ? "Habla ahora · pausa para enviar"
+                  : "Speak now · pause to send"
+                : lang === "es"
+                  ? "Enter para enviar · Shift+Enter nueva línea"
+                  : "Enter to send · Shift+Enter for new line"}
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              {voice.supported && (
                 <button
-                  type="submit"
-                  disabled={!canSend}
-                  aria-label="Send message"
+                  type="button"
+                  onClick={voice.onToggle}
+                  disabled={thinking}
+                  aria-pressed={listening}
+                  aria-label={
+                    listening
+                      ? lang === "es"
+                        ? "Dejar de escuchar"
+                        : "Stop listening"
+                      : lang === "es"
+                        ? "Hablar con Pyro"
+                        : "Talk to Pyro"
+                  }
                   className={cn(
-                    "press grid size-9 place-items-center rounded-full transition-[transform,color,background-color,border-color,box-shadow] duration-200",
-                    canSend
-                      ? "bg-brand text-on-brand shadow-[0_6px_18px_-4px_rgba(2,151,222,0.5)] hover:brightness-110"
-                      : "border border-white/[0.06] bg-fill/50 text-ink-3/70",
+                    "press grid size-9 place-items-center rounded-full transition-[transform,color,background-color,border-color,box-shadow] duration-200 disabled:opacity-50",
+                    listening
+                      ? "bg-ember text-on-ink shadow-[0_6px_18px_-4px_rgba(252,115,77,0.55)]"
+                      : "lg-pill text-ink-2 hover:text-ink",
                   )}
                 >
-                  <ArrowUp className="size-[17px]" strokeWidth={2.2} />
+                  {listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-[17px]" />}
                 </button>
-              </div>
+              )}
+              <button
+                type="submit"
+                disabled={!canSend}
+                aria-label={lang === "es" ? "Enviar mensaje" : "Send message"}
+                className={cn(
+                  "press grid size-9 place-items-center rounded-full transition-[transform,color,background-color,border-color,box-shadow] duration-200",
+                  canSend
+                    ? "bg-brand text-on-brand shadow-[0_6px_18px_-4px_rgba(2,151,222,0.5)] hover:brightness-110"
+                    : "border border-white/[0.08] bg-white/[0.04] text-ink-3/70",
+                )}
+              >
+                <ArrowUp className="size-[17px]" strokeWidth={2.2} />
+              </button>
             </div>
-          </form>
-        </VoiceBeam>
-      </BorderBeam>
+          </div>
+        </form>
+      </VoiceBeam>
       <p role="status" aria-live="polite" className="min-h-[1.25rem] px-2 pt-1.5 text-[12.5px] text-ink-2">
         {voiceStatus[lang][voice.state]}
       </p>
@@ -1578,41 +1894,41 @@ function AssistantMessage({
         {(demo || ai || proactive || safety) && (
           <div className="flex flex-wrap items-center gap-1.5">
             {demo && (
-              <span className="inline-flex rounded-full border border-white/[0.08] bg-fill/60 px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink-2">
+              <span className="lg-pill inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink-2">
                 Demo reply
               </span>
             )}
             {ai && (
-              <span className="inline-flex rounded-full border border-white/[0.08] bg-fill/60 px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink-2">
+              <span className="lg-pill inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink-2">
                 {lang === "es" ? "IA gratuita · Qwen3, en tu navegador" : "Free AI · Qwen3, in your browser"}
               </span>
             )}
             {proactive && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-ember/25 bg-ember-soft px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ember">
+              <span className="lg-tint-ember inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-[#ffb097]">
                 <BellRing className="size-3" /> {t.spokeFirst}
               </span>
             )}
             {safety && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-brand/25 bg-brand/[0.1] px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink">
-                <ShieldCheck className="size-3 text-brand" /> {lang === "es" ? "Respuesta de seguridad" : "Safety answer"}
+              <span className="lg-tint-brand inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[0.015em] text-ink">
+                <ShieldCheck className="size-3 text-[#7dd3fc]" /> {lang === "es" ? "Respuesta de seguridad" : "Safety answer"}
               </span>
             )}
           </div>
         )}
 
         {reply.plan && (
-          <div className="obsidian-card max-w-[540px] rounded-2xl px-5 py-4">
-            <ol className="space-y-3.5">
+          <div className="lg-panel max-w-[560px] px-5 py-4">
+            <ol className="divide-y divide-white/[0.06]">
               {reply.plan.map((step) => (
-                <li key={step.title}>
+                <li key={step.title} className="py-3 first:pt-0 last:pb-0">
                   <p className="flex items-center gap-2.5 text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
-                    {step.done ? <CircleCheck className="size-4 text-ok" /> : <CircleDashed className="size-4 text-ink-3" />}
+                    {step.done ? <CircleCheck className="size-4 shrink-0 text-ok" /> : <CircleDashed className="size-4 shrink-0 text-ink-3" />}
                     {step.title}
                   </p>
                   <ul className="mt-1.5 space-y-1 pl-[26px]">
                     {step.sub.map((s) => (
                       <li key={s} className="flex items-center gap-2 text-[14px] text-ink-2">
-                        <span aria-hidden className="mb-1.5 h-2 w-2 rounded-bl-[3px] border-b border-l border-ink-3/70" />
+                        <span aria-hidden="true" className="mb-1.5 h-2 w-2 shrink-0 rounded-bl-[3px] border-b border-l border-ink-3/70" />
                         {s}
                       </li>
                     ))}
@@ -1625,9 +1941,13 @@ function AssistantMessage({
 
         {reply.heading && <h3 className="pt-1 text-[18px] font-semibold tracking-[-0.015em] text-ink">{reply.heading}</h3>}
         {reply.snapshotUrl && (
-          <div className="max-w-[460px] overflow-hidden rounded-2xl border border-white/[0.1] bg-app shadow-[0_16px_40px_-20px_rgba(0,0,0,0.85)]">
+          <div className="lg-panel max-w-[480px] overflow-hidden p-1.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={reply.snapshotUrl} alt="Live frame from Arduino UNO Q camera" className="aspect-video w-full object-contain" />
+            <img
+              src={reply.snapshotUrl}
+              alt="Live frame from Arduino UNO Q camera"
+              className="aspect-video w-full rounded-[16px] bg-app object-contain"
+            />
           </div>
         )}
         {reply.paragraphs.map((p, i) => (
@@ -1635,9 +1955,9 @@ function AssistantMessage({
         ))}
 
         {reply.status && (
-          <ul className="space-y-2 text-[14px]">
+          <ul className="lg-well max-w-[540px] divide-y divide-white/[0.06] px-4 py-1 text-[14px]">
             {reply.status.map((s) => (
-              <li key={s.text} className="flex items-center gap-2.5 text-ink/90">
+              <li key={s.text} className="flex items-center gap-2.5 py-2 text-ink/90">
                 {s.icon === "ok" && <CircleCheck className="size-4 shrink-0 text-ok" />}
                 {s.icon === "warn" && <Flame className="size-4 shrink-0 text-warn" />}
                 <span>{s.text}</span>
@@ -1652,7 +1972,7 @@ function AssistantMessage({
               <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">
                 <span className="font-medium text-ink-2">{t.sources}</span>
                 {sources.map((src) => (
-                  <span key={src.id} className="rounded-full border border-white/[0.08] bg-fill/45 px-2.5 py-0.5 text-ink-2">
+                  <span key={src.id} className="rounded-full border border-white/[0.10] bg-white/[0.04] px-2.5 py-0.5 text-ink-2">
                     {src.label}
                   </span>
                 ))}
@@ -1664,15 +1984,16 @@ function AssistantMessage({
                   <Link
                     key={a.id}
                     href={a.href}
-                    className="press obsidian-pill inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-ink"
+                    className="press lg-pill inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-ink"
                   >
                     {a.label} <ArrowUpRight className="size-3.5 text-ink-2" />
                   </Link>
                 ) : (
                   <button
                     key={a.id}
+                    type="button"
                     onClick={() => onAction(a)}
-                    className="press obsidian-pill inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-ink"
+                    className="press lg-pill inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-ink"
                   >
                     {a.label}
                   </button>
@@ -1680,8 +2001,9 @@ function AssistantMessage({
               )}
               {(ai || safety || proactive) && (
                 <button
+                  type="button"
                   onClick={onRead}
-                  className="press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12.5px] font-medium text-ink-2 hover:bg-white/[0.05] hover:text-ink"
+                  className="press lg-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-ink-2 hover:text-ink"
                 >
                   <Volume2 className="size-3.5" /> {t.readAloud}
                 </button>
@@ -1693,7 +2015,7 @@ function AssistantMessage({
         {reply.link && (
           <Link
             href={reply.link.href}
-            className="inline-flex items-center gap-1 text-[14px] font-medium text-ink underline decoration-brand/50 underline-offset-[5px] transition-colors hover:text-brand hover:decoration-brand"
+            className="inline-flex items-center gap-1 text-[14px] font-medium text-ink underline decoration-brand/55 underline-offset-[5px] transition-colors hover:text-[#7dd3fc] hover:decoration-[#7dd3fc]"
           >
             {reply.link.label}
             <ArrowUpRight className="size-3.5" />
@@ -1701,21 +2023,22 @@ function AssistantMessage({
         )}
 
         {reply.followUps && (
-          <div className="pt-2">
-            <h4 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-ink-3">Follow-ups</h4>
-            <ul className="divide-y divide-white/[0.06] border-y border-white/[0.07]">
-              {reply.followUps.map((f) => (
-                <li key={f.id}>
-                  <button
-                    onClick={() => onFollowUp(f.id)}
-                    className="group flex w-full items-center gap-2.5 px-2 py-2.5 text-left text-[14.5px] text-ink/90 transition-colors hover:bg-white/[0.035] hover:text-ink"
-                  >
-                    <CornerDownRight className="size-3.5 text-ink-3 transition-colors group-hover:text-brand" />
-                    {f.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <div
+            role="group"
+            aria-label={lang === "es" ? "Seguimientos" : "Follow-ups"}
+            className="flex flex-wrap gap-2 pt-1"
+          >
+            {reply.followUps.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => onFollowUp(f.id)}
+                className="press lg-pill group inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-left text-[13.5px] font-medium text-ink/90 hover:text-ink"
+              >
+                <CornerDownRight className="size-3.5 shrink-0 text-[#7dd3fc] transition-transform duration-150 group-hover:translate-x-0.5" />
+                <span>{f.label}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>
