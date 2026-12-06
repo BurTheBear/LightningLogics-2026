@@ -439,22 +439,16 @@ export function RobotControl() {
                     </span>
                   </div>
                   <p className="mt-0.5 text-[12.5px] leading-snug text-ink-2">
-                    All 4WD drive motors are locked until a supervisor clears it.
+                    All 4WD drive motors are locked until E-STOP is unlatched.
                   </p>
                 </div>
-                {isSupervisor ? (
-                  <button
-                    type="button"
-                    onClick={() => run("Pyro can move again", robot.clearEstop)}
-                    className="press ios-cta-primary mt-2.5 h-9 w-full text-[13.5px]"
-                  >
-                    Clear the stop
-                  </button>
-                ) : (
-                  <p className="mt-2.5 flex h-9 items-center rounded-xl border border-estop/25 bg-[#02070a]/55 px-3 text-[12.5px] font-medium text-ink">
-                    Ask a supervisor to clear the E-stop.
-                  </p>
-                )}
+                <button
+                  type="button"
+                  onClick={() => run("E-STOP unlatched — Pyro can move again", robot.clearEstop)}
+                  className="press ios-cta-primary mt-2.5 h-9 w-full text-[13.5px]"
+                >
+                  Unlatch E-STOP
+                </button>
               </div>
             ) : (
               <button

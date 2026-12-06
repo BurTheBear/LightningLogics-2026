@@ -1864,21 +1864,14 @@ export function UnoQStudio() {
             )}
 
             {safety?.manual_stop ? (
-              isSupervisor ? (
-                <button
-                  type="button"
-                  disabled={!online || busyAction}
-                  onClick={() => postApi("/api/clear_estop")}
-                  className="ios-cta-primary h-12 w-full text-[14px] disabled:opacity-50"
-                >
-                  Clear E-STOP
-                </button>
-              ) : (
-                <div className="rounded-2xl border border-estop/45 bg-alert-soft px-3.5 py-2.5 text-center text-[12.5px] font-medium text-ink">
-                  E-STOP latched — ask a{" "}
-                  <span className="font-semibold text-[#ff9da0]">Supervisor</span> (Dana) to clear E-STOP.
-                </div>
-              )
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => postApi("/api/clear_estop")}
+                className="ios-cta-primary h-12 w-full text-[14px] disabled:opacity-50"
+              >
+                Unlatch / Clear E-STOP
+              </button>
             ) : (
               <button
                 type="button"
