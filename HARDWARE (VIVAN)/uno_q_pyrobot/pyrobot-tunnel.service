@@ -1,0 +1,16 @@
+[Unit]
+Description=PyroBot UNO Q Auto-Reconnecting Cloudflare Tunnel & Live Discovery Beacon
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=arduino
+ExecStart=/usr/bin/python3 /home/arduino/bin/pyrobot-tunnel-daemon.py
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

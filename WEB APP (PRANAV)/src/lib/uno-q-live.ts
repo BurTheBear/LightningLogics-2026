@@ -138,10 +138,12 @@ export type ChatCommandTransport = {
   stop: () => Promise<UnoQCommandResult>;
 };
 
-export const PUBLIC_UNOQ_TUNNEL_URL = "https://holder-stopped-performing-microphone.trycloudflare.com";
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://statutes-nylon-legendary-vernon.trycloudflare.com";
+export const UNOQ_LIVE_BEACON_URL = "https://ntfy.sh/pyrobot-unoq-ll2026-beacon-8e57288e/raw?poll=1&since=all";
 const LEGACY_BUILT_IN_TUNNELS = new Set([
   "https://irrigation-cingular-bedrooms-alot.trycloudflare.com",
   "https://beer-ave-resistant-combines.trycloudflare.com",
+  "https://holder-stopped-performing-microphone.trycloudflare.com",
 ]);
 export const UNOQ_DEFAULT_TUNNEL_KEY = "pyro.unoq.default_tunnel";
 export const LAN_UNOQ_URL = "http://10.0.0.24:7000";
@@ -153,7 +155,7 @@ let memorySavedUnoQUrl: string | null = null;
 
 const SNAPSHOT_TTL_MS = 180;
 const OFFLINE_SNAPSHOT_TTL_MS = 900;
-const DISCOVERY_COOLDOWN_MS = 15_000;
+const DISCOVERY_COOLDOWN_MS = 6_000;
 
 let cachedSnapshot: UnoQLiveSnapshot | null = null;
 let cachedSnapshotAt = 0;
@@ -355,6 +357,51 @@ function isLocalCandidateUrl(url: string): boolean {
   return /^http:\/\/(127\.0\.0\.1|localhost|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|q\.local)/i.test(url);
 }
 
+/**
+ * Fetches the latest live tunnel + LAN URL published automatically by the UNO Q's
+ * systemd boot service (`pyrobot-tunnel.service`) so every board reboot reconnects automatically.
+ */
+async function fetchLiveBeaconCandidates(timeoutMs = 2500): Promise<string[]> {
+  if (typeof window === "undefined") return [];
+  const ctrl = new AbortController();
+  const tid = window.setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(UNOQ_LIVE_BEACON_URL, { cache: "no-store", signal: ctrl.signal });
+    if (!res.ok) return [];
+    const text = await res.text();
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const out: string[] = [];
+    // Walk newest -> oldest (check up to 4 most recent beacon entries)
+    for (let i = lines.length - 1; i >= Math.max(0, lines.length - 4); i -= 1) {
+      try {
+        const parsed = JSON.parse(lines[i]) as { url?: unknown; lan_url?: unknown };
+        if (typeof parsed.url === "string") {
+          const u = parsed.url.trim().replace(/\/+$/, "");
+          if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(u) && !out.includes(u)) {
+            out.push(u);
+          }
+        }
+        if (typeof parsed.lan_url === "string") {
+          const lan = parsed.lan_url.trim().replace(/\/+$/, "");
+          if (isLocalCandidateUrl(lan) && !out.includes(lan)) {
+            out.push(lan);
+          }
+        }
+      } catch {
+        // ignore malformed beacon line
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(tid);
+  }
+}
+
 async function discoverUnoQWithSnapshot(
   timeoutMs = 3500,
 ): Promise<{ url: string; snapshot: UnoQLiveSnapshot } | null> {
@@ -371,10 +418,11 @@ async function discoverUnoQWithSnapshot(
     const isHttpsPage = window.location.protocol === "https:";
     const saved = getSavedUnoQUrl();
     const envUrl = DEFAULT_UNOQ_URL.replace(/\/+$/, "");
-    // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race saved + LAN + tunnel + USB.
+    const beaconUrls = await fetchLiveBeaconCandidates(Math.min(2500, timeoutMs));
+    // HTTPS pages MUST use HTTPS tunnel (browsers block mixed-content http://LAN). HTTP pages race beacon + LAN + tunnel + USB.
     const rawList = isHttpsPage
-      ? [saved, PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"]
-      : [saved, LAN_UNOQ_URL, "http://q.local:7000", "http://192.168.68.82:7000", PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"];
+      ? [...beaconUrls, saved, PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"]
+      : [...beaconUrls, saved, LAN_UNOQ_URL, "http://q.local:7000", "http://192.168.68.82:7000", PUBLIC_UNOQ_TUNNEL_URL, envUrl, "http://127.0.0.1:7000"];
 
     const candidates = Array.from(
       new Set(

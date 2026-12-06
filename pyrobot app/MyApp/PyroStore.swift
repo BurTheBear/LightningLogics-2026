@@ -406,9 +406,44 @@ final class PyroStore {
         appendCandidate("http://10.0.0.24:7000")
         appendCandidate("http://q.local:7000")
         appendCandidate("http://192.168.68.82:7000")
-        appendCandidate("https://holder-stopped-performing-microphone.trycloudflare.com")
+        appendCandidate("https://statutes-nylon-legendary-vernon.trycloudflare.com")
         appendCandidate("http://127.0.0.1:7000")
         return ordered
+    }
+
+    /// Reads the latest reboot-safe Cloudflare HTTPS/WSS tunnel + LAN IP published by `pyrobot-tunnel.service`.
+    private nonisolated static func fetchLiveBeaconCandidates() async -> [String] {
+        guard let url = URL(string: "https://ntfy.sh/pyrobot-unoq-ll2026-beacon-8e57288e/raw?poll=1&since=all") else {
+            return []
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.5)
+        req.httpMethod = "GET"
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, http.statusCode == 200,
+              let text = String(data: data, encoding: .utf8)
+        else { return [] }
+        let lines = text.split(whereSeparator: \.isNewline).map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var out: [String] = []
+        for line in lines.suffix(4).reversed() {
+            guard let lineData = line.data(using: .utf8),
+                  let obj = (try? JSONSerialization.jsonObject(with: lineData)) as? [String: Any]
+            else { continue }
+            if var u = obj["url"] as? String {
+                u = u.trimmingCharacters(in: .whitespacesAndNewlines)
+                while u.hasSuffix("/") { u.removeLast() }
+                if u.hasPrefix("https://"), u.hasSuffix(".trycloudflare.com"), !out.contains(u) {
+                    out.append(u)
+                }
+            }
+            if var lan = obj["lan_url"] as? String {
+                lan = lan.trimmingCharacters(in: .whitespacesAndNewlines)
+                while lan.hasSuffix("/") { lan.removeLast() }
+                if lan.hasPrefix("http://"), !out.contains(lan) {
+                    out.append(lan)
+                }
+            }
+        }
+        return out
     }
 
     private func startDiscovery(allowReplaceUnreachable: Bool) {
@@ -434,8 +469,16 @@ final class PyroStore {
                 }
                 guard let candidates else { return }
 
-                // 1) Known addresses first (paired URL, last-used UNO Q, tunnels). 2) Scan phone's Wi-Fi subnet on :7000.
-                var found = await UnoQFinder.firstUnoQ(in: candidates, timeout: 4.0)
+                // 0) Fetch latest live reboot-proof beacon URLs (tunnel + current LAN IP) and prepend them.
+                let beaconUrls = await Self.fetchLiveBeaconCandidates()
+                var merged: [String] = []
+                var seen = Set<String>()
+                for item in beaconUrls + candidates {
+                    if seen.insert(item).inserted { merged.append(item) }
+                }
+
+                // 1) Known + beacon addresses first. 2) Scan phone's Wi-Fi subnet on :7000.
+                var found = await UnoQFinder.firstUnoQ(in: merged, timeout: 4.0)
                 if found == nil && !Task.isCancelled {
                     found = await UnoQFinder.firstUnoQ(in: UnoQFinder.subnetCandidates(), timeout: 2.0)
                 }
