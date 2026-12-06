@@ -14,17 +14,27 @@ export function GlobalEstop() {
 
   if (robot.manualStop) {
     return (
-      <span
+      <div
         role="status"
-        className="lg-tint-alert relative inline-flex items-center gap-2 rounded-full border border-estop/45 bg-estop/20 px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[0.01em] text-[#ffe4e6] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-12px_rgba(229,72,77,0.75)]"
+        className="lg-tint-alert relative inline-flex items-center gap-2 rounded-full border border-estop/45 bg-estop/20 py-1 pl-3.5 pr-1.5 text-[12.5px] font-semibold tracking-[0.01em] text-[#ffe4e6] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-12px_rgba(229,72,77,0.75)]"
       >
         <span aria-hidden="true" className="relative flex size-2 shrink-0 items-center justify-center">
           <span className="absolute inline-flex size-full rounded-full bg-estop opacity-75 motion-safe:animate-ping" />
           <span className="relative inline-flex size-2 rounded-full bg-estop shadow-[0_0_8px_rgba(229,72,77,0.9)]" />
         </span>
         <OctagonX className="size-3.5 shrink-0 text-[#ffb4b8]" strokeWidth={2.25} aria-hidden="true" />
-        <span>E-STOP latched</span>
-      </span>
+        <span className="whitespace-nowrap">E-STOP latched</span>
+        <button
+          type="button"
+          onClick={() => {
+            void robot.clearEstop();
+          }}
+          aria-label="Unlatch emergency stop"
+          className="ml-0.5 inline-flex items-center rounded-full border border-white/30 bg-brand px-2.5 py-0.5 text-[11.5px] font-bold tracking-[0.02em] text-on-brand shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.96]"
+        >
+          Unlatch
+        </button>
+      </div>
     );
   }
 
