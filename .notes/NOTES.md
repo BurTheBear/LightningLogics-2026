@@ -7,7 +7,7 @@ _Last updated: 2026-12-05_
 ## How to run it
 - **UNO Q Live Studio & Bridge (`:7000`):** `python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --deploy --bridge`
   - Direct Wi-Fi on `Virus`: `http://10.0.0.24:7000` · mDNS: `http://q.local:7000` · Alternate LAN: `http://192.168.68.82:7000`
-  - Public HTTPS/WSS tunnel: `https://beer-ave-resistant-combines.trycloudflare.com`
+  - Public HTTPS/WSS tunnel: `https://holder-stopped-performing-microphone.trycloudflare.com`
 - **Next.js 16 Liquid Glass Dashboard (`:3000`):** `cd "WEB APP (PRANAV)" && npm install && npm run dev`
   - Static export (`out/`): `npm run build` · Lint: `npm run lint` · Cloudflare Pages deploy: `npm run deploy` (`pyrobot.pages.dev`)
 - **3D Showcase + Pyro Connect Server (`:4173` / `:8787`):** `cd "WEB APP (PRANAV)/hero-site" && npm install && npm run dev` · Pairing server: `npm run pair` (`-- --sim` for simulator) · Tests: `npm test` (`160/160` passing)
@@ -33,7 +33,7 @@ _Last updated: 2026-12-05_
 - **2026-12-05 – Full-stack AEGIS-DRAG & instant-pursuit sync:**
   - Standardized 100% passive floor-dragging `AEGIS-DRAG` blanket (zero arm motors/servos/SPIKE Prime/springs/gears; one-plate `256×256` Bambu Lab X2D AMS Pro red & black body with `2"×3"` power bank bay & Logitech C925e mount).
   - Lowered live fire-chase threshold to **`20%`** (immediate chase!) with people-present non-freezing pursuit, immediate `100%` MAX SPEED (`stm32.set_drive(..., force=True)`), `±100%` opposing tank pivots outside `±14%`, exact **`0.25 ft` (`7.62 cm`)** camera-to-fire stop (`6.9–8.3 cm` hold band so the front-mounted `~16.5 cm` yellow fire blanket lands directly on top of the fire), and `5.80 V` safe under-load 2S battery cutoff (`650 ms` Zephyr `K_MUTEX` watchdog).
-  - Upgraded camera transport to hardware Logitech C925e `1280×720 @ 60 FPS` MJPG zero-copy passthrough over 1-credit latest-frame `/ws/camera` + zero-RTT `/ws/control`, reachable on `Virus` Wi-Fi (`10.0.0.24:7000`), `q.local:7000`, `192.168.68.82:7000`, and Cloudflare tunnel (`https://beer-ave-resistant-combines.trycloudflare.com`).
+  - Upgraded camera transport to hardware Logitech C925e `1280×720 @ 60 FPS` MJPG zero-copy passthrough over 1-credit latest-frame `/ws/camera` + zero-RTT `/ws/control`, reachable on `Virus` Wi-Fi (`10.0.0.24:7000`), `q.local:7000`, `192.168.68.82:7000`, and Cloudflare tunnel (`https://holder-stopped-performing-microphone.trycloudflare.com`).
   - Restored clean **Live UNO Q | Sample** isolation (`DataModeProvider`) + **Guest / Chef / Supervisor** roles + full live telemetry relay strip + Abhi's **Qwen3 1.7B WebGPU EN/ES** bilingual assistant on the Apple Liquid Glass × Pyro Obsidian dashboard.
   - Verified **`160/160`** tests in `hero-site/`, Swift 6 safety + `180 ms` live boxes + `UnoQFinder` in `pyrobot app/`, and strict **`≤ 70%` CPU & GPU thermal caps** across UNO Q and all WebGL clients.
   - Published Atharv's 45-epoch `PyroBot-Fire-Spotter-YOLO26n.onnx` & `.pt` plus evaluation/benchmark tooling in `AI VISION (ATHARV)/`.

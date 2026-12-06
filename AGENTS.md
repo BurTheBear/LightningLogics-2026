@@ -126,7 +126,7 @@ Rules:
 - **Live UNO Q endpoints (port `7000`):**
   - Primary Wi-Fi (`Virus` network): `http://10.0.0.24:7000`
   - mDNS & alternate LAN: `http://q.local:7000`, `http://192.168.68.82:7000`
-  - Public HTTPS/WSS tunnel: `https://beer-ave-resistant-combines.trycloudflare.com`
+  - Public HTTPS/WSS tunnel: `https://holder-stopped-performing-microphone.trycloudflare.com`
 - **Pyro Connect relay:** `WEB APP (PRANAV)/hero-site/server/index.mjs`, rover bridge `…/server/uno_q_client.py`, simulator `…/server/roverSimulator.mjs`. Quick pair: `cd "WEB APP (PRANAV)/hero-site" && npm run pair` (add `-- --sim` for hardware-free testing; prints a `pyrobot://pair?host=…&code=…` QR code).
 - **Real-time camera & control:** Hardware Logitech C925e `1280×720 @ 60 FPS` MJPG zero-copy passthrough over 1-credit latest-frame `/ws/camera` + zero-RTT `/ws/control` joystick/E-STOP.
 - **Safety rules in the link:** Drive enforces a **`650 ms`** Zephyr `K_MUTEX` dead-man brake and **`5.80 V`** under-load battery cutoff; E-STOP latches until a **Supervisor** clears it; autonomous fire chase triggers immediately at **`20%`** confidence (`±14%` dead-straight `100%` sprint, `±100%` opposing tank pivot outside `±14%`, exact **`0.25 ft` (`7.62 cm`)** camera-to-fire stop in the `6.9–8.3 cm` hold band so the front-mounted yellow fire blanket extending `~16.5 cm` ahead of the camera lands directly on top of the fire) even when people are visible in frame, with zero servo actuators.

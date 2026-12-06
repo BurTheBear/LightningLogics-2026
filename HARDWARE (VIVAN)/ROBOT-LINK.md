@@ -19,7 +19,7 @@ This is the contract between the **PyroBot (`AEGIS-DRAG` Edition)** rover (this 
 - **Direct Qualcomm Arduino UNO Q Runtime (`uno_q_fire_app/python/main.py`, port `7000`):** Runs natively on the UNO Q's Dragonwing `QRB2210` Linux MPU connected to the `STM32U585` Zephyr MCU over `Arduino_RouterBridge`. Exposes zero-copy 1-credit latest-frame **`/ws/camera`** (`1280×720 @ 60 FPS` hardware MJPG from Logitech C925e), zero-RTT **`/ws/control`** (joystick & instant E-STOP), and REST endpoints (`/api/status`, `/api/estop`, `/api/battery`, `/api/stream.mjpg`).
   - **Primary Wi-Fi (`Virus`):** `http://10.0.0.24:7000`
   - **mDNS / Alternate LAN:** `http://q.local:7000`, `http://192.168.68.82:7000`
-  - **Public HTTPS/WSS Tunnel:** `https://beer-ave-resistant-combines.trycloudflare.com`
+  - **Public HTTPS/WSS Tunnel:** `https://holder-stopped-performing-microphone.trycloudflare.com`
 - **Pyro Connect Relay (`WEB APP (PRANAV)/hero-site/server/index.mjs`, port `8787`):** Optional local Node WebSocket hub for QR quick-pairing, multi-client fanout, and hardware-free simulation (`roverSimulator.mjs`), bridged to physical UNO Q hardware by `server/uno_q_client.py`.
 - **100% Passive `AEGIS-DRAG` Suppression:** **Zero servo arms, zero SPIKE Prime motors, zero springs, zero gears, zero arm-actuator electronics** (`D2` unoccupied). Pure 4WD chassis motion positions the front-mounted yellow woven fiberglass fire blanket (extending `~16.5 cm` ahead of the camera) directly on top of the fire with zero water.
 
@@ -27,7 +27,7 @@ This is the contract between the **PyroBot (`AEGIS-DRAG` Edition)** rover (this 
 
 ### Option A — Direct UNO Q Link (Zero-Copy `:7000`)
 1. Power the UNO Q (`2"×3"` USB-C power bank bay) and Freenove `FNK0041` 2S 18650 motor pack (`≥ 5.80 V` under-load floor).
-2. Connect on the **`Virus`** Wi-Fi (`http://10.0.0.24:7000`), via mDNS (`http://q.local:7000`), alternate LAN (`http://192.168.68.82:7000`), USB bridge (`python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --deploy --bridge` → `http://127.0.0.1:7000`), or the Cloudflare tunnel (`https://beer-ave-resistant-combines.trycloudflare.com`).
+2. Connect on the **`Virus`** Wi-Fi (`http://10.0.0.24:7000`), via mDNS (`http://q.local:7000`), alternate LAN (`http://192.168.68.82:7000`), USB bridge (`python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --deploy --bridge` → `http://127.0.0.1:7000`), or the Cloudflare tunnel (`https://holder-stopped-performing-microphone.trycloudflare.com`).
 3. Both the Next.js Dashboard (`Live UNO Q` mode) and SwiftUI iPhone app (`UnoQFinder`, `180 ms` live boxes, Swift 6 safe) automatically bind to `/ws/camera` and `/ws/control`.
 
 ### Option B — Pyro Connect QR Pair (`:8787`)

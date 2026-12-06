@@ -13,7 +13,7 @@ PyroBot uses a **100% passive floor-dragging 14×14″ woven fiberglass fire bla
 | Page | Route | Experience |
 | --- | --- | --- |
 | **`index.html`** | `/` | **Interactive 3D PyroBot Studio Showcase** — Full-bleed Three.js + GSAP + Lenis studio inspection (`≤ 70%` GPU cap: `DPR ≤ 1.5`, ~45 FPS demand/paced rendering, `visibilitychange` + viewport pauses) featuring the **100% passive `AEGIS-DRAG` floor-dragging 14×14″ fiberglass blanket** (zero arm motors/servos), slow sequential 1-by-1 14-part disassembly, smooth reassembly, and scroll-triggered commercial kitchen grease-fire detection with autonomous **`20%`** immediate chase to **`0.25 ft` (`7.62 cm`)** camera-to-fire. |
-| **`connect.html`** | `/connect.html` | **Connect your Pyro** — Live camera feed (zero-copy Logitech C925e `1280×720 @ 60 FPS` `/ws/camera`, MJPEG / WebSocket), real-time fire and all-clear alert timeline, calibrated `~X.XX ft (XX cm)` range & battery telemetry, and instant emergency stop console. Backed by `server/index.mjs` (`:8787`) with pairing-code auth, strict `Origin` allowlist, built-in 3D kitchen POV simulator (`server/roverSimulator.mjs`), and companion UNO Q client (`server/uno_q_client.py`), plus direct UNO Q Wi-Fi (`10.0.0.24:7000` on `Virus`, `q.local:7000`, `192.168.68.82:7000`) & Cloudflare HTTPS/WSS tunnel (`https://beer-ave-resistant-combines.trycloudflare.com`). |
+| **`connect.html`** | `/connect.html` | **Connect your Pyro** — Live camera feed (zero-copy Logitech C925e `1280×720 @ 60 FPS` `/ws/camera`, MJPEG / WebSocket), real-time fire and all-clear alert timeline, calibrated `~X.XX ft (XX cm)` range & battery telemetry, and instant emergency stop console. Backed by `server/index.mjs` (`:8787`) with pairing-code auth, strict `Origin` allowlist, built-in 3D kitchen POV simulator (`server/roverSimulator.mjs`), and companion UNO Q client (`server/uno_q_client.py`), plus direct UNO Q Wi-Fi (`10.0.0.24:7000` on `Virus`, `q.local:7000`, `192.168.68.82:7000`) & Cloudflare HTTPS/WSS tunnel (`https://holder-stopped-performing-microphone.trycloudflare.com`). |
 | **`talk.html`** | `/talk.html` | **Talk to Pyro** — Conversational bilingual (**EN/ES**) assistant powered by Abhi & Team LightningLogics' in-browser **Qwen3 1.7B WebGPU** AI (`@mlc-ai/web-llm`) paired with deterministic fire-safety guardrails and hands-free **Web Speech** voice I/O, floating over a live reactive 3D PyroBot background. |
 
 ---
@@ -50,7 +50,7 @@ npm run pair -- --sim
 
 ### Connecting a Physical Qualcomm Arduino UNO Q Rover
 
-Direct zero-copy UNO Q Live Studio runs natively on port `7000` (`http://10.0.0.24:7000` on `Virus` Wi-Fi, `http://q.local:7000`, `http://192.168.68.82:7000`, or `https://beer-ave-resistant-combines.trycloudflare.com`). To bridge through the local Pyro Connect relay (`:8787`), start `node server/index.mjs`, note the printed pairing code (or set `PYRO_PAIRING_CODE`), and run:
+Direct zero-copy UNO Q Live Studio runs natively on port `7000` (`http://10.0.0.24:7000` on `Virus` Wi-Fi, `http://q.local:7000`, `http://192.168.68.82:7000`, or `https://holder-stopped-performing-microphone.trycloudflare.com`). To bridge through the local Pyro Connect relay (`:8787`), start `node server/index.mjs`, note the printed pairing code (or set `PYRO_PAIRING_CODE`), and run:
 
 ```bash
 python server/uno_q_client.py \

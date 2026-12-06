@@ -24,7 +24,7 @@
 | **Fire, People & Obstacle AI** | **`PyroBot-Fire-Spotter-YOLO26n.onnx`** (`416×416`, 9.3 MB, D-Fire **72.8% mAP50** · 79.6% smoke / 66.0% fire) · **`20%`** fire chase / lock threshold · instant real-time people + obstacle + fire recognition (**`40 ms`** obstacle worker cadence on **2 threads**, **`120–250 ms`** HUD box sync) · live **`~X.XX ft (XX.X cm)`** distance boxes |
 | **Autonomous Pursuit & Stop** | **Immediate `100%` max-speed fire pursuit** within **`±14%`** center lock (`L == R` PWM, **zero ramp lag**, **direct STM32 dispatch on detection**) · **full `±100%` opposing 4WD tank-pivot turning** outside `±14%` · **always responds to fire even when people are visible** · exact **`0.25 ft (7.62 cm)`** camera-to-fire stop placing the front yellow fire blanket directly **on top of the fire** (`6.9–8.3 cm` hold band, `3.0 cm` floor) |
 | **Real-Time Transport** | **Zero-copy instantaneous `/ws/camera` stream** (native hardware MJPG passthrough + strict **1-credit** latest-frame pipelining, GPU `createImageBitmap`, auto `/api/stream.mjpg` fallback) + **`120–250 ms`** HUD box sync + zero-RTT **`/ws/control`** (`< 15 ms` STM32 drive/brake) |
-| **Live Demo Endpoints** | Wi-Fi **`Virus`**: **`http://10.0.0.24:7000`** (`http://q.local:7000`, `http://192.168.68.82:7000` fallback) · Cloudflare HTTPS/WSS tunnel: **`https://beer-ave-resistant-combines.trycloudflare.com`** |
+| **Live Demo Endpoints** | Wi-Fi **`Virus`**: **`http://10.0.0.24:7000`** (`http://q.local:7000`, `http://192.168.68.82:7000` fallback) · Cloudflare HTTPS/WSS tunnel: **`https://holder-stopped-performing-microphone.trycloudflare.com`** |
 | **Thermal / Power Cap** | **`≤70%` CPU & GPU budget ceiling** — ONNX/OpenCV/PyTorch thread caps + adaptive duty pacing + WebGL **`DPR ≤ 1.5`** & **45 FPS** pacing for cool, all-day judging demos |
 | **Hard Safety Interlocks** | Latched hardware/software **E-STOP**, **`650 ms` MCU dead-man motor watchdog**, dual-mode HC-SR04 ultrasonic guard (**`7.2 cm`** fire-approach guard / `< 26 cm` general front obstacle guard), **`< 5.80 V`** under-load 2S Li-ion protection, disconnect auto-brake |
 
@@ -120,7 +120,7 @@ Hackathon demos fail when laptops thermal-throttle or edge boards hit 100% CPU m
 
 ### Live UNO Q Endpoints
 - **Wi-Fi (`Virus`):** `http://10.0.0.24:7000` (fallbacks: `http://q.local:7000`, `http://192.168.68.82:7000`)
-- **Cloudflare HTTPS/WSS Tunnel:** `https://beer-ave-resistant-combines.trycloudflare.com`
+- **Cloudflare HTTPS/WSS Tunnel:** `https://holder-stopped-performing-microphone.trycloudflare.com`
 
 ```bash
 # 0. Pull Git LFS model weights (PyroBot-Fire-Spotter-YOLO26n.onnx)

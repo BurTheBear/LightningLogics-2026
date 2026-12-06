@@ -406,7 +406,7 @@ final class PyroStore {
         appendCandidate("http://10.0.0.24:7000")
         appendCandidate("http://q.local:7000")
         appendCandidate("http://192.168.68.82:7000")
-        appendCandidate("https://beer-ave-resistant-combines.trycloudflare.com")
+        appendCandidate("https://holder-stopped-performing-microphone.trycloudflare.com")
         appendCandidate("http://127.0.0.1:7000")
         return ordered
     }

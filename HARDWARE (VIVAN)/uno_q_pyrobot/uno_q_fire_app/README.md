@@ -20,7 +20,7 @@ On-device local AI fire detection, real-time people & obstacle tracking, zero-co
 
 ## Live Endpoints & Quick Start
 - **Wi-Fi (`Virus`):** `http://10.0.0.24:7000` · **mDNS:** `http://q.local:7000` · **Alternate LAN:** `http://192.168.68.82:7000`
-- **Cloudflare HTTPS/WSS Tunnel:** `https://beer-ave-resistant-combines.trycloudflare.com`
+- **Cloudflare HTTPS/WSS Tunnel:** `https://holder-stopped-performing-microphone.trycloudflare.com`
 - **Deploy / USB Bridge from PC:**
   ```bash
   python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --deploy --bridge

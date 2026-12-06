@@ -96,7 +96,7 @@ Designed for **cool, whisper-quiet, zero-throttle performance** through full-day
 ### Pre-Flight Checklist (60 Seconds Before Judges Arrive)
 - [ ] **Power:** Confirm `2"×3"` USB-C power bank is ON (UNO Q + C925e green) and 2S 18650 motor pack reads **`≥ 7.2 V`** idle via `/api/battery` (**`> 5.80 V`** safe under-load cutoff required during `±100%` skid-steer turns).
 - [ ] **3D-Printed Body & Front Yellow Blanket:** Verify the red & black 1-plate `256×256` Bambu Lab X2D AMS Pro passive shell is seated cleanly (ultrasonic pan head removed; zero motors, zero servos, zero springs, zero gears) and the **front yellow fire blanket** (`~16.5 cm` ahead of the camera lens) sits smoothly with clear wheel arches.
-- [ ] **Live Link (`Virus` Wi-Fi + Cloudflare Tunnel):** Confirm UNO Q Live Studio on **`http://10.0.0.24:7000`** (`Virus` Wi-Fi; fallbacks `http://q.local:7000`, `http://192.168.68.82:7000`, or Cloudflare HTTPS/WSS tunnel **`https://beer-ave-resistant-combines.trycloudflare.com`**; optional USB bench bridge at `http://127.0.0.1:7000` via `pyrobot_unoq_bridge.py --deploy --bridge`) shows zero-copy `/ws/camera` (1-credit MJPG passthrough), `120–250 ms` HUD box sync, and `STM32 Bridge: Connected`.
+- [ ] **Live Link (`Virus` Wi-Fi + Cloudflare Tunnel):** Confirm UNO Q Live Studio on **`http://10.0.0.24:7000`** (`Virus` Wi-Fi; fallbacks `http://q.local:7000`, `http://192.168.68.82:7000`, or Cloudflare HTTPS/WSS tunnel **`https://holder-stopped-performing-microphone.trycloudflare.com`**; optional USB bench bridge at `http://127.0.0.1:7000` via `pyrobot_unoq_bridge.py --deploy --bridge`) shows zero-copy `/ws/camera` (1-credit MJPG passthrough), `120–250 ms` HUD box sync, and `STM32 Bridge: Connected`.
 - [ ] **Safety Check:** Tap **E-STOP** once (verify instant `0%` halt + blinking red LED), then tap **Clear E-STOP**.
 - [ ] **Multi-Platform Tabs Ready:** UNO Q Studio (`10.0.0.24:7000` / Cloudflare tunnel), Next.js Liquid Glass Dashboard (`:3000/dashboard/uno-q`), 3D Showcase + Qwen3 WebGPU (`:4173`), and SwiftUI iPhone app paired via QR (`pyrobot://pair`).
 
@@ -113,7 +113,7 @@ Designed for **cool, whisper-quiet, zero-throttle performance** through full-day
 | Motors don't spin on drive command | Check **E-STOP** pill (Clear E-STOP) and `/api/battery` (must stay `≥ 5.80 V` under load; recharge/swap 2S 18650 pack if sagging below `5.80 V`) |
 | Forward drive blocked while reverse works | HC-SR04 front ultrasonic (`D7`/`D8`) reads `< 26 cm` in manual/patrol mode (or `< 7.2 cm` during autonomous fire approach) — clear object in front of nose or check sensor seating |
 | Video falls back from WS to MJPEG | Expected automatic failover on congested venue Wi-Fi; switches back to zero-copy 1-credit `/ws/camera` automatically on next probe |
-| Can't reach UNO Q on Wi-Fi or USB | On `Virus` Wi-Fi use `http://10.0.0.24:7000` (fallbacks: `http://q.local:7000`, `http://192.168.68.82:7000`, or Cloudflare HTTPS/WSS tunnel `https://beer-ave-resistant-combines.trycloudflare.com`); over USB reseat USB-C, check `adb devices`, and re-run `pyrobot_unoq_bridge.py --bridge` |
+| Can't reach UNO Q on Wi-Fi or USB | On `Virus` Wi-Fi use `http://10.0.0.24:7000` (fallbacks: `http://q.local:7000`, `http://192.168.68.82:7000`, or Cloudflare HTTPS/WSS tunnel `https://holder-stopped-performing-microphone.trycloudflare.com`); over USB reseat USB-C, check `adb devices`, and re-run `pyrobot_unoq_bridge.py --bridge` |
 
 ---
 

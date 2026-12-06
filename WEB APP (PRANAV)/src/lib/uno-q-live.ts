@@ -138,7 +138,11 @@ export type ChatCommandTransport = {
   stop: () => Promise<UnoQCommandResult>;
 };
 
-export const PUBLIC_UNOQ_TUNNEL_URL = "https://beer-ave-resistant-combines.trycloudflare.com";
+export const PUBLIC_UNOQ_TUNNEL_URL = "https://holder-stopped-performing-microphone.trycloudflare.com";
+const LEGACY_BUILT_IN_TUNNELS = new Set([
+  "https://irrigation-cingular-bedrooms-alot.trycloudflare.com",
+  "https://beer-ave-resistant-combines.trycloudflare.com",
+]);
 export const UNOQ_DEFAULT_TUNNEL_KEY = "pyro.unoq.default_tunnel";
 export const LAN_UNOQ_URL = "http://10.0.0.24:7000";
 export const UNOQ_URL_CHANGE_EVENT = "pyro-unoq-url-change";
@@ -287,7 +291,12 @@ export function syncUnoQDefaultTunnelOnce(): void {
     queryParamApplied = true;
     const saved = window.localStorage.getItem(UNOQ_STORAGE_KEY)?.trim().replace(/\/+$/, "") || "";
     const lastBuiltIn = window.localStorage.getItem(UNOQ_DEFAULT_TUNNEL_KEY)?.trim().replace(/\/+$/, "") || "";
-    if (saved && lastBuiltIn && lastBuiltIn !== PUBLIC_UNOQ_TUNNEL_URL && saved === lastBuiltIn) {
+    if (
+      saved &&
+      saved !== PUBLIC_UNOQ_TUNNEL_URL &&
+      ((lastBuiltIn && lastBuiltIn !== PUBLIC_UNOQ_TUNNEL_URL && saved === lastBuiltIn) ||
+        LEGACY_BUILT_IN_TUNNELS.has(saved))
+    ) {
       window.localStorage.setItem(UNOQ_DEFAULT_TUNNEL_KEY, PUBLIC_UNOQ_TUNNEL_URL);
       saveUnoQUrl(PUBLIC_UNOQ_TUNNEL_URL);
       return;

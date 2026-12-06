@@ -49,7 +49,7 @@ check("training quiz is complete in both languages", () => {
 check("UNO Q live telemetry defaults & formatting (20% threshold, 0.25 ft / 7.62 cm stop)", () => {
   assert.equal(DEFAULT_FIRE_THRESHOLD_PCT, 20);
   assert.equal(DEFAULT_TARGET_STANDOFF_CM, 7.62);
-  assert.equal(PUBLIC_UNOQ_TUNNEL_URL, "https://beer-ave-resistant-combines.trycloudflare.com");
+  assert.equal(PUBLIC_UNOQ_TUNNEL_URL, "https://holder-stopped-performing-microphone.trycloudflare.com");
   assert.equal(LAN_UNOQ_URL, "http://10.0.0.24:7000");
   assert.equal(formatUnoQNavAction("TURN_LEFT"), "TURN LEFT");
   assert.equal(formatUnoQNavAction("TURN_RIGHT"), "TURN RIGHT");

@@ -12,7 +12,7 @@ All ONNX Runtime, OpenCV, and PyTorch workers enforce the strict **`≤ 70%` CPU
 ## How to load an `.onnx` model onto the Arduino UNO Q
 
 1. **From the Next.js Dashboard (`UNO Q AI Studio` tab) or UNO Q Live Studio (`:7000`):**
-   Open `http://10.0.0.24:7000` (`Virus` Wi-Fi), `http://q.local:7000`, `http://192.168.68.82:7000`, or `https://beer-ave-resistant-combines.trycloudflare.com` and drag-and-drop the `.onnx` file into **Local AI Model Loader** — it uploads directly onto the UNO Q chip and activates immediately.
+   Open `http://10.0.0.24:7000` (`Virus` Wi-Fi), `http://q.local:7000`, `http://192.168.68.82:7000`, or `https://holder-stopped-performing-microphone.trycloudflare.com` and drag-and-drop the `.onnx` file into **Local AI Model Loader** — it uploads directly onto the UNO Q chip and activates immediately.
 2. **From the CLI (supports `.onnx` or auto-exports PyTorch `.pt` → `.onnx`):**
    ```bash
    python "HARDWARE (VIVAN)/uno_q_pyrobot/pyrobot_unoq_bridge.py" --load-model "AI VISION (ATHARV)/models/PyroBot-Fire-Spotter-YOLO26n.onnx"
