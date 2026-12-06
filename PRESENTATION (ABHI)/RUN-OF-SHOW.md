@@ -13,14 +13,14 @@
 | 6 | 🎙 Claude asks "How does this actually work?" | 0:10 | Click, everyone: "Glad you asked, Claude." |
 | 7–14 | The AI model: title, 5-model AI stack, neural nets, YOLO, data split chart, training chart, results bars + gauge, on-robot | 3:30–4:00 | Main section for the judges, ~25 s a slide. Numbers from `AI VISION (ATHARV)/reports/` |
 | 15 | 🎙 Claude asks "Can an AI really move something?" | 0:10 | "Glad you asked, Claude." |
-| 16 | AI that moves wheels | 0:40 | Software → hardware |
+| 16 | AI that moves wheels | 0:40 | Software → hardware. A live sim of the chase loop plays on the slide (pivot outside ±14%, 100% sprint, stops at 0.25 ft). Point at it while you talk |
 | 17 | Built with AI (CAD, hardware, code) | 0:20 | Keep it quick |
 | 18 | Agentic workflow | 0:45 | AGENTS.md routing, git-sync hook, 40/78 commits |
-| 19 | Prompt engineering | 0:45 | Pyro's real system prompt, guardrails, 37 safety tests |
+| 19 | Prompt engineering | 0:45 | Pyro's real system prompt, guardrails, 37 safety tests. Click 5 times: each click shows the next rule |
 | 20 | Website and app | 0:30 | Highlights only, they saw it live |
 | 21 | Pyro's voice: ElevenLabs | 0:30 | v3 voice, mood hints, 0.8 s to first word. "You already heard it: every Claude question was ElevenLabs." |
 | 22 | 🎙 Claude asks "Would a real restaurant use this?" | 0:10 | "Glad you asked, Claude. We went and found out." |
-| 23 | Lokal Eatery & Bar | 1:00 | **Fill in their real quote and insights** |
+| 23 | Lokal Eatery & Bar | 1:00 | They loved every part: fire spotting, no-water blanket, phone alerts, easy for staff |
 | 24 | Thank you | 0:20 | Questions |
 
-Before presenting: fill the Lokal quote on slide 23, check the team list on slide 24, and test the room speakers (slides 1, 6, 15, 22 play sound).
+Before presenting: check the team list on slide 24, and test the room speakers (slides 1, 6, 15, 22 play sound).

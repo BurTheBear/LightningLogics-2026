@@ -59,6 +59,7 @@ say("✅ Key works");
 
 say("\n☁️  Cloudflare: if a browser opens, log in (one time).");
 const put = spawnSync("npx", ["wrangler", "pages", "secret", "put", "ELEVENLABS_API_KEY", "--project-name", PROJECT], {
+  shell: process.platform === "win32", // Windows runs npx.cmd, which needs a shell
   cwd: ROOT,
   input: key,
   encoding: "utf8",
@@ -68,7 +69,7 @@ if (put.status !== 0) fail(`Couldn't set the secret. If the Pages project "${PRO
 
 if (!args.has("--no-deploy")) {
   say("\n🚀 Deploying so the voice goes live (a few minutes)...");
-  const r = spawnSync("npm", ["run", "deploy"], { cwd: ROOT, stdio: "inherit" });
+  const r = spawnSync("npm", ["run", "deploy"], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
   if (r.status !== 0) fail("Deploy failed. Fix the build error above, then run `npm run deploy`.");
 }
 

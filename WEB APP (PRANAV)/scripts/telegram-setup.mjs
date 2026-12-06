@@ -96,6 +96,8 @@ function trackGroups(groups, updates) {
 }
 
 async function findChatId(token, botUsername) {
+  // Manual way: set TELEGRAM_CHAT_ID (from https://api.telegram.org/bot<TOKEN>/getUpdates, "chat":{"id":-100...}).
+  if (process.env.TELEGRAM_CHAT_ID) return { id: Number(process.env.TELEGRAM_CHAT_ID), title: GROUP_NAME };
   // A webhook blocks getUpdates; this bot is send-only, so remove any.
   await telegram(token, "deleteWebhook").catch(() => {});
   const groups = new Map();
@@ -122,8 +124,8 @@ async function findChatId(token, botUsername) {
       say("\n👉 Add the bot to your team's group. Open this link on your phone or computer:");
       say(`\n     https://t.me/${botUsername}?startgroup=pyro\n`);
       say(`   Pick "Create a new group" (name it "${GROUP_NAME}") or an existing group, then add your team.`);
-      say("   Already added it? Send any message in that group.");
-      say("⏳ Waiting for the bot to join (up to 10 min)...");
+      say(`   Already added it? In that group, send: /start@${botUsername}  (bots ignore normal messages)`);
+      say("⏳ Waiting for the bot to join (up to 10 min)... Don't click inside this window: on Windows that pauses the script (press Enter if it did).");
       shownLink = true;
     }
   }
@@ -132,6 +134,7 @@ async function findChatId(token, botUsername) {
 
 function wrangler(wranglerArgs, input) {
   const r = spawnSync("npx", ["wrangler", ...wranglerArgs], {
+    shell: process.platform === "win32", // Windows runs npx.cmd, which needs a shell
     cwd: ROOT,
     input,
     encoding: "utf8",
@@ -187,7 +190,12 @@ if (fs.existsSync(path.dirname(ROBOT_CONFIG))) {
 }
 
 say("\n☁️  Cloudflare: if a browser opens, log in (one time).");
-if (!wrangler(["whoami"])) fail("wrangler isn't working. Run `npm install` in this folder, then `npx wrangler login`.");
+const who = spawnSync("npx", ["wrangler", "whoami"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" });
+if (who.status !== 0 && !who.stdout) fail("wrangler isn't working. Run `npm install` in this folder, then `npx wrangler login`.");
+if (/not authenticated/i.test(`${who.stdout}${who.stderr}`)) {
+  say("🔑 Not logged in to Cloudflare yet: a browser will open, log in and click Allow.");
+  if (!wrangler(["login"])) fail("Cloudflare login didn't finish. Run `npx wrangler login`, then run this again.");
+}
 for (const [name, value] of [
   ["TELEGRAM_BOT_TOKEN", token],
   ["TELEGRAM_CHAT_ID", String(group.id)],
@@ -200,7 +208,7 @@ for (const [name, value] of [
 
 if (!args.has("--no-deploy")) {
   say("\n🚀 Deploying the site so the secrets take effect (a few minutes)...");
-  const r = spawnSync("npm", ["run", "deploy"], { cwd: ROOT, stdio: "inherit" });
+  const r = spawnSync("npm", ["run", "deploy"], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
   if (r.status !== 0) fail("Deploy failed. Fix the build error above, then run `npm run deploy` and `npm run telegram:test`.");
 }
 
