@@ -20,7 +20,7 @@
 | 20 | Website and app | 0:30 | Highlights only, they saw it live |
 | 21 | Pyro's voice: ElevenLabs | 0:30 | v3 voice, mood hints, 0.8 s to first word. "You already heard it: every Claude question was ElevenLabs." |
 | 22 | 🎙 Claude asks "Would a real restaurant use this?" | 0:10 | "Glad you asked, Claude. We went and found out." |
-| 23 | Lokal Eatery & Bar | 1:00 | **Fill in their real quote and insights** |
+| 23 | Lokal Eatery & Bar | 1:00 | They loved every part: fire spotting, no-water blanket, phone alerts, easy for staff |
 | 24 | Thank you | 0:20 | Questions |
 
-Before presenting: fill the Lokal quote on slide 23, check the team list on slide 24, and test the room speakers (slides 1, 6, 15, 22 play sound).
+Before presenting: check the team list on slide 24, and test the room speakers (slides 1, 6, 15, 22 play sound).
