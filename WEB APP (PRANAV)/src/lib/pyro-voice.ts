@@ -1,7 +1,11 @@
 "use client";
 
-// Pyro's voice. Uses the speech voices built into the visitor's browser and
-// computer (free, no key), and makes them sound their best:
+// Pyro's voice.
+// 1. ElevenLabs (default): natural speech made by /api/tts, a Cloudflare
+//    function that keeps the API key on the server (functions/api/tts.js).
+// 2. If that isn't set up, offline or fails, Pyro falls back to the speech
+//    voices built into the visitor's browser (free, no key), made to sound
+//    their best:
 // - ranks every voice so the natural/neural ones come first (Microsoft
 //   "Natural" voices in Edge, Google voices in Chrome, Apple Premium/Enhanced
 //   and Siri voices on Mac), and hides the novelty ones
@@ -32,14 +36,33 @@ export type VoicePrefs = {
   volume: number;
   voice: Partial<Record<VoiceLang, string>>; // voiceURI per language
   speakAll: boolean; // read every answer, not only spoken questions
+  engine: "eleven" | "browser"; // ElevenLabs first, or only this device's voices
+  elevenVoice: string; // one of ELEVEN_VOICES
 };
 
-const DEFAULTS: VoicePrefs = { persona: "natural", rate: 1, pitch: 1, volume: 1, voice: {}, speakAll: false };
+/** ElevenLabs voices offered in settings. Ids match VOICES in functions/api/tts.js. Each speaks English and Spanish. */
+export const ELEVEN_VOICES: { id: string; name: string; blurb: Record<VoiceLang, string> }[] = [
+  { id: "sarah", name: "Sarah", blurb: { en: "Warm and clear", es: "Cálida y clara" } },
+  { id: "jessica", name: "Jessica", blurb: { en: "Bright and friendly", es: "Alegre y amable" } },
+  { id: "brian", name: "Brian", blurb: { en: "Deep and calm", es: "Grave y tranquila" } },
+  { id: "charlie", name: "Charlie", blurb: { en: "Easygoing", es: "Relajada" } },
+];
+
+const DEFAULTS: VoicePrefs = { persona: "natural", rate: 1, pitch: 1, volume: 1, voice: {}, speakAll: false, engine: "eleven", elevenVoice: "sarah" };
+
+/** Where /api/tts lives. Same site on Cloudflare Pages; other hosts (Vercel, localhost) call pyrobot.pages.dev. */
+function ttsUrl() {
+  const fromEnv = process.env.NEXT_PUBLIC_PYRO_TTS_URL;
+  if (fromEnv) return fromEnv;
+  if (typeof window !== "undefined" && window.location.hostname.endsWith("pyrobot.pages.dev")) return "/api/tts";
+  return "https://pyrobot.pages.dev/api/tts";
+}
 const KEY = "pyro-voice-v1";
 
 // ---------- tiny store ----------
-type VoiceState = { prefs: VoicePrefs; speaking: boolean; voices: SpeechSynthesisVoice[] };
-let state: VoiceState = { prefs: DEFAULTS, speaking: false, voices: [] };
+export type ElevenStatus = "unknown" | "ok" | "down";
+type VoiceState = { prefs: VoicePrefs; speaking: boolean; voices: SpeechSynthesisVoice[]; eleven: ElevenStatus };
+let state: VoiceState = { prefs: DEFAULTS, speaking: false, voices: [], eleven: "unknown" };
 let loaded = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -69,7 +92,7 @@ function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
 }
-const SERVER: VoiceState = { prefs: DEFAULTS, speaking: false, voices: [] };
+const SERVER: VoiceState = { prefs: DEFAULTS, speaking: false, voices: [], eleven: "unknown" };
 
 export function useVoiceState() {
   return useSyncExternalStore(subscribe, () => (load(), state), () => SERVER);
@@ -172,16 +195,171 @@ function chunks(text: string): string[] {
 
 let token = 0;
 
+type Override = { voiceURI?: string; elevenVoice?: string; rate?: number; pitch?: number; volume?: number };
+
 /**
  * Speak in Pyro's chosen voice. `lang` is "en" or "es" (or a tag like
- * "es-US"). Replaces anything being said. `override` is for previews.
+ * "es-US"). Replaces anything being said. `override` is for previews
+ * (`voiceURI` previews a device voice, `elevenVoice` an ElevenLabs one).
  */
-export function pyroSpeak(text: string, lang: string = "en", override?: { voiceURI?: string; rate?: number; pitch?: number; volume?: number }) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+export function pyroSpeak(text: string, lang: string = "en", override?: Override) {
+  if (typeof window === "undefined") return;
   load();
-  const synth = window.speechSynthesis;
-  synth.cancel();
+  stopAudio();
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   const my = ++token;
+  const useEleven =
+    !override?.voiceURI && (override?.elevenVoice || state.prefs.engine === "eleven") && state.eleven !== "down";
+  if (!useEleven) return browserSpeak(text, lang, override, my);
+  elevenSpeak(text, lang, override, my).catch(() => {
+    if (my === token) browserSpeak(text, lang, override, my);
+  });
+}
+
+// ---------- ElevenLabs ----------
+const cache = new Map<string, string>(); // request -> object URL of the mp3
+let audio: HTMLAudioElement | null = null;
+let aborter: AbortController | null = null;
+let ctx: AudioContext | null = null;
+let raf = 0;
+
+function setSpeaking(on: boolean) {
+  if (state.speaking === on) return;
+  state = { ...state, speaking: on };
+  emit();
+}
+
+function stopAudio() {
+  aborter?.abort();
+  aborter = null;
+  if (audio) {
+    audio.onended = audio.onerror = null;
+    audio.pause();
+    audio = null;
+  }
+  cancelAnimationFrame(raf);
+}
+
+async function fetchClip(text: string, l: VoiceLang, voice: string, speed: number, signal: AbortSignal) {
+  const key = `${voice}|${l}|${speed.toFixed(2)}|${text}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const res = await fetch(ttsUrl(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text, lang: l, voice, speed }),
+    signal,
+  });
+  if (!res.ok) {
+    // 503 = no key on the server, 403 = site not allowed: stop trying this visit.
+    if (res.status === 503 || res.status === 403) {
+      state = { ...state, eleven: "down" };
+      emit();
+    }
+    throw new Error(`tts ${res.status}`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  cache.set(key, url);
+  if (cache.size > 40) {
+    const [oldKey, oldUrl] = cache.entries().next().value as [string, string];
+    URL.revokeObjectURL(oldUrl);
+    cache.delete(oldKey);
+  }
+  if (state.eleven !== "ok") {
+    state = { ...state, eleven: "ok" };
+    emit();
+  }
+  return url;
+}
+
+/** Drives the avatar / voice ring from the real loudness of the audio. */
+function meter(el: HTMLAudioElement, my: number) {
+  try {
+    ctx ??= new AudioContext();
+    // A suspended context would swallow the sound, so only meter once it runs.
+    if (ctx.state !== "running") {
+      void ctx.resume();
+      return;
+    }
+    const src = ctx.createMediaElementSource(el);
+    const an = ctx.createAnalyser();
+    an.fftSize = 256;
+    src.connect(an);
+    an.connect(ctx.destination);
+    const buf = new Uint8Array(an.frequencyBinCount);
+    const tick = () => {
+      if (my !== token || audio !== el) return;
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += ((v - 128) / 128) ** 2;
+      level = Math.max(level, Math.min(1, Math.sqrt(sum / buf.length) * 4));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  } catch {
+    // no Web Audio: speakingLevel() still pulses while speaking
+  }
+}
+
+async function elevenSpeak(text: string, lang: string, override: Override | undefined, my: number) {
+  const clean = forSpeech(text);
+  if (!clean) return;
+  const l: VoiceLang = lang.toLowerCase().startsWith("es") ? "es" : "en";
+  const voice = override?.elevenVoice ?? state.prefs.elevenVoice;
+  const speed = Math.min(1.2, Math.max(0.7, override?.rate ?? state.prefs.rate));
+  const volume = override?.volume ?? state.prefs.volume;
+  // Long answers go in pieces of up to ~800 characters; the next one is fetched while this one plays.
+  const parts: string[] = [];
+  let cur = "";
+  for (const c of chunks(clean)) {
+    if ((cur + " " + c).length > 800 && cur) {
+      parts.push(cur);
+      cur = c;
+    } else cur = cur ? `${cur} ${c}` : c;
+  }
+  if (cur) parts.push(cur);
+  const ac = new AbortController();
+  aborter = ac;
+  const timeout = setTimeout(() => ac.abort(), 12_000);
+  const urls = parts.map((p) => fetchClip(p, l, voice, speed, ac.signal));
+  urls.forEach((u) => u.catch(() => {}));
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      const url = await urls[i];
+      clearTimeout(timeout);
+      if (my !== token) return;
+      const el = new Audio(url);
+      el.volume = volume;
+      audio = el;
+      meter(el, my);
+      setSpeaking(true);
+      await new Promise<void>((resolve, reject) => {
+        el.onended = () => resolve();
+        el.onerror = () => reject(new Error("audio"));
+        el.play().catch(reject);
+      });
+    }
+  } catch (e) {
+    if (replaced(my)) return; // stopped on purpose
+    throw e;
+  } finally {
+    clearTimeout(timeout);
+    if (my === token) {
+      audio = null;
+      setSpeaking(false);
+    }
+  }
+}
+
+/** True when this speech was replaced or stopped (so a failure isn't a reason to fall back). */
+function replaced(my: number) {
+  return my !== token;
+}
+
+// ---------- this device's voices ----------
+function browserSpeak(text: string, lang: string, override: Override | undefined, my: number) {
+  if (!("speechSynthesis" in window)) return;
+  const synth = window.speechSynthesis;
   const l: VoiceLang = lang.toLowerCase().startsWith("es") ? "es" : "en";
   const voices = state.voices.length ? state.voices : synth.getVoices();
   const voice = (override?.voiceURI && voices.find((v) => v.voiceURI === override.voiceURI)) || pickVoice(l);
@@ -223,9 +401,10 @@ export function pyroSpeak(text: string, lang: string = "en", override?: { voiceU
 }
 
 export function pyroStop() {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  if (typeof window === "undefined") return;
   token++;
-  window.speechSynthesis.cancel();
+  stopAudio();
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   if (state.speaking) {
     state = { ...state, speaking: false };
     emit();

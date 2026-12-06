@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { Check, Play, Sparkles, Square, Volume2, X } from "lucide-react";
 import {
+  ELEVEN_VOICES,
   PERSONAS,
   pyroSpeak,
   pyroStop,
@@ -47,6 +48,15 @@ const t = {
     tip: "Tip: Edge has the most natural voices (Microsoft “Natural”). On a Mac, add Premium voices in System Settings › Accessibility › Spoken Content.",
     close: "Done",
     preview: "Preview",
+    engine: "Voice engine",
+    eleven: "ElevenLabs",
+    elevenSub: "Most natural. Needs internet.",
+    device: "This device",
+    deviceSub: "Free, works offline.",
+    elevenVoices: "ElevenLabs voice",
+    elevenDown: "ElevenLabs isn’t set up on the server yet, so Pyro is using this device’s voices.",
+    elevenOk: "Connected",
+    deviceVoices: "Backup voice on this device",
   },
   es: {
     title: "Voz de Pyro",
@@ -69,6 +79,15 @@ const t = {
     tip: "Consejo: Edge tiene las voces más naturales (Microsoft “Natural”). En Mac, agrega voces Premium en Configuración › Accesibilidad › Contenido hablado.",
     close: "Listo",
     preview: "Escuchar",
+    engine: "Motor de voz",
+    eleven: "ElevenLabs",
+    elevenSub: "La más natural. Necesita internet.",
+    device: "Este equipo",
+    deviceSub: "Gratis, funciona sin internet.",
+    elevenVoices: "Voz de ElevenLabs",
+    elevenDown: "ElevenLabs aún no está configurado en el servidor, así que Pyro usa las voces de este equipo.",
+    elevenOk: "Conectado",
+    deviceVoices: "Voz de respaldo en este equipo",
   },
 };
 
@@ -77,7 +96,8 @@ function prefersReducedMotion(): boolean {
 }
 
 export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: boolean; onClose: () => void }) {
-  const { prefs, voices, speaking } = useVoiceState();
+  const { prefs, voices, speaking, eleven } = useVoiceState();
+  const elevenOn = prefs.engine === "eleven";
   const [showAll, setShowAll] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const speakingBadgeRef = useRef<HTMLSpanElement>(null);
@@ -181,6 +201,105 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
           <section>
             <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">{s.engine}</h3>
+              {elevenOn && eleven === "ok" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-2.5 py-0.5 text-[11.5px] font-semibold text-ok">
+                  <span className="size-1.5 rounded-full bg-ok" aria-hidden />
+                  {s.elevenOk}
+                </span>
+              )}
+            </div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  ["eleven", s.eleven, s.elevenSub],
+                  ["browser", s.device, s.deviceSub],
+                ] as const
+              ).map(([id, name, sub]) => {
+                const active = prefs.engine === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setPrefs({ engine: id })}
+                    aria-pressed={active}
+                    className={cn(
+                      "press apple-metric-tile relative flex flex-col items-start px-3.5 py-2.5 text-left transition-[border-color,background-color,box-shadow,transform] duration-150",
+                      active &&
+                        "border-brand/55 bg-brand/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_0_0_1px_rgba(2,151,222,0.22)]",
+                    )}
+                  >
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span className="text-[13.5px] font-semibold text-ink">{name}</span>
+                      {active && (
+                        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-brand text-on-brand">
+                          <Check className="size-2.5" strokeWidth={3} aria-hidden />
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block text-[12px] leading-snug text-ink-2">{sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {elevenOn && eleven === "down" && (
+              <p className="mt-2.5 rounded-xl border border-ember/30 bg-ember-soft px-3.5 py-2.5 text-[12.5px] leading-relaxed text-ink-2">
+                {s.elevenDown}
+              </p>
+            )}
+          </section>
+
+          {elevenOn && eleven !== "down" && (
+            <section>
+              <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">{s.elevenVoices}</h3>
+              <ul className="mt-2.5 divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.10] bg-app/45">
+                {ELEVEN_VOICES.map((v) => {
+                  const selected = prefs.elevenVoice === v.id;
+                  return (
+                    <li
+                      key={v.id}
+                      className={cn(
+                        "flex items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-white/[0.03]",
+                        selected && "bg-white/[0.04]",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPrefs({ elevenVoice: v.id })}
+                        aria-pressed={selected}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <span
+                          className={cn(
+                            "grid size-5 shrink-0 place-items-center rounded-full border transition-[background-color,border-color,box-shadow] duration-150",
+                            selected
+                              ? "border-brand bg-brand text-on-brand shadow-[0_0_12px_-2px_rgba(2,151,222,0.65)]"
+                              : "border-white/[0.20] bg-white/[0.03]",
+                          )}
+                        >
+                          {selected && <Check className="size-3" strokeWidth={3} aria-hidden />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[14px] font-medium text-ink">{v.name}</span>
+                          <span className="block truncate text-[12px] text-ink-3">{v.blurb[lang]} · EN + ES</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => pyroSpeak(SAMPLE[lang], lang, { elevenVoice: v.id })}
+                        aria-label={`${s.preview}: ${v.name}`}
+                        className="press obsidian-pill grid size-8 shrink-0 place-items-center rounded-full text-ink"
+                      >
+                        <Play className="size-3.5 fill-current" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+          <section>
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">{s.style}</h3>
               {prefs.persona === "custom" && (
                 <span className="obsidian-pill rounded-full px-2.5 py-0.5 text-[11.5px] font-medium text-ink-2">
@@ -222,7 +341,7 @@ export function VoiceSettings({ lang, open, onClose }: { lang: VoiceLang; open: 
           </section>
 
           <section>
-            <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">{s.voice}</h3>
+            <h3 className="text-[13px] font-semibold tracking-[-0.005em] text-ink-2">{elevenOn ? s.deviceVoices : s.voice}</h3>
             {ranked.length === 0 ? (
               <p className="apple-metric-tile mt-2.5 px-4 py-3 text-[13.5px] leading-relaxed text-ink-2">{s.none}</p>
             ) : (
