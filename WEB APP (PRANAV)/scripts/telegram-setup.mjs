@@ -122,7 +122,7 @@ async function findChatId(token, botUsername) {
       say("\n👉 Add the bot to your team's group. Open this link on your phone or computer:");
       say(`\n     https://t.me/${botUsername}?startgroup=pyro\n`);
       say(`   Pick "Create a new group" (name it "${GROUP_NAME}") or an existing group, then add your team.`);
-      say("   Already added it? Send any message in that group.");
+      say(`   Already added it? In that group, send: /start@${botUsername}  (bots ignore normal messages)`);
       say("⏳ Waiting for the bot to join (up to 10 min)...");
       shownLink = true;
     }
