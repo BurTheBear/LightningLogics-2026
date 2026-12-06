@@ -190,7 +190,12 @@ if (fs.existsSync(path.dirname(ROBOT_CONFIG))) {
 }
 
 say("\n☁️  Cloudflare: if a browser opens, log in (one time).");
-if (!wrangler(["whoami"])) fail("wrangler isn't working. Run `npm install` in this folder, then `npx wrangler login`.");
+const who = spawnSync("npx", ["wrangler", "whoami"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" });
+if (who.status !== 0 && !who.stdout) fail("wrangler isn't working. Run `npm install` in this folder, then `npx wrangler login`.");
+if (/not authenticated/i.test(`${who.stdout}${who.stderr}`)) {
+  say("🔑 Not logged in to Cloudflare yet: a browser will open, log in and click Allow.");
+  if (!wrangler(["login"])) fail("Cloudflare login didn't finish. Run `npx wrangler login`, then run this again.");
+}
 for (const [name, value] of [
   ["TELEGRAM_BOT_TOKEN", token],
   ["TELEGRAM_CHAT_ID", String(group.id)],
